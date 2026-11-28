@@ -162,6 +162,9 @@
     <ClCompile Include="DisablePetPreview.cpp">
       <Filter>Source Files\Mods</Filter>
     </ClCompile>
+    <ClCompile Include="SkipItemDropAnimation.cpp">
+      <Filter>Source Files\Mods</Filter>
+    </ClCompile>
     <ClCompile Include="ScreenshotWriter.cpp">
       <Filter>Source Files\Mods</Filter>
     </ClCompile>
@@ -471,6 +474,9 @@
       <Filter>Header Files\Mods</Filter>
     </ClInclude>
     <ClInclude Include="DisablePetPreview.hpp">
+      <Filter>Header Files\Mods</Filter>
+    </ClInclude>
+    <ClInclude Include="SkipItemDropAnimation.hpp">
       <Filter>Header Files\Mods</Filter>
     </ClInclude>
     <ClInclude Include="ScreenshotWriter.hpp">

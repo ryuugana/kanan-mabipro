@@ -158,6 +158,7 @@ Every mod is off until you turn it on, except those in the recommended set if yo
 * No Pet Idle: while you play as your pet, it doesn't wander when you're away from the keyboard
 * Perfect Cooking Bar: the cooking bar doesn't shake when adding ingredients
 * Remove Login Delay: removes the 30-second wait to log in again after a disconnect
+* Skip Item Drop Animation: items appear on the ground right away instead of playing their drop animation
 * Stay As Alchemy Golem: keeps you in control of your golem when it goes out of range
 * Talk To Unequipped Ego: lets you talk to your spirit weapon without equipping it
 * Time Alarm: alarms at in-game times, like transformation time

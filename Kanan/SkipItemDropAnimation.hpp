@@ -1,0 +1,38 @@
+#pragma once
+
+#include <cstdint>
+#include <memory>
+
+#include <FunctionHook.hpp>
+
+#include "Mod.hpp"
+
+namespace kanan {
+    // Skips the animation an item plays when it appears on the ground, so items dropped by monsters,
+    // production and the player are drawn where they landed right away. The animations are the
+    // item_appear ones in data/gfx/char/item/anim.
+    class SkipItemDropAnimation : public Mod {
+    public:
+        SkipItemDropAnimation();
+        virtual ~SkipItemDropAnimation();
+
+        std::string getName() override { return "Skip Item Drop Animation"; }
+
+        void onUI() override;
+
+        void onConfigLoad(const Config& cfg) override;
+        void onConfigSave(Config& cfg) override;
+
+    private:
+        // Renderer2's animation add: the animation's name and its .ani file's contents read into
+        // memory, which CAnimation::Read then parses. Every .ani the game loads comes through it.
+        using AddAnimationFn = bool(__thiscall*)(void* self, const void* name, const void* data,
+            uint32_t size, int flag);
+
+        static bool __fastcall addAnimation(void* self, void* edx, const void* name, const void* data,
+            uint32_t size, int flag);
+
+        bool m_isEnabled;
+        std::unique_ptr<FunctionHook> m_hook;
+    };
+}

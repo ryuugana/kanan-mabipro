@@ -187,6 +187,7 @@
     <ClCompile Include="ScreenshotFix.cpp" />
     <ClCompile Include="LosslessScreenshots.cpp" />
     <ClCompile Include="DisablePetPreview.cpp" />
+    <ClCompile Include="SkipItemDropAnimation.cpp" />
     <ClCompile Include="ScreenshotWriter.cpp" />
     <ClCompile Include="UIScale.cpp" />
     <ClCompile Include="FontStyle.cpp" />
@@ -288,6 +289,7 @@
     <ClInclude Include="ScreenshotFix.hpp" />
     <ClInclude Include="LosslessScreenshots.hpp" />
     <ClInclude Include="DisablePetPreview.hpp" />
+    <ClInclude Include="SkipItemDropAnimation.hpp" />
     <ClInclude Include="ScreenshotWriter.hpp" />
     <ClInclude Include="UIScale.hpp" />
     <ClInclude Include="FontStyle.hpp" />

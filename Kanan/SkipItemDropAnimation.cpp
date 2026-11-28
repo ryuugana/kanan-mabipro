@@ -1,0 +1,144 @@
+#include <cstdint>
+#include <cwchar>
+
+#include <Windows.h>
+
+#include <imgui.h>
+
+#include <Scan.hpp>
+
+#include "Log.hpp"
+#include "SkipItemDropAnimation.hpp"
+
+using namespace std;
+
+namespace kanan {
+    namespace {
+        // G13 client (Renderer2.dll), the animation manager's add. It wraps the .ani file the game read
+        // into memory in a CFixedMemoryFile, names it, and hands it to pleione::CAnimation::Read:
+        //   lea ecx, [ebp-40h] / call CFixedMemoryFile::CFixedMemoryFile
+        //   push 1 / push [ebp+10h] / push [ebp+0Ch] / call CFixedMemoryFile::Open
+        //   push [ebp+8] / lea ecx, [ebp-40h] / call CFileBase::SetName
+        // Every .ani the game loads comes through it, the item appearance ones too. Its call to the
+        // manager's name lookup at 0x100d7f5f (E8 DA 86 F9 FF) is what tells it apart from the four
+        // other add functions that are otherwise the same; the import slots it calls through are
+        // wildcarded.
+        constexpr auto addAnimationPattern =
+            "6A 34 B8 ? ? ? ? E8 ? ? ? ? 8B F1 8D 4D C0 FF 15 ? ? ? ? 83 65 FC 00 8D 4D F0 FF 15 ? ? ? ? "
+            "83 65 EC 00 6A 01 FF 75 10 8D 4D C0 FF 75 0C C6 45 FC 01 32 DB FF 15 ? ? ? ? FF 75 08 "
+            "8D 4D C0 FF 15 ? ? ? ? FF 75 08 8D 4D F0 FF 15 ? ? ? ? 8B 06 8D 4D F0 51 8B CE FF 50 0C "
+            "8D 45 F0 50 8D 45 08 8D 7E 24 50 8B CF E8 DA 86 F9 FF";
+
+        // esl::CStringT<wchar_t>: a single pointer. GetSafeContent is what the game itself uses to read
+        // one, so the animation's name arrives as a plain string.
+        using StringContentFn = const wchar_t* (__thiscall*)(const void* str);
+        static StringContentFn g_stringContent{ nullptr };
+
+        // The animations in data/gfx/char/item/anim: item_appear, item_appear02 and their _from_prop
+        // variants. Items with no drop animation of their own fall back to these.
+        constexpr auto itemAppearAnim = L"item_appear";
+
+        static SkipItemDropAnimation* g_mod{ nullptr };
+
+        // Whether this is one of the item appearance animations. Guarded: a name that isn't a
+        // CStringT here would take the game down otherwise.
+        static bool isItemAppearAnimation(const void* name) {
+            __try {
+                auto text = g_stringContent(name);
+
+                return text != nullptr && wcsstr(text, itemAppearAnim) != nullptr;
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER) {
+                return false;
+            }
+        }
+    }
+
+    bool __fastcall SkipItemDropAnimation::addAnimation(void* self, void* edx, const void* name,
+        const void* data, uint32_t size, int flag) {
+        auto original = g_mod != nullptr && g_mod->m_hook != nullptr
+            ? (AddAnimationFn)g_mod->m_hook->getOriginal()
+            : nullptr;
+
+        if (original == nullptr) {
+            return false;
+        }
+
+        if (g_mod->m_isEnabled && name != nullptr && g_stringContent != nullptr && isItemAppearAnimation(name)) {
+            // Give the game an animation file that isn't one, the same thing an empty or corrupt
+            // .ani does: the animation fails to load, and the item is drawn where it landed with
+            // nothing to play, right away.
+            static const uint8_t notAnAnimation[4]{ 0, 0, 0, 0 };
+
+            return original(self, name, notAnAnimation, sizeof(notAnAnimation), flag);
+        }
+
+        return original(self, name, data, size, flag);
+    }
+
+    SkipItemDropAnimation::SkipItemDropAnimation()
+        : m_isEnabled{ false },
+        m_hook{}
+    {
+        log("[SkipItemDropAnimation] Entering constructor...");
+
+        g_mod = this;
+
+        if (auto esl = GetModuleHandleA("ESL.dll")) {
+            g_stringContent = (StringContentFn)GetProcAddress(esl,
+                "?GetSafeContent@?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@QBEPB_WXZ");
+        }
+
+        if (g_stringContent == nullptr) {
+            log("[SkipItemDropAnimation] Failed to find esl::CStringT::GetSafeContent");
+        }
+
+        if (auto add = scan("Renderer2.dll", addAnimationPattern)) {
+            m_hook = make_unique<FunctionHook>(*add, (uintptr_t)&SkipItemDropAnimation::addAnimation);
+
+            log("[SkipItemDropAnimation] %s the animation add %p", m_hook->isValid() ? "Hooked" : "Failed to hook",
+                (void*)*add);
+        }
+        else {
+            log("[SkipItemDropAnimation] Failed to find the animation add");
+        }
+
+        log("[SkipItemDropAnimation] Leaving constructor");
+    }
+
+    SkipItemDropAnimation::~SkipItemDropAnimation() {
+        if (m_hook != nullptr) {
+            m_hook->remove();
+        }
+
+        g_mod = nullptr;
+    }
+
+    void SkipItemDropAnimation::onUI() {
+        if (ImGui::TreeNode("Skip Item Drop Animation")) {
+            ImGui::TextWrapped("Items appear on the ground right away instead of playing the animation they "
+                "appear with.");
+            ImGui::Spacing();
+
+            if (m_hook == nullptr || !m_hook->isValid()) {
+                ImGui::TextDisabled("This game version's animation code wasn't found.");
+                ImGui::TreePop();
+                return;
+            }
+
+            ImGui::Checkbox("Enabled##SkipItemDropAnimation", &m_isEnabled);
+            ImGui::TextDisabled("Takes effect the next time the game loads an item's animation; restart the "
+                "game if it doesn't.");
+
+            ImGui::TreePop();
+        }
+    }
+
+    void SkipItemDropAnimation::onConfigLoad(const Config& cfg) {
+        m_isEnabled = cfg.get<bool>("SkipItemDropAnimation.Enabled").value_or(false);
+    }
+
+    void SkipItemDropAnimation::onConfigSave(Config& cfg) {
+        cfg.set<bool>("SkipItemDropAnimation.Enabled", m_isEnabled);
+    }
+}
