@@ -159,6 +159,15 @@
     <ClCompile Include="LosslessScreenshots.cpp">
       <Filter>Source Files\Mods</Filter>
     </ClCompile>
+<<<<<<< Updated upstream
+=======
+    <ClCompile Include="DisablePetPreview.cpp">
+      <Filter>Source Files\Mods</Filter>
+    </ClCompile>
+    <ClCompile Include="SkipItemDropAnimation.cpp">
+      <Filter>Source Files\Mods</Filter>
+    </ClCompile>
+>>>>>>> Stashed changes
     <ClCompile Include="ScreenshotWriter.cpp">
       <Filter>Source Files\Mods</Filter>
     </ClCompile>
@@ -467,6 +476,15 @@
     <ClInclude Include="LosslessScreenshots.hpp">
       <Filter>Header Files\Mods</Filter>
     </ClInclude>
+<<<<<<< Updated upstream
+=======
+    <ClInclude Include="DisablePetPreview.hpp">
+      <Filter>Header Files\Mods</Filter>
+    </ClInclude>
+    <ClInclude Include="SkipItemDropAnimation.hpp">
+      <Filter>Header Files\Mods</Filter>
+    </ClInclude>
+>>>>>>> Stashed changes
     <ClInclude Include="ScreenshotWriter.hpp">
       <Filter>Header Files\Mods</Filter>
     </ClInclude>

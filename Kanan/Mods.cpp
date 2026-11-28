@@ -34,6 +34,11 @@
 #include "UIScale.hpp"
 #include "FieldOfView.hpp"
 #include "StatusUI.hpp"
+<<<<<<< Updated upstream
+=======
+#include "SkipItemDropAnimation.hpp"
+#include "DisablePetPreview.hpp"
+>>>>>>> Stashed changes
 
 // Patch Mods
 #include "CombatMasterySwap.hpp"
@@ -261,6 +266,8 @@ namespace kanan {
             "Also Hold to Charge: hold a bolt's key to keep loading charges.");
         addMod(make_unique<ItemSplitQuantity>(), convenience, "Item Split Quantity",
             "The amount the item split window starts at.");
+        addMod(make_unique<SkipItemDropAnimation>(), convenience, "Skip Item Drop Animation",
+            "Items appear on the ground right away instead of playing their drop animation.");
         addMod(make_unique<ModifyFontSize>(), ui, "Font Size", "Changes the size of TrueType interface text.");
         addMod(make_unique<ModifyRenderDistance>(), graphics, "Render Distance", "How far away the world is drawn.");
         addMod(make_unique<ModifyZoomLimit>(), graphics, "Zoom Limit", "Lets the camera zoom out farther.");

@@ -186,6 +186,11 @@
     <ClCompile Include="GoldFormat.cpp" />
     <ClCompile Include="ScreenshotFix.cpp" />
     <ClCompile Include="LosslessScreenshots.cpp" />
+<<<<<<< Updated upstream
+=======
+    <ClCompile Include="DisablePetPreview.cpp" />
+    <ClCompile Include="SkipItemDropAnimation.cpp" />
+>>>>>>> Stashed changes
     <ClCompile Include="ScreenshotWriter.cpp" />
     <ClCompile Include="UIScale.cpp" />
     <ClCompile Include="FontStyle.cpp" />
@@ -286,6 +291,11 @@
     <ClInclude Include="GoldFormat.hpp" />
     <ClInclude Include="ScreenshotFix.hpp" />
     <ClInclude Include="LosslessScreenshots.hpp" />
+<<<<<<< Updated upstream
+=======
+    <ClInclude Include="DisablePetPreview.hpp" />
+    <ClInclude Include="SkipItemDropAnimation.hpp" />
+>>>>>>> Stashed changes
     <ClInclude Include="ScreenshotWriter.hpp" />
     <ClInclude Include="UIScale.hpp" />
     <ClInclude Include="FontStyle.hpp" />
