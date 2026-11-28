@@ -5,6 +5,7 @@
 #include <Patch.hpp>
 #include <imgui.h>
 
+#include "CharacterHook.hpp"
 #include "Log.hpp"
 #include "SelectiveNakedMode.hpp"
 
@@ -14,6 +15,50 @@ namespace kanan {
 
     static uintptr_t g_trampolineAddr{ 0 };
     static uintptr_t g_clothingTrampolineAddr{ 0 };
+
+    namespace {
+        // Pleione.dll+0xE99DC: "this pocket is now empty". Detaches the pocket's part,
+        //   rebuilds it (which the two hooks this mod installs swallow), refreshes the
+        //   pockets that depend on it and clears the pocket's built flag. This is the
+        //   code path the client itself takes when an item is unequipped.
+        constexpr uintptr_t kClearPocketOffset = 0xE99DC;
+
+        // Pleione.dll+0xEA6C1: rebuilds pockets 0x0-0x10 from the equipment info the
+        //   client already has, i.e. what the client runs right after it creates a
+        //   character.
+        constexpr uintptr_t kRebuildPocketsOffset = 0xEA6C1;
+
+        // pleione::CCharacter::equipment - the appearance object the pocket functions
+        // take as `this`. CCharacter.hpp labels this 0x19c, but the header's padding
+        // actually puts the member at 0x1a0, and the client code uses 0x19c (see
+        // FUN_63928664, which passes [this+0x19c] to FUN_638e5f70), so spell the
+        // offset out rather than going through the header.
+        constexpr uintptr_t kAppearanceOffset = 0x19C;
+
+        // Pocket indices, as FUN_638e9b58's switch knows them.
+        constexpr int kFirstPocket = 0;
+        constexpr int kLastPocket  = 0x10;
+
+        // Face and hair, the two the mod keeps. Both are re-applied through
+        // renderEntry->vtable[3] by FUN_638e6f2e, so they survive the strip anyway.
+        constexpr int kFacePocket  = 6;
+        constexpr int kHairPocket  = 7;
+
+        // Pocket 0 is not equipment. Its part is the base body/skin mesh (part 0 of the
+        // character's part manager), and the client only shows or hides it through
+        // renderEntry->vtable[5]: FUN_638f2116(1) creates part 0, FUN_638f2116(0)
+        // removes it. Nobody calls that for us once the hooks are in, so the body has
+        // to be shown explicitly (see the end of onCharacterUpdate). Its "empty" path
+        // in FUN_638e99dc is vtable[5](0), i.e. hiding it, so it is never passed to the
+        // clear routine.
+        constexpr int kBodyPocket  = 0;
+
+        // pleione::CCharacter's render entry, see FUN_63928664 which reads it as well.
+        constexpr uintptr_t kRenderEntryOffset = 0x198;
+
+        using ClearPocket = void(__thiscall*)(void* appearance, int pocket);
+        using RebuildPockets = void(__thiscall*)(void* appearance);
+    }
 
     static __declspec(naked) void hookedPocketRender()
     {
@@ -55,7 +100,16 @@ namespace kanan {
         , m_hookPatch{}
         , m_clothingHookPatch{}
         , m_hooked{ false }
+        , m_refreshMutex{}
+        , m_refresh{ Refresh::None }
+        , m_refreshed{}
     {
+        // The refresh below needs a character pointer that is known to be valid, which
+        // is exactly what this hook gives every frame. Without it, enabling the mod
+        // needs a map change to take effect.
+        if (!addCharacterUpdateCallback([this](uintptr_t character) { onCharacterUpdate(character); })) {
+            log("[SelectiveNakedMode] Failed to hook the character update - toggling will need a map change");
+        }
     }
 
     void SelectiveNakedMode::installHook()
@@ -68,9 +122,9 @@ namespace kanan {
             return;
         }
 
-        uintptr_t pleioneBase = reinterpret_cast<uintptr_t>(hPleione);
-        uintptr_t bodyRenderAddr = pleioneBase + 0xE9416;
-        uintptr_t clothingRenderAddr = pleioneBase + 0xE9B58;
+        uintptr_t pleione = reinterpret_cast<uintptr_t>(hPleione);
+        uintptr_t bodyRenderAddr = pleione + 0xE9416;
+        uintptr_t clothingRenderAddr = pleione + 0xE9B58;
 
         const size_t trampolineSize = 32;
 
@@ -181,10 +235,99 @@ namespace kanan {
         }
     }
 
+    // Queues every loaded character (and every character that appears from now on) for
+    // a strip or a rebuild. The work is done by onCharacterUpdate.
+    void SelectiveNakedMode::requestRefresh(Refresh refresh)
+    {
+        scoped_lock<mutex> lock{ m_refreshMutex };
+
+        log("[SelectiveNakedMode] Refreshing loaded characters (%s)",
+            refresh == Refresh::Strip ? "strip" : "rebuild");
+
+        m_refresh = refresh;
+        m_refreshed.clear();
+    }
+
+    // Runs once per character per frame, right after the client updated that
+    // character, so the character (and its appearance object) is guaranteed to be
+    // alive here. Each character is only handled once per request.
+    void SelectiveNakedMode::onCharacterUpdate(uintptr_t character)
+    {
+        scoped_lock<mutex> lock{ m_refreshMutex };
+
+        if (m_refresh == Refresh::None || character == 0) {
+            return;
+        }
+
+        auto base = reinterpret_cast<uintptr_t>(GetModuleHandleA("Pleione.dll"));
+
+        if (base == 0) {
+            return;
+        }
+
+        if (!m_refreshed.insert(character).second) {
+            return;
+        }
+
+        auto appearance = *reinterpret_cast<void**>(character + kAppearanceOffset);
+
+        if (appearance == nullptr) {
+            // The character exists but its appearance object has not been created
+            // yet; put it back in the queue and try again on a later frame.
+            m_refreshed.erase(character);
+            return;
+        }
+
+        if (m_refresh == Refresh::Strip) {
+            auto clearPocket = reinterpret_cast<ClearPocket>(base + kClearPocketOffset);
+
+            for (auto pocket = kFirstPocket; pocket <= kLastPocket; ++pocket) {
+                if (pocket == kBodyPocket || pocket == kFacePocket || pocket == kHairPocket) {
+                    continue;
+                }
+
+                clearPocket(appearance, pocket);
+            }
+
+            // Taking the armor off is supposed to re-evaluate the body: FUN_638e99dc(1)
+            // ends in FUN_638e5ad9(1), which calls FUN_638e9b58(appearance, 0) so the
+            // body appears from behind the armor. That call is hooked and therefore
+            // skipped, which leaves the character with no body. Do what the render
+            // entry's own initialisation does (FUN_638f353c) and show part 0:
+            // renderEntry->vtable[5](1) == FUN_638f2116(1).
+            auto renderEntry = *reinterpret_cast<void**>(character + kRenderEntryOffset);
+
+            if (renderEntry != nullptr) {
+                // FUN_638f2116 dereferences the render entry's owner (+0x4) and its part
+                // manager (+0x8) without checking them, which is what FUN_638bbf25 does
+                // before every other caller.
+                auto owner = *reinterpret_cast<void**>(reinterpret_cast<uintptr_t>(renderEntry) + 4);
+                auto partManager = *reinterpret_cast<void**>(reinterpret_cast<uintptr_t>(renderEntry) + 8);
+
+                if (owner != nullptr && partManager != nullptr) {
+                    auto vtable = *reinterpret_cast<uintptr_t**>(renderEntry);
+                    auto showBody = reinterpret_cast<void(__thiscall*)(void*, char)>(vtable[5]);
+
+                    showBody(renderEntry, 1);
+                }
+            }
+        }
+        else {
+            auto rebuildPockets = reinterpret_cast<RebuildPockets>(base + kRebuildPocketsOffset);
+
+            rebuildPockets(appearance);
+        }
+    }
+
     void SelectiveNakedMode::onPatchUI()
     {
         if (ImGui::Checkbox(m_patchName.c_str(), &m_isEnabled)) {
             apply();
+
+            // Strip the characters that are already built (the hooks only stop new
+            // builds). When turning the mod off the hooks are gone by now, so the
+            // rebuild goes through.
+            requestRefresh(m_isEnabled ? Refresh::Strip : Refresh::Rebuild);
         }
 
         if (!m_tooltip.empty() && ImGui::IsItemHovered()) {
@@ -198,6 +341,7 @@ namespace kanan {
 
         if (m_isEnabled) {
             apply();
+            requestRefresh(Refresh::Strip);
         }
     }
 
