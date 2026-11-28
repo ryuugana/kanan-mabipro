@@ -34,6 +34,7 @@
 #include "UIScale.hpp"
 #include "FieldOfView.hpp"
 #include "StatusUI.hpp"
+#include "DisablePetPreview.hpp"
 
 // Patch Mods
 #include "CombatMasterySwap.hpp"
@@ -284,6 +285,8 @@ namespace kanan {
         addMod(make_unique<ScreenshotFix>(), screenshots, "Screenshot Fix",
             "Fixes screenshots not being saved with Windows display scaling (DPI).");
         addMod(make_unique<LosslessScreenshots>(), screenshots, "Lossless Screenshots", "Also saves each screenshot as a PNG.");
+        addMod(make_unique<DisablePetPreview>(), system, "Disable Pet Preview",
+            "Stops the pet tab drawing its 3D pet previews while a pet is out.");
 
         FunctionHook::setDeferEnabling(false);
         FunctionHook::enableDeferred();
