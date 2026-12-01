@@ -20,6 +20,20 @@ namespace kanan {
     constexpr uint32_t OP_ATTACK_TARGET = 0x455;
     constexpr uint64_t CLIENT_OBJECT = 0x1000000000000001ull;
 
+    // Skills that aren't used by attacking with them answer yes to the skill query 21h (Flame Burst):
+    // the controller's attack (455h) walks into range and then does nothing with them. Those go
+    // through its use-skill-on-target command instead, CMessage(45Ah) + u64 entity id, which walks
+    // into range the same way, then uses the loaded skill on the target (CMessage(4CDh) to
+    // CCharacter::CommandProcessSkill).
+    constexpr uint32_t OP_USE_SKILL_ON_TARGET = 0x45A;
+    constexpr uint16_t QUERY_NOT_USED_BY_ATTACKING = 0x21;
+
+    // core::ESkillProcessType 1 from a skill's range check: can't use it here. With a distance, the
+    // target is too far (Frozen Blast). The attack falls back to a normal attack then, never walking
+    // in, where the use-skill-on-target command walks to the distance and uses the skill there.
+    // (Melee skills' normal attack walks in itself: Final Hit's 1 is "too far to warp".)
+    constexpr uint32_t USABLE_CANT_USE_HERE = 1;
+
     // core::ESkillProgress: the skill is loading, or loaded and waiting to be used.
     constexpr uint32_t PROGRESS_PREPARING = 1;
     constexpr uint32_t PROGRESS_WAITING = 2;
@@ -208,8 +222,21 @@ namespace kanan {
     // takes the message by value and destroys it.
     using CommandProcessSkillFn = bool(__fastcall*)(void* character, void* edx, RawMessage msg);
 
+    using CtorEmptyFn = void(__fastcall*)(void* msg, void* edx);
+    // core::ISkillMgr::QueryMessage(u16 skill, CMessage&): asks the skill's handler. __thiscall,
+    // pops 8.
+    using QueryMessageFn = bool(__fastcall*)(void* skillMgr, void* edx, uint32_t skill, void* msg);
+
     static CtorFn g_ctor{ nullptr };
     static CtorOpFn g_ctorOp{ nullptr };
+    static CtorEmptyFn g_ctorEmpty{ nullptr };
+    static QueryMessageFn g_queryMessage{ nullptr };
+
+    // core::ISkillMgr::GetSkillUsable(u16 skill, u64 target, float* range, bool): the skill's range
+    // check, as the controller's commands ask it (range starts at -1). __thiscall, pops 14h.
+    using SkillUsableFn = uint32_t(__fastcall*)(void* skillMgr, void* edx, uint32_t skill, uint64_t target,
+        float* range, uint32_t flag);
+    static SkillUsableFn g_skillUsable{ nullptr };
     static WriteU16Fn g_writeU16{ nullptr };
     static CommandProcessSkillFn g_commandProcessSkill{ nullptr };
     static WriteU64Fn g_writeU64{ nullptr };
@@ -286,11 +313,60 @@ namespace kanan {
         }
     }
 
-    static void sendAttackTarget(uint64_t ownID, uint64_t targetID) {
+    // Whether SKILL answers yes to the skill query 21h, as the controller's attack asks before using
+    // a skill: it isn't used by attacking. SEH-guarded.
+    static bool isNotUsedByAttacking(void* skillMgr, uint16_t skill) {
+        if (g_queryMessage == nullptr) {
+            return false;
+        }
+
         __try {
             alignas(8) uint8_t msg[16]{};
 
-            g_ctor(msg, nullptr, OP_ATTACK_TARGET, ownID);
+            g_ctorEmpty(msg, nullptr);
+            g_writeU16(msg, nullptr, QUERY_NOT_USED_BY_ATTACKING);
+
+            auto answer = g_queryMessage(skillMgr, nullptr, skill, msg);
+
+            g_dtor(msg, nullptr);
+
+            return answer;
+        }
+        __except (EXCEPTION_EXECUTE_HANDLER) {
+            return false;
+        }
+    }
+
+    // Whether SKILL (not a melee skill) is too far from TARGETID to use, with a distance to walk to,
+    // which the attack ignores. SEH-guarded.
+    static bool isOutOfRangeForAttack(void* skillMgr, uint16_t skill, uint64_t targetID) {
+        SkillDescInfo info{};
+
+        if (g_skillUsable == nullptr || !readSkillDesc(skill, info) || info.type == SKILL_MELEE) {
+            return false;
+        }
+
+        __try {
+            auto range = -1.0f;
+
+            return g_skillUsable(skillMgr, nullptr, skill, targetID, &range, 0) == USABLE_CANT_USE_HERE && range > 0.0f;
+        }
+        __except (EXCEPTION_EXECUTE_HANDLER) {
+            return false;
+        }
+    }
+
+    // Has your character head for TARGETID and use the loaded SKILL on it once in range: by attacking
+    // with it, or with the use-skill-on-target command for skills the attack doesn't use (Flame
+    // Burst) or doesn't walk into range for (Frozen Blast).
+    static void sendAttackTarget(uint64_t ownID, uint64_t targetID, void* skillMgr, uint16_t skill) {
+        auto op = isNotUsedByAttacking(skillMgr, skill) || isOutOfRangeForAttack(skillMgr, skill, targetID)
+            ? OP_USE_SKILL_ON_TARGET : OP_ATTACK_TARGET;
+
+        __try {
+            alignas(8) uint8_t msg[16]{};
+
+            g_ctor(msg, nullptr, op, ownID);
             g_writeU64(msg, nullptr, targetID);
 
             // Send takes the message by value and destroys its copy.
@@ -381,7 +457,7 @@ namespace kanan {
         }
 
         if (progress == PROGRESS_WAITING || progress == PROGRESS_PREPARING) {
-            sendAttackTarget(ownID, targetID);
+            sendAttackTarget(ownID, targetID, (void*)skillMgr, skill);
 
             return true;
         }
@@ -588,7 +664,7 @@ namespace kanan {
 
         // Only toward the target the press was aimed at.
         if (currentTarget(character) == g_pending.targetID && findObject(g_pending.targetID) != 0) {
-            sendAttackTarget(g_pending.ownID, g_pending.targetID);
+            sendAttackTarget(g_pending.ownID, g_pending.targetID, (void*)skillMgr, g_pending.skill);
         }
 
         g_pending = {};
@@ -725,6 +801,33 @@ namespace kanan {
 
         if (!m_isReady) {
             log("[SkillHotkey] Failed to hook UseSkill or character updates");
+        }
+
+        // Skills that aren't used by attacking (Flame Burst) need the skill query; without it they're
+        // sent as attacks, which don't use them.
+        g_ctorEmpty = (CtorEmptyFn)GetProcAddress(mint, "??0CMessage@mint@@QAE@XZ");  // (mint was found above)
+
+        // ISkillMgr::QueryMessage(u16 skill, CMessage&) (its name isn't exported in MabiPro's
+        // Standard.dll): push ebp; mov ebp, esp; sub esp, 0Ch; push esi; mov esi, ecx; lea ecx, [ebp-0Ch];
+        // call SSkillContext::SSkillContext; ... call [eax+0C0h] (the skill's handler); ... call [edx+2Ch]
+        // (the handler's QueryMessage)
+        auto queryMessage = scan("Standard.dll", "55 8B EC 83 EC 0C 56 8B F1 8D 4D F4 E8 ? ? ? ? 8B 06 8D 4D F4 51 "
+            "FF 75 08 8B CE FF 90 C0 00 00 00 5E 85 C0 74 10 FF 75 0C 8B 10 8D 4D F4 51 8B C8 FF 52 2C");
+
+        if (queryMessage) {
+            g_queryMessage = (QueryMessageFn)*queryMessage;
+        }
+
+        g_skillUsable = standard != nullptr ? (SkillUsableFn)GetProcAddress(standard,
+            "?GetSkillUsable@ISkillMgr@core@@QAE?AW4ESkillProcessType@2@G_KPAM_N@Z") : nullptr;
+
+        if (g_skillUsable == nullptr) {
+            log("[SkillHotkey] The skill range check wasn't found: skills like Frozen Blast won't walk into range");
+        }
+
+        if (g_ctorEmpty == nullptr || g_queryMessage == nullptr) {
+            g_queryMessage = nullptr;
+            log("[SkillHotkey] The skill query wasn't found: skills like Flame Burst won't go off at the target");
         }
 
         log("[SkillHotkey] Leaving constructor");

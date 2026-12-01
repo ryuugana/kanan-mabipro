@@ -15,6 +15,10 @@ namespace kanan {
     // The client already has everything after the decision: message 455h makes the character
     // controller attack the target with the loaded skill (CCharacterController::AttackTarget), the
     // same as a left click, and CCharacter::CommandProcessSkill uses a loaded skill in place.
+    // Skills that aren't used by attacking with them (Flame Burst: they answer yes to the skill query
+    // 21h) go through the controller's use-skill-on-target command, 45Ah, instead, which walks into
+    // range and uses them there; so do magic and alchemy skills whose range check gives a distance
+    // with "can't use it here" (Frozen Blast), which the attack doesn't walk to.
     class SkillHotkey : public Mod {
     public:
         SkillHotkey();
