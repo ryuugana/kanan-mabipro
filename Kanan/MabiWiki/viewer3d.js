@@ -159,11 +159,16 @@
           m.bone = cstr(d, S + 0x0a, 32); m.name = cstr(d, S + 0x2a, 128); m.joint = cstr(d, S + 0xaa, 32);
           m.stat = cstr(d, S + 0xca, 32); m.unknown = cstr(d, S + 0xea, 32); m.colormap = cstr(d, S + 0x10a, 32);
           m.minor = f32(S + 0x12a, 16); m.major = f32(S + 0x16a, 16); m.part = dv.getInt32(S + 0x1aa, true); m.texture = cstr(d, S + 0x1b6, 32);
+          m.alpha = dv.getUint32(S + 0x1ae, true) === 1;
           p = S + 0x1d6;
           counts = []; for (let i = 0; i < 30; i++) counts.push(dv.getInt32(p + 4 * i, true));
           p += 120;
         } else if (version === 0x0002) {
           m.minor = f32(S + 0x0a, 16); m.major = f32(S + 0x4a, 16); m.part = dv.getInt32(S + 0x8a, true);
+          // alpha: the u32 after the part number is 1 on parts drawn see-through by their vertex alpha
+          // (alpha doors, glass, water, light shafts: 705 of 12,661 scene parts, every one with vertex
+          // alpha below 255 somewhere; the opaque parts carry 255 throughout).
+          m.alpha = dv.getUint32(S + 0x8e, true) === 1;
           p = S + 0x96;
           counts = []; for (let i = 0; i < 30; i++) counts.push(dv.getInt32(p + 4 * i, true));
           p += 120;
@@ -571,7 +576,7 @@
       }
       // A static part follows no animation after it is placed (boneKey null).
       const mesh = { name: m.name, bone: m.bone, boneKey: posed ? null : key, stat: m.stat, part: m.part, colormap: m.colormap, texture: m.texture,
-        key1: m.key1, key2: m.key2, sub: m.sub, pos, nrm, uv, col, idx: Uint16Array.from(tri), verts: n, tris: tri.length / 3 };
+        key1: m.key1, key2: m.key2, sub: m.sub, alpha: !!m.alpha, pos, nrm, uv, col, idx: Uint16Array.from(tri), verts: n, tris: tri.length / 3 };
       // Welding entries (pleione::welding, 16 bytes: u16 vertex, pad, i32 group, f32 weight,
       // i32 smooth): skin[v] is the weight (-1 for none), weld[v] 1 when it takes part (group 0),
       // smooth[v] 1 when its normal and color are averaged too.
@@ -1411,8 +1416,15 @@
   // the surface faces the light: Gloss, or the view: Sphere), which is where the lit and the shaded
   // sides come from. A second stage on the shadow map counts as unshadowed (x1).
   // { mat, unlit }: unlit materials take the instance color (partColor).
+  // partAlpha: the part's own see-through flag (parsePmg's alpha). On an opaque material (a light
+  // shaft modelled with the wall's texture) the part is still drawn blended by its vertex alpha, behind
+  // nothing it hides: alpha blending, no depth writes, the alpha test only cutting what is fully clear.
   const STAGE_OPS = { ADDSIGNED: 0, MODULATE2X: 1, MODULATE: 2, SELECTARG1: 3, MODULATE4X: 4, ADD: 5, SELECTARG2: 6 };
-  function propMaterial(T, rs, map, gloss) {
+  function blendPart(T, mat, rs) {
+    if (rs && rs.blend && !(rs.blend[0] === 'ONE' && rs.blend[1] === 'ZERO')) return;
+    mat.transparent = true; mat.blending = T.NormalBlending; mat.depthWrite = false; mat.alphaTest = 1.5 / 255;
+  }
+  function propMaterial(T, rs, map, gloss, partAlpha) {
     if (!(rs && !rs.mainLight)) {
       // Lit parts (the ground pieces under buildings, terrain blocks: they take the main light like
       // the ground) carry white vertex colors where the ground's points carry 0x80: white is their
@@ -1423,11 +1435,13 @@
       // The lit ground pieces (terrain blocks): their texture's alpha is a gloss mask for the
       // specular stage (MODULATEALPHA_ADDCOLOR), not see-through; the alpha is the vertex's.
       if (rs && rs.op1 === 'MODULATEALPHA_ADDCOLOR') mat.alphaTest = 0;
+      // (three.js already multiplies in the vertex alpha: the colors have four channels.)
+      if (partAlpha) blendPart(T, mat, rs);
       return { mat, unlit: false };
     }
     const op = rs.op in STAGE_OPS ? STAGE_OPS[rs.op] : 1;
-    // The alpha is the texture's unless the state's alpha takes the vertex alpha.
-    const texAlpha = !rs.vertexAlpha;
+    // The alpha is the texture's unless the state's alpha, or the part, takes the vertex alpha.
+    const texAlpha = !(rs.vertexAlpha || partAlpha);
     gloss = rs.gloss ? gloss : null;
     const glossMode = gloss && (rs.op1 === 'MODULATE4X' || rs.op1 === 'MODULATE2X') ? (/sphere/i.test(rs.tc1) ? 1 : /gloss/i.test(rs.tc1) ? 2 : 0) : 0;
     const glossScale = rs.op1 === 'MODULATE4X' ? '4.0' : '2.0';
@@ -1472,6 +1486,7 @@
     if (rs.blend && rs.blend[0] === 'ONE' && rs.blend[1] === 'SRCALPHA') {
       mat.transparent = false; mat.blending = T.NormalBlending; mat.depthWrite = true;
     }
+    if (partAlpha) blendPart(T, mat, rs);
     return { mat, unlit: true };
   }
   // The prop color a part takes: its color map's digit N picks the prop's Nth color (b1 to b9);
@@ -2678,7 +2693,7 @@ html.mwv-lock,html.mwv-lock body{overflow:hidden!important}
         g.setAttribute('color', new T.BufferAttribute(m.col, 4, true));
         g.setIndex(new T.BufferAttribute(m.idx, 1));
         const info = model.texinfo[m.texture], rs = info && info.rs;
-        const { mat, unlit } = propMaterial(T, rs, this.texture(m.texture), rs && rs.gloss ? this.texture('gloss:' + rs.gloss) : null);
+        const { mat, unlit } = propMaterial(T, rs, this.texture(m.texture), rs && rs.gloss ? this.texture('gloss:' + rs.gloss) : null, m.alpha);
         // One placement (an instanced mesh, as the walker's), so the prop's color reaches the part
         // the way it does there (the instance color).
         const o = new T.InstancedMesh(g, mat, 1);

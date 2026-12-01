@@ -1098,7 +1098,7 @@ html.mwr-lock,html.mwr-lock body{overflow:hidden!important}
         const info = out.texinfo[m.texture], rs = info && info.rs;
         const map = this.propTexture(m.texture, out.textures[m.texture]);
         const gname = rs && rs.gloss ? 'gloss:' + rs.gloss : '';
-        const { mat, unlit } = V().core.propMaterial(T, rs, map, gname ? this.propTexture(gname, out.textures[gname]) : null);
+        const { mat, unlit } = V().core.propMaterial(T, rs, map, gname ? this.propTexture(gname, out.textures[gname]) : null, m.alpha);
         const o = new T.InstancedMesh(g, mat, mats.length);
         o.name = m.texture || '';
         mats.forEach((M, i) => o.setMatrixAt(i, M));

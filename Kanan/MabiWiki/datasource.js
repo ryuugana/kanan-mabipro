@@ -1597,6 +1597,12 @@
   const CRAFT_SKILLS = { Tailoring: 'Tailoring', Tailoring_Arbeit: 'Tailoring', BlackSmith: 'Blacksmithing', Spinning: 'Weaving', Weaving: 'Weaving',
     Refine: 'Refining', Milling: 'Milling', PotionMaking: 'Potion Making', Handicraft: 'Handicraft', ManaForming: 'Magic Craft', CrystalMaking: 'Magic Craft',
     MetalExtraction: 'Metal Conversion', Carpentry: 'Carpentry', StageTicket: 'Make Theatre Mission Pass' };
+  // Skills whose production recipes carry a Difficulty that training names: Handicraft's ranks ask for
+  // items "with Diff. Lvl D or higher" (Fragmentation and Making Mastery name them too). Its scale is
+  // the skill ranks' (0 Novice, 1 F ... 15 rank 1). Carpentry and Metal Conversion have the field on a
+  // few recipes, but no training uses it. A pattern or manual's difficulty is its form's Level (the
+  // same scale), the one Fragmentation's "Tailoring item with Diff. Lvl D" means.
+  const DIFF_SKILLS = new Set(['Handicraft']);
   // (<MetalExtraction> is Metal Conversion's, the alchemy skill that turns ore into ingots, not
   // Metallurgy's: the game's handler for that section is Metal Conversion's.)
   // "Cheap Fabric; Common Finishing Thread" with "*/x/, 1 ; */y/, 2": [[name, count, item id, pattern]].
@@ -1688,7 +1694,7 @@
         // different materials under the same name (Blacksmith Manual - Dagger 20002 and 20102).
         const rec = { kind: 'manual', skill: CRAFT_SKILLS[sec] || sec, job: sec === 'Tailoring_Arbeit', manual: r.ManualItemID, name: tr(r.ManualNameLocal).trim() || r.ManualNameEng || '',
           product: r.ProductItemID, mats: materials(r.EssentialDesc, r.Essentials), finish: finishing(r.CompleteDesc, r.CompleteEssentials), count: 1,
-          form: r.FormID ? String(r.FormID) : '', price: num(r.Price) };
+          form: r.FormID ? String(r.FormID) : '', price: num(r.Price), diff: r.Level != null && r.Level !== '' ? num(r.Level) : null };
         add(byProduct, r.ProductItemID, rec);
         if (r.ManualItemID) add(byManual, r.ManualItemID, rec);
         if (rec.form && !byForm.has(rec.form)) byForm.set(rec.form, rec);
@@ -1700,7 +1706,8 @@
         const rates = Array.from({ length: 16 }, (_, i) => num(r['SuccessRate_' + i]));
         add(byProduct, r.ProductItemId, { kind: 'production', skill: CRAFT_SKILLS[sec] || titleCase(words(sec)), name: tr(r.Title).trim(), product: r.ProductItemId,
           mats: materials(r.EssentialDesc, r.Essentials).concat(materials(r.AdditionDesc, r.Additions)), count: num(r.ProductionCount) || 1,
-          tool: String(r.PrimeTool || '').replace(/\//g, ' ').trim(), mana: num(r.ManaRequired), rates });
+          tool: String(r.PrimeTool || '').replace(/\//g, ' ').trim(), mana: num(r.ManaRequired), rates,
+          diff: DIFF_SKILLS.has(CRAFT_SKILLS[sec]) ? num(r.Difficulty) : null });
       }
     }
     // Synthesis and cooking: only the server has those (sources.js).
@@ -1913,12 +1920,16 @@
     const of = k => list.filter(r => r.kind === k), man = of('manual'), prod = of('production'), syn = of('synthesis'), cook = of('cooking');
     if (man.length) {
       // Each manual links to its own form's page (two can share a name), with who sells that one.
-      // Difficulty: the rank it's made from, as on the lists (the manual's page has the odds and attempts by your rank).
-      const diff = r => { const k = formRank(r); return k != null ? CRAFT_RANK_LABELS[k] : '—'; };
-      blocks.push({ kind: 'table', title: 'From a pattern or manual', columns: ['Skill', 'Pattern or manual', 'Difficulty', 'Materials', 'To finish', 'Sold by'],
+      // Min. rank: the rank it's made from, as on the lists; Difficulty: the manual's own (the one training
+      // names), shown only where some differs (a Blacksmithing gate above it). The manual's page has the odds
+      // and attempts by your rank.
+      const lab = k => (k != null ? CRAFT_RANK_LABELS[k] || 'Level ' + k : '—');
+      const both = man.some(r => r.diff != null && formRank(r) != null && r.diff !== formRank(r));
+      blocks.push({ kind: 'table', title: 'From a pattern or manual', columns: ['Skill', 'Pattern or manual', ...(both ? ['Min. rank'] : []), 'Difficulty', 'Materials', 'To finish', 'Sold by'],
         rows: man.map(r => {
           const m = items().get(r.manual), sold = r.form ? sellerLinks(r.form) : [];
-          return [skillByName(r.skill), r.form ? formLink(r) : m ? itemLink(r.manual, r.name || m.name) : r.name, diff(r), matsCell(r.mats.map(materialCell)), finishCell(r.finish), sold.length ? sold : '—'];
+          return [skillByName(r.skill), r.form ? formLink(r) : m ? itemLink(r.manual, r.name || m.name) : r.name, ...(both ? [lab(formRank(r))] : []), lab(r.diff != null ? r.diff : formRank(r)),
+            matsCell(r.mats.map(materialCell)), finishCell(r.finish), sold.length ? sold : '—'];
         }) });
       // Several finishing choices: which one doesn't matter for the stats.
       if (man.some(r => (r.finish || []).filter(a => a.length).length > 1)) blocks.push({ kind: 'note', text: 'The finishing choices only change the color: none makes a better item. The quality comes from the finishing minigame.' });
@@ -1943,8 +1954,11 @@
         blocks.push({ kind: 'kv', title: `Made by hand: worst to best${seen.size > 1 || man.filter(x => x.form && qualityRule(x.form)).length > 1 ? ' (' + formName(r) + ')' : ''}`, rows });
       }    }
     if (prod.length) {
-      blocks.push({ kind: 'table', title: 'Production', columns: ['Skill', 'Recipe', 'Materials', 'Makes', 'Success'],
-        rows: prod.map(r => [skillByName(r.skill), r.name || '—', matsCell(r.mats.map(materialCell)), String(r.count), successText(r.rates)]) });
+      // Difficulty (Handicraft): the item's own rank, the one its training names.
+      const hasDiff = prod.some(r => r.diff != null);
+      blocks.push({ kind: 'table', title: 'Production', columns: ['Skill', 'Recipe', ...(hasDiff ? ['Difficulty'] : []), 'Materials', 'Makes', 'Success'],
+        rows: prod.map(r => [skillByName(r.skill), r.name || '—', ...(hasDiff ? [r.diff != null ? CRAFT_RANK_LABELS[r.diff] || '—' : '—'] : []),
+          matsCell(r.mats.map(materialCell)), String(r.count), successText(r.rates)]) });
     }
     if (syn.length) {
       blocks.push({ kind: 'table', title: 'Synthesis', columns: ['Skill', 'Materials', 'Makes', 'Success'],
@@ -2019,8 +2033,11 @@
     // first rank with a success chance; a pattern or manual, the rank it's made from (formRank); a dish,
     // its cooking method's rank. Random sources have none.
     const low = new Map(), lowest = (cat, k) => { if (k != null && k >= 0 && (!low.has(cat) || k < low.get(cat))) low.set(cat, k); };
+    // The recipes' Difficulty (DIFF_SKILLS), per category: each distinct one, lowest first.
+    const diffs = new Map();
     for (const r of recipes().byProduct.get(String(id)) || []) {
       const cat = craftCat(r.skill), made = r.count > 1 ? `Makes ${r.count}` : '';
+      if (r.diff != null) { if (!diffs.has(cat)) diffs.set(cat, new Set()); diffs.get(cat).add(r.diff); }
       if (r.rates) lowest(cat, r.rates.findIndex(v => v > 0));
       if (r.form) lowest(cat, formRank(r));
       if (r.kind === 'cooking') lowest(cat, r.lv);
@@ -2056,6 +2073,13 @@
     for (const [cat, k] of low) {
       cells['rank_' + cat] = CRAFT_RANK_LABELS[k];
       cells['rankN_' + cat] = k;
+    }
+    // diff_<cat>: the item's own rank(s), the one training names (also the Difficulty filter's values);
+    // diffN_<cat>: the lowest, to sort by.
+    for (const [cat, set] of diffs) {
+      const ks = [...set].sort((a, b) => a - b);
+      cells['diff_' + cat] = ks.map(k => CRAFT_RANK_LABELS[k] || 'Level ' + k);
+      cells['diffN_' + cat] = ks[0];
     }
     return cells;
   }
@@ -6313,12 +6337,23 @@
     // A skill with a finishing stage (Tailoring, Blacksmithing): Materials, then To finish beside it.
     const ranked = new Set(CRAFT_CATS.map(([k]) => k).filter(k => INDEX.craft.some(r => r['rankN_' + k] != null)));
     const finishes = new Set(CRAFT_CATS.map(([k]) => k).filter(k => INDEX.craft.some(r => r['fin_' + k] != null)));
+    // Difficulty (Handicraft): the item's own rank, beside the lowest rank that can make it, with a filter
+    // for browsing what counts for a rank's training. Where the two are the same rank on every row (Tailoring,
+    // Blacksmithing: a pattern or manual is made from its difficulty) there's one column, and its column and
+    // filter are called Difficulty.
+    const hasDiff = k => INDEX.craft.some(r => r['diffN_' + k] != null);
+    const sameRank = new Set(CRAFT_CATS.map(([k]) => k).filter(k => hasDiff(k) && INDEX.craft.every(r => r['diffN_' + k] == null || r['diffN_' + k] === r['rankN_' + k])));
+    const diffed = new Set(CRAFT_CATS.map(([k]) => k).filter(k => hasDiff(k) && !sameRank.has(k)));
+    const rankTitle = k => (sameRank.has(k) ? 'Difficulty' : 'Min. rank');
     META.types.craft.catColumns = Object.fromEntries(CRAFT_CATS.map(([k]) => [k, META.types.craft.columns.concat([
-      ...(ranked.has(k) ? [{ key: 'rank_' + k, title: 'Min. rank', sort: 'rankN_' + k }] : []),
+      ...(ranked.has(k) ? [{ key: 'rank_' + k, title: rankTitle(k), sort: 'rankN_' + k }] : []),
+      ...(diffed.has(k) ? [{ key: 'diff_' + k, title: 'Difficulty', sort: 'diffN_' + k }] : []),
       { key: 'rec_' + k, title: finishes.has(k) ? 'Materials' : 'Recipe', wide: true },
       ...(finishes.has(k) ? [{ key: 'fin_' + k, title: 'Finishing materials', wide: true }] : [])])]));
-    const rankFilter = k => ({ key: 'rank_' + k, title: 'Min. rank', any: 'Any rank', options: CRAFT_RANK_LABELS.filter(l => INDEX.craft.some(r => r['rank_' + k] === l)).map(l => [l, l]) });
+    const rankFilter = k => ({ key: 'rank_' + k, title: rankTitle(k), any: 'Any rank', options: CRAFT_RANK_LABELS.filter(l => INDEX.craft.some(r => r['rank_' + k] === l)).map(l => [l, l]) });
     META.types.craft.catFilters = Object.fromEntries(CRAFT_CATS.filter(([k]) => ranked.has(k)).map(([k]) => [k, [rankFilter(k)]]));
+    for (const k of diffed) (META.types.craft.catFilters[k] = META.types.craft.catFilters[k] || []).push({ key: 'diff_' + k, title: 'Difficulty', any: 'Any',
+      options: CRAFT_RANK_LABELS.filter(l => INDEX.craft.some(r => (r['diff_' + k] || []).includes(l))).map(l => [l, l]) });
     (META.types.craft.catFilters.synthesis = META.types.craft.catFilters.synthesis || [])
       .push({ key: 'synthWays', title: 'Synthesis recipe', any: 'All', options: [[SYNTH_FIXED, SYNTH_FIXED], [SYNTH_RANDOM, SYNTH_RANDOM]] });
     META.types.enchant.filters = [{ key: 'rank', title: 'Rank', options: ENCHANT_RANKS.map(r => [r, r]) },
