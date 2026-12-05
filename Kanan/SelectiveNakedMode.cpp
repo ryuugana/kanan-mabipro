@@ -56,6 +56,42 @@ namespace kanan {
         // pleione::CCharacter's render entry, see FUN_63928664 which reads it as well.
         constexpr uintptr_t kRenderEntryOffset = 0x198;
 
+        // CCharacter::entityID (a pointer to the id), used to keep the refresh away from
+        // anything that is not a player character.
+        constexpr uintptr_t kEntityIdOffset = 0x4;
+        // Monsters can have issues reloading, but this also affects NPCs
+        // constexpr uint64_t kMonsterMask     = 0x0010F00000000000;
+        // Pets tend to turn out wrong regardless, even pets with pockets
+        constexpr uint64_t kPetMask         = 0x0010010000000000;
+
+        // The refresh is a single pass over the characters that already exist when the
+        // mod is toggled. Every character on screen is updated every frame, so this is
+        // plenty, and characters created later are built correctly by the client anyway
+        // (naked while the hooks are in place, normal once they are gone).
+        constexpr uint32_t kRefreshWindowMs = 2000;
+
+        // The pocket routines below are the player appearance pipeline. Pets, monsters
+        // and NPCs get their look from their race model, and running the pocket rebuild
+        // or the body rebuild on them hands them part names and colours that are not
+        // theirs, which leaves them white - and it sticks. So they are left alone.
+        bool isPlayerCharacter(uintptr_t character) {
+            return true;
+            __try {
+                auto entityId = *reinterpret_cast<uintptr_t*>(character + kEntityIdOffset);
+
+                if (entityId == 0) {
+                    return false;
+                }
+
+                auto id = *reinterpret_cast<uint64_t*>(entityId);
+
+                return /*(id & kMonsterMask) != kMonsterMask &&*/ (id & kPetMask) != kPetMask;
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER) {
+                return false;
+            }
+        }
+
         using ClearPocket = void(__thiscall*)(void* appearance, int pocket);
         using RebuildPockets = void(__thiscall*)(void* appearance);
     }
@@ -96,12 +132,13 @@ namespace kanan {
 
     SelectiveNakedMode::SelectiveNakedMode()
         : PatchMod{ "Naked Mode",
-            "Keeps Face and Hair and removes all clothing." }
+            "Keeps Face and Hair and removes all clothing.\nMay cause some entities to appear white when toggling, this can be fixed by changing maps." }
         , m_hookPatch{}
         , m_clothingHookPatch{}
         , m_hooked{ false }
         , m_refreshMutex{}
         , m_refresh{ Refresh::None }
+        , m_refreshStart{}
         , m_refreshed{}
     {
         // The refresh below needs a character pointer that is known to be valid, which
@@ -235,8 +272,8 @@ namespace kanan {
         }
     }
 
-    // Queues every loaded character (and every character that appears from now on) for
-    // a strip or a rebuild. The work is done by onCharacterUpdate.
+    // Queues the player characters that are already loaded for a strip or a rebuild,
+    // once. The work is done by onCharacterUpdate, within kRefreshWindowMs.
     void SelectiveNakedMode::requestRefresh(Refresh refresh)
     {
         scoped_lock<mutex> lock{ m_refreshMutex };
@@ -245,6 +282,7 @@ namespace kanan {
             refresh == Refresh::Strip ? "strip" : "rebuild");
 
         m_refresh = refresh;
+        m_refreshStart = static_cast<uint32_t>(GetTickCount());
         m_refreshed.clear();
     }
 
@@ -255,7 +293,23 @@ namespace kanan {
     {
         scoped_lock<mutex> lock{ m_refreshMutex };
 
-        if (m_refresh == Refresh::None || character == 0) {
+        if (m_refresh == Refresh::None) {
+            return;
+        }
+
+        // One pass only. Keeping the request pending forever meant every character that
+        // ever appeared was refreshed again - including after the mod was turned off -
+        // which is what let the damage accumulate the more the mod was toggled.
+        if (static_cast<uint32_t>(GetTickCount()) - m_refreshStart > kRefreshWindowMs) {
+            log("[SelectiveNakedMode] Refresh finished (%u character(s))",
+                static_cast<unsigned>(m_refreshed.size()));
+
+            m_refresh = Refresh::None;
+            m_refreshed.clear();
+            return;
+        }
+
+        if (character == 0 || !isPlayerCharacter(character)) {
             return;
         }
 

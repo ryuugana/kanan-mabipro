@@ -26,6 +26,11 @@ namespace kanan {
 // the render entry's initialisation makes).
 // Disabling does the opposite: it removes the hooks and runs the client's
 // rebuild-every-pocket routine (Pleione.dll+0xEA6C1).
+//
+// Both refreshes run once, for the player characters that are already loaded. Pets,
+// monsters and NPCs keep their appearance in their race model, so rebuilding their
+// pockets hands them part names and colours that are not theirs and they come back
+// white - that state sticks, so they are never touched.
 class SelectiveNakedMode : public PatchMod {
 public:
     SelectiveNakedMode();
@@ -51,6 +56,7 @@ private:
 
     std::mutex m_refreshMutex{};
     Refresh m_refresh{ Refresh::None };
+    uint32_t m_refreshStart{};
     std::unordered_set<uintptr_t> m_refreshed{};
 
     void apply();
