@@ -36,6 +36,11 @@
 #include "StatusUI.hpp"
 #include "SkipItemDropAnimation.hpp"
 #include "DisablePetPreview.hpp"
+#include "ShiftPetAttack.hpp"
+#include "SkillRange.hpp"
+#include "WeaponRange.hpp"
+#include "Hurtboxes.hpp"
+#include "EffectAreas.hpp"
 
 // Patch Mods
 #include "CombatMasterySwap.hpp"
@@ -54,6 +59,8 @@
 #include "ScreenshotQuality.hpp"
 #include "ShowCombatPower.hpp"
 #include "ShowExplorationPercent.hpp"
+#include "ShowHiddenItemStats.hpp"
+#include "ShowItemEffects.hpp"
 #include "ShowItemID.hpp"
 #include "ShowPoisonDurability.hpp"
 #include "ShowTrueDurability.hpp"
@@ -175,6 +182,8 @@ namespace kanan {
 
         const string graphics = "Graphics & Camera";
         const string combat = "Combat & Skills";
+        // Rings and marks on the ground: how far you reach, and what you can reach.
+        const string ranges = "Range Indicators";
         const string chat = "Chat & Messages";
         const string convenience = "Convenience";
         const string screenshots = "Screenshots";
@@ -182,7 +191,7 @@ namespace kanan {
         const string fun = "Fun";
         const string debug = "Debug";
 
-        m_sections = { ui, graphics, combat, chat, convenience, screenshots, system, fun, debug };
+        m_sections = { ui, graphics, combat, ranges, chat, convenience, screenshots, system, fun, debug };
 
         addPatchMod(convenience, make_unique<AutoMute>(), "Auto Mute", "Mutes the game's sound while it's in the background.");
 		addPatchMod(graphics, make_unique<DisableFlashy>(), "Disable Inventory Flashy",
@@ -261,6 +270,16 @@ namespace kanan {
         addMod(make_unique<SkillHotkey>(), combat, "Use Skills from Hotkey",
             "Using a skill loads it and heads for your target; using it again uses it there once it's loaded. "
             "Also Hold to Charge: hold a bolt's key to keep loading charges.");
+        addMod(make_unique<ShiftPetAttack>(), combat, "Shift-Click Pet Attack",
+            "Shift+click an enemy to send your pet, even with a skill loaded.");
+        addMod(make_unique<SkillRange>(), ranges, "Skill Range",
+            "Shows how far your loaded skill reaches.");
+        addMod(make_unique<WeaponRange>(), ranges, "Weapon Range",
+            "Shows how far your weapon reaches.");
+        addMod(make_unique<Hurtboxes>(), ranges, "Hurtboxes",
+            "Shows how big each character is to melee attacks.");
+        addMod(make_unique<EffectAreas>(), ranges, "Effect Areas",
+            "Shows the area your skills hit. Work in progress.");
         addMod(make_unique<ItemSplitQuantity>(), convenience, "Item Split Quantity",
             "The amount the item split window starts at.");
         addMod(make_unique<SkipItemDropAnimation>(), convenience, "Skip Item Drop Animation",
@@ -271,6 +290,10 @@ namespace kanan {
         addMod(make_unique<ScreenshotQuality>(), screenshots, "Screenshot Quality", "The JPEG quality screenshots are saved at.");
         addMod(make_unique<ShowTrueDurability>(), ui, "Show True Durability",
             "Shows exact item durability in descriptions, with item colors.");
+        addMod(make_unique<ShowHiddenItemStats>(), ui, "Show Hidden Item Stats",
+            "Adds the stats the game keeps for an item but doesn't show, like a Kite Shield's bonuses, to its description.");
+        addMod(make_unique<ShowItemEffects>(), ui, "Show Item Effects",
+            "Adds the animations, effects and sounds an item is tied to to its description.");
         addMod(make_unique<TimeAlarm>(), convenience, "Time Alarm", "Alarms at in-game times, like transformation time.");
         addMod(make_unique<MabiTrackers>(), convenience, "Erinn Tracker",
             "The weather forecast for every region, where the moon gates lead, today's shadow missions, and the schedules of Price, Rua, Fleta and Tarlach, with countdowns, opened in your browser.");

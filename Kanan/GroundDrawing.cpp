@@ -1,0 +1,1207 @@
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <memory>
+
+#include <Scan.hpp>
+
+#include <FunctionHook.hpp>
+
+#include "Kanan.hpp"
+#include "Log.hpp"
+#include "GroundDrawing.hpp"
+
+using namespace std;
+
+namespace kanan {
+namespace ground {
+    // Where the character keeps its appearance, whose +8 is its model (pleione::CFramework, what
+    // CCharacter::Actor returns), and the virtual giving its parameters (core::IParameter).
+    constexpr uintptr_t characterAppearance = 0x198;
+    constexpr uintptr_t appearanceFramework = 8;
+    constexpr uintptr_t characterParameterSlot = 0x50;
+    // core::stdapi_FindCharacter (Standard.dll, exported by ordinal only), and your character's id
+    // at CInterfaceMgr +0xC0.
+    constexpr WORD findCharacterOrdinal = 12859;
+    constexpr uintptr_t interfaceMgrMyId = 0xC0;
+    // The terrain the world hands the scene: CWorld +0xC, then +0x108 (pleione::ITerrain). Its
+    // virtual at +4 is the ground height at x, z, as characters are put on the ground with.
+    constexpr uintptr_t worldTerrain = 0xC;
+    constexpr uintptr_t terrainInterface = 0x108;
+    // The game's character manager (Pleione) keeps every character in a hash map at +0x24, whose
+    // elements are chained in a list starting at +0x28; each element is {next, -, id at +8,
+    // character at +0x10}. Pleione's stdapi_FindCharacter (ICommonAPI slot 1) looks up that map:
+    //   push [esp+8]; mov ecx, [manager]; push [esp+8]; call find
+    // and find starts by passing the map (add ecx, 24h).
+    constexpr uintptr_t managerFirstCharacter = 0x28;
+    constexpr uintptr_t nodeId = 8;
+    constexpr uintptr_t nodeCharacter = 0x10;
+    constexpr uint8_t findCharacterHead[] = { 0xFF, 0x74, 0x24, 0x08, 0x8B, 0x0D };
+    constexpr uint8_t findCharacterCall[] = { 0xFF, 0x74, 0x24, 0x08, 0xE8 };
+    constexpr uint8_t findInManager[] = { 0x55, 0x8B, 0xEC, 0x51, 0x8D, 0x45, 0x08, 0x50, 0x8D, 0x45, 0xFC, 0x50,
+        0x83, 0xC1, 0x24 };
+
+    // pleione::CWorld::GetScene (Pleione, __thiscall on the world).
+    constexpr auto getScenePattern = "80 79 09 00 74 ? A1 ? ? ? ? 8B 08 8B 01 FF 60 58 33 C0 C3 8B 41 0C";
+
+    // How far above the ground discs are drawn.
+    constexpr float lift = 4.0f;
+    // Walking out from the middle to the rim: the ground is looked at about every spokeLength
+    // (between minSpokeSteps and maxSpokeSteps times per line), the steepest slope taken as ground
+    // (rise per distance), and the small rise always allowed (a curb, a step). The inside is filled
+    // following every one of those points, so the ground between them can't rise through it.
+    constexpr float spokeLength = 60.0f;
+    constexpr int minSpokeSteps = 3;
+    constexpr int maxSpokeSteps = 24;
+    constexpr float maxSlope = 1.0f;
+    constexpr float maxStep = 20.0f;
+    // How many pieces each bar of a cross is made of (each follows the ground).
+    constexpr int crossPieces = 4;
+    // How long the character under the mouse counts as hovered after the cursor check last saw it.
+    constexpr DWORD hoverLifetime = 300;
+    // A target that's a spot on the ground (pleione's click handler, ground picks): this in its top 16
+    // bits, then the region, then x / 20 and z / 20.
+    constexpr uint32_t spotKind = 0x3000;
+    constexpr float spotStep = 20.0f;
+    // How long each piece of a strip on the ground is.
+    constexpr float stripPiece = 25.0f;
+    // The grid the ground's height is remembered on (its spacing), and the size of the fixed table
+    // it's remembered in (heightSlots by heightSlots, so 4096 by 4096 at once).
+    constexpr float heightCell = 32.0f;
+    constexpr int32_t heightSlots = 128;
+    // Triangles are cut off at the camera's near plane and at this many screen sizes around the
+    // screen, instead of being left out when a corner is behind the camera.
+    constexpr float guardBand = 2.0f;
+    // The stencil bit used so every pixel of a disc is coloured once, even where its triangles
+    // overlap (on steep ground they can fold over each other). It's cleared again after each disc.
+    constexpr DWORD stencilBit = 0x80;
+    // How much nearer the camera discs count as, for what covers them: bumps of the ground smaller
+    // than this can't cut into them; characters and objects in front of them still cover them.
+    constexpr float depthPull = 50.0f;
+    // The same for small shapes under a character (Depth::Close): they cover so little ground that it
+    // barely bumps under them, and the character's legs and clothing (well within 50 of the ground
+    // under them, from above) cover them.
+    constexpr float closeDepthPull = 8.0f;
+
+    // A point as it's drawn: on the screen, with its depth.
+    struct Vertex {
+        float x, y, z, rhw;
+        DWORD color;
+    };
+
+    using FindCharacterFn = void*(__cdecl*)(uint64_t id);
+    using CommonApiFn = void*(__thiscall*)(void* apiMgr);
+    using MeleeRangeFn = float(__cdecl*)(void* me, void* target);
+    using ParameterFn = void*(__thiscall*)(void* character);
+    using IsStatusDeadFn = bool(__thiscall*)(void* parameter);
+    using TargetFn = uint64_t(__thiscall*)(void* character);
+    using HittableFn = bool(__thiscall*)(void* me, uint64_t id);
+    using GetSceneFn = void*(__thiscall*)(void* world);
+    using SceneCameraFn = void*(__thiscall*)(void* scene);
+    using ViewProjectionFn = const float*(__thiscall*)(void* camera);
+    using FrameworkPositionFn = float*(__thiscall*)(void* framework, float* out);
+    using TerrainHeightFn = float(__thiscall*)(void* terrain, uint64_t* cache1, uint64_t* cache2, float* cache3,
+        float* cache4, float x, float z, uint32_t flag);
+    using RenderDecalsFn = void(__fastcall*)(void* self, void* edx);
+
+    static bool g_isInitialized{ false };
+    static bool g_isReady{ false };
+    static FindCharacterFn g_findCharacter{ nullptr };
+    static CommonApiFn g_commonApi{ nullptr };
+    static uintptr_t* g_interfaceMgr{ nullptr };
+    static void** g_world{ nullptr };
+    static MeleeRangeFn g_meleeRange{ nullptr };
+    static IsStatusDeadFn g_isStatusDead{ nullptr };
+    static TargetFn g_aimingTarget{ nullptr };
+    static TargetFn g_engagingTarget{ nullptr };
+    static HittableFn g_isHittableEnemy{ nullptr };
+    static GetSceneFn g_getScene{ nullptr };
+    static SceneCameraFn g_sceneCamera{ nullptr };
+    static ViewProjectionFn g_viewProjection{ nullptr };
+    static FrameworkPositionFn g_frameworkPosition{ nullptr };
+
+    // Where the game keeps its character manager (found when first needed: the game sets up the
+    // function it's found through after Kanan starts), and when it was last looked for.
+    static uintptr_t* g_characterMgr{ nullptr };
+    static DWORD g_characterMgrTick{ 0 };
+
+    // The ground's height at grid corners. A fixed table (256 KB, never allocated or freed): each
+    // corner has one slot, by its position wrapped around the table, and a slot is only used when it
+    // holds that corner from the current map (generation); otherwise it's read again and replaced.
+    struct CachedHeight {
+        int32_t x;
+        int32_t z;
+        uint32_t generation;
+        float height;
+    };
+
+    static CachedHeight g_heightCache[heightSlots * heightSlots]{};
+    static uint32_t g_heightGeneration{ 1 };
+    static void* g_heightTerrain{ nullptr };
+
+    // The triangles of the disc being drawn (reused; given back when nothing draws).
+    static std::vector<Vertex> g_triangles{};
+
+    // The drawers, the hook on the game's ground drawing, and the frame counts.
+    static std::vector<Drawer*> g_drawers{};
+    static std::unique_ptr<FunctionHook> g_drawHook{};
+    static uint32_t g_frame{ 0 };
+    static uint32_t g_drawnFrame{ 0xFFFFFFFF };
+
+    bool init() {
+        if (g_isInitialized) {
+            return g_isReady;
+        }
+
+        g_isInitialized = true;
+
+        if (auto standard = GetModuleHandleA("Standard.dll")) {
+            g_meleeRange = (MeleeRangeFn)GetProcAddress(standard, "?stdapi_GetMeleeAttackRange@core@@YAMPBVICharacter@1@0@Z");
+            g_isStatusDead = (IsStatusDeadFn)GetProcAddress(standard, "?IsStatusDead@IParameter@core@@QBE_NXZ");
+            g_aimingTarget = (TargetFn)GetProcAddress(standard, "?GetAimingTarget@ICharacter@core@@QAE_KXZ");
+            g_engagingTarget = (TargetFn)GetProcAddress(standard, "?GetEngagingTarget@ICharacter@core@@QAE_KXZ");
+            g_isHittableEnemy = (HittableFn)GetProcAddress(standard, "?IsHittableEnemy@ICharacter@core@@QAE_N_K@Z");
+            g_commonApi = (CommonApiFn)GetProcAddress(standard, "?CommonAPI@CStandardAPIMgr@core@@QBEABVICommonAPI@2@XZ");
+
+            // It starts by loading the API manager (mov ecx, imm32); anything else isn't it.
+            auto find = (uint8_t*)GetProcAddress(standard, MAKEINTRESOURCEA(findCharacterOrdinal));
+
+            if (find != nullptr && find[0] == 0xB9) {
+                g_findCharacter = (FindCharacterFn)find;
+            }
+        }
+
+        if (auto renderer = GetModuleHandleA("Renderer2.dll")) {
+            g_sceneCamera = (SceneCameraFn)GetProcAddress(renderer, "?Camera@CScene@pleione@@QAEAAVcamera@2@XZ");
+            g_viewProjection = (ViewProjectionFn)GetProcAddress(renderer,
+                "?GetD3DViewProjectionMatrix@camera@pleione@@QBEABV?$_matrix4@MV?$matrix4_operator@M@esl@@@esl@@XZ");
+            g_frameworkPosition = (FrameworkPositionFn)GetProcAddress(renderer,
+                "?GetPosition@CFramework@pleione@@UBE?BV?$_vector@U?$__vector4@M@esl@@@esl@@XZ");
+        }
+
+        if (auto pleione = GetModuleHandleA("Pleione.dll")) {
+            g_interfaceMgr = (uintptr_t*)GetProcAddress(pleione,
+                "?s_pInstanceBlock@?$TSingleton@VCInterfaceMgr@pleione@@@esl@@0PAEA");
+            g_world = (void**)GetProcAddress(pleione, "?s_pInstanceBlock@?$TSingleton@VCWorld@pleione@@@esl@@0PAEA");
+        }
+
+        g_getScene = (GetSceneFn)scan("Pleione.dll", getScenePattern).value_or(0);
+
+        g_isReady = g_findCharacter != nullptr && g_commonApi != nullptr && g_interfaceMgr != nullptr &&
+            g_world != nullptr && g_meleeRange != nullptr && g_isStatusDead != nullptr &&
+            g_getScene != nullptr && g_sceneCamera != nullptr && g_viewProjection != nullptr &&
+            g_frameworkPosition != nullptr;
+
+        if (!g_isReady) {
+            log("[Ground] Missing: character %d %d %d, size %d, dead %d, camera %d %d %d, position %d",
+                g_findCharacter != nullptr, g_commonApi != nullptr, g_interfaceMgr != nullptr && g_world != nullptr,
+                g_meleeRange != nullptr, g_isStatusDead != nullptr, g_getScene != nullptr,
+                g_sceneCamera != nullptr, g_viewProjection != nullptr, g_frameworkPosition != nullptr);
+        }
+
+        return g_isReady;
+    }
+
+    uint64_t localId() {
+        __try {
+            auto mgr = *g_interfaceMgr;
+
+            return mgr != 0 ? *(uint64_t*)(mgr + interfaceMgrMyId) : 0;
+        }
+        __except (EXCEPTION_EXECUTE_HANDLER) {
+            return 0;
+        }
+    }
+
+    // A pet's id: its top 32 bits are 0x0010 then 0x0100 or 0x0200 (ICharacter::IsStaticPet).
+    constexpr uint32_t petIdKind = 0x00100100;
+    constexpr uint32_t otherPetIdKind = 0x00100200;
+
+    bool isPet(uint64_t id) {
+        auto kind = (uint32_t)(id >> 32);
+
+        return kind == petIdKind || kind == otherPetIdKind;
+    }
+
+    void* localCharacter() {
+        auto id = localId();
+
+        if (id == 0) {
+            return nullptr;
+        }
+
+        __try {
+            return g_findCharacter(id);
+        }
+        __except (EXCEPTION_EXECUTE_HANDLER) {
+            return nullptr;
+        }
+    }
+
+    bool feetPosition(void* character, float& x, float& y, float& z) {
+        float out[4]{};
+
+        __try {
+            auto appearance = *(uintptr_t*)((uintptr_t)character + characterAppearance);
+            auto framework = appearance != 0 ? *(void**)(appearance + appearanceFramework) : nullptr;
+
+            if (framework == nullptr) {
+                return false;
+            }
+
+            g_frameworkPosition(framework, out);
+        }
+        __except (EXCEPTION_EXECUTE_HANDLER) {
+            return false;
+        }
+
+        x = out[0];
+        y = out[1];
+        z = out[2];
+
+        return isfinite(x) && isfinite(y) && isfinite(z);
+    }
+
+    float attackSize(void* character) {
+        __try {
+            // Against itself: (size + size) / 2, or the larger of size and size; either way its size.
+            auto size = g_meleeRange(character, character);
+
+            return isfinite(size) && size > 0.0f ? size : 0.0f;
+        }
+        __except (EXCEPTION_EXECUTE_HANDLER) {
+            return 0.0f;
+        }
+    }
+
+    float meleeReach(float mySize, float theirSize) {
+        // core::stdapi_GetMeleeAttackRange.
+        if (mySize < 300.0f && theirSize < 300.0f) {
+            return (mySize + theirSize) * 0.5f;
+        }
+
+        return mySize > theirSize ? mySize : theirSize;
+    }
+
+    bool isDead(void* character) {
+        __try {
+            auto vtable = *(uintptr_t**)character;
+            auto parameter = ((ParameterFn)vtable[characterParameterSlot / 4])(character);
+
+            return parameter != nullptr && g_isStatusDead(parameter);
+        }
+        __except (EXCEPTION_EXECUTE_HANDLER) {
+            return false;
+        }
+    }
+
+    // pleione::CCharacter (the game's characters are these) +0x168 -> CDemiGodComponent, +0x10: the id
+    // of the character a Demigod afterimage copies (0 on real characters). See EntityHP.
+    constexpr uintptr_t characterDemiGod = 0x168;
+    constexpr uintptr_t demiGodCopies = 0x10;
+
+    bool isClientOnly(uint64_t id, void* character) {
+        // Characters from the server have ids with a high half (0x0010...); the client's own don't
+        // (temporary ids from 0x10000001, or 0).
+        if ((id >> 32) == 0) {
+            return true;
+        }
+
+        __try {
+            auto demiGod = *(uintptr_t*)((uintptr_t)character + characterDemiGod);
+
+            return demiGod != 0 && *(uint64_t*)(demiGod + demiGodCopies) != 0;
+        }
+        __except (EXCEPTION_EXECUTE_HANDLER) {
+            return true;
+        }
+    }
+
+    bool canAttack(void* me, uint64_t id) {
+        // (Unknown: yes, so nothing is hidden for want of the check.)
+        if (g_isHittableEnemy == nullptr || me == nullptr) {
+            return true;
+        }
+
+        __try {
+            return g_isHittableEnemy(me, id);
+        }
+        __except (EXCEPTION_EXECUTE_HANDLER) {
+            return true;
+        }
+    }
+
+    void* findCharacter(uint64_t id) {
+        if (!g_isReady || id == 0) {
+            return nullptr;
+        }
+
+        __try {
+            return g_findCharacter(id);
+        }
+        __except (EXCEPTION_EXECUTE_HANDLER) {
+            return nullptr;
+        }
+    }
+
+    // The character under the mouse, and when the cursor check last said so.
+    static uint64_t g_hovered{ 0 };
+    static DWORD g_hoveredTick{ 0 };
+
+    void setHoveredCharacter(uint64_t id) {
+        g_hovered = id;
+        g_hoveredTick = GetTickCount();
+    }
+
+    uint64_t hoveredCharacter() {
+        return g_hovered != 0 && GetTickCount() - g_hoveredTick <= hoverLifetime ? g_hovered : 0;
+    }
+
+    // The last time the loaded skill was used, and on what.
+    static uint64_t g_usedTarget{ 0 };
+    static DWORD g_usedTick{ 0 };
+
+    void setSkillUse(uint64_t target) {
+        g_usedTarget = target;
+        g_usedTick = GetTickCount();
+
+        if (g_usedTick == 0) {
+            g_usedTick = 1;
+        }
+    }
+
+    uint32_t lastSkillUse(uint64_t& target) {
+        target = g_usedTarget;
+
+        return g_usedTick;
+    }
+
+    bool spotOf(uint64_t target, float& x, float& z) {
+        if ((uint32_t)(target >> 48) != spotKind) {
+            return false;
+        }
+
+        x = (float)((uint32_t)(target >> 16) & 0xFFFF) * spotStep;
+        z = (float)((uint32_t)target & 0xFFFF) * spotStep;
+
+        return true;
+    }
+
+    uint64_t targetOf(void* character) {
+        if (g_aimingTarget == nullptr || g_engagingTarget == nullptr || character == nullptr) {
+            return 0;
+        }
+
+        __try {
+            auto target = g_aimingTarget(character);
+
+            return target != 0 ? target : g_engagingTarget(character);
+        }
+        __except (EXCEPTION_EXECUTE_HANDLER) {
+            return 0;
+        }
+    }
+
+    // Finds the character manager through Pleione's stdapi_FindCharacter, checking every step.
+    static uintptr_t* findCharacterMgr() {
+        __try {
+            auto apiMgr = *(void**)((uint8_t*)g_findCharacter + 1);
+            auto api = apiMgr != nullptr ? g_commonApi(apiMgr) : nullptr;
+
+            if (api == nullptr) {
+                return nullptr;
+            }
+
+            auto find = (uint8_t*)(*(uintptr_t**)api)[1];
+
+            if (memcmp(find, findCharacterHead, sizeof(findCharacterHead)) != 0 ||
+                memcmp(find + 10, findCharacterCall, sizeof(findCharacterCall)) != 0) {
+                return nullptr;
+            }
+
+            auto lookup = find + 19 + *(int32_t*)(find + 15);
+
+            if (memcmp(lookup, findInManager, sizeof(findInManager)) != 0) {
+                return nullptr;
+            }
+
+            return *(uintptr_t**)(find + 6);
+        }
+        __except (EXCEPTION_EXECUTE_HANDLER) {
+            return nullptr;
+        }
+    }
+
+    static int readCharacters(uintptr_t* manager, CharacterEntry* out, int max) {
+        __try {
+            auto mgr = *manager;
+
+            if (mgr == 0) {
+                return 0;
+            }
+
+            auto node = *(uintptr_t*)(mgr + managerFirstCharacter);
+            auto count = 0;
+
+            // (A limit, in case the list is ever read mid-change.)
+            for (int guard = 0; node != 0 && count < max && guard < 20000; ++guard) {
+                auto character = *(void**)(node + nodeCharacter);
+
+                if (character != nullptr) {
+                    out[count].id = *(uint64_t*)(node + nodeId);
+                    out[count].character = character;
+                    ++count;
+                }
+
+                node = *(uintptr_t*)node;
+            }
+
+            return count;
+        }
+        __except (EXCEPTION_EXECUTE_HANDLER) {
+            return 0;
+        }
+    }
+
+    int listCharacters(CharacterEntry* out, int max) {
+        if (!g_isReady) {
+            return 0;
+        }
+
+        if (g_characterMgr == nullptr) {
+            auto now = GetTickCount();
+
+            // Looked for at most once a second until it's there.
+            if (g_characterMgrTick != 0 && now - g_characterMgrTick < 1000) {
+                return 0;
+            }
+
+            g_characterMgrTick = now;
+            g_characterMgr = findCharacterMgr();
+
+            log("[Ground] %s the character manager%s", g_characterMgr != nullptr ? "Found" : "Couldn't find",
+                g_characterMgr != nullptr ? "" : " yet");
+
+            if (g_characterMgr == nullptr) {
+                return 0;
+            }
+        }
+
+        return readCharacters(g_characterMgr, out, max);
+    }
+
+    static void* terrainOf() {
+        __try {
+            auto world = (uintptr_t)*g_world;
+            auto terrain = world != 0 ? *(uintptr_t*)(world + worldTerrain) : 0;
+
+            return terrain != 0 ? (void*)(terrain + terrainInterface) : nullptr;
+        }
+        __except (EXCEPTION_EXECUTE_HANDLER) {
+            return nullptr;
+        }
+    }
+
+    // The ground's height at x, z, from the terrain (as characters are put on the ground).
+    static bool groundHeight(void* terrain, float x, float z, float& height) {
+        uint64_t cache1{};
+        uint64_t cache2{};
+        float cache3{};
+        float cache4{};
+
+        __try {
+            auto vtable = *(uintptr_t**)terrain;
+            auto get = (TerrainHeightFn)vtable[1];
+
+            height = get(terrain, &cache1, &cache2, &cache3, &cache4, x, z, 0);
+        }
+        __except (EXCEPTION_EXECUTE_HANDLER) {
+            return false;
+        }
+
+        return isfinite(height);
+    }
+
+    void forgetHeights() {
+        // Every slot is stale at once; nothing is freed or cleared. Generation 0 is never used (the
+        // table starts as all zeroes).
+        if (++g_heightGeneration == 0) {
+            g_heightGeneration = 1;
+        }
+    }
+
+    // The terrain heights are read from (the remembered ones are forgotten when it changes).
+    static void* currentTerrain() {
+        auto terrain = terrainOf();
+
+        if (terrain != g_heightTerrain) {
+            forgetHeights();
+            g_heightTerrain = terrain;
+        }
+
+        return terrain;
+    }
+
+    // The ground's height at x, z; far off fallback (the middle's height), or with no ground, fallback.
+    static float exactHeight(void* terrain, float x, float z, float fallback) {
+        float height{};
+
+        if (terrain == nullptr || !groundHeight(terrain, x, z, height) || fabsf(height - fallback) > 3000.0f) {
+            return fallback;
+        }
+
+        return height;
+    }
+
+    // The ground is looked up at the corners of a fixed grid on the map, remembered, and blended
+    // between them: when something moves, only the corners newly under it are looked up.
+    static float cornerHeight(void* terrain, int32_t cx, int32_t cz, float fallback) {
+        auto& slot = g_heightCache[(uint32_t)(cz & (heightSlots - 1)) * heightSlots + (uint32_t)(cx & (heightSlots - 1))];
+        float height{};
+
+        if (slot.generation == g_heightGeneration && slot.x == cx && slot.z == cz) {
+            height = slot.height;
+        }
+        else if (terrain != nullptr && groundHeight(terrain, cx * heightCell, cz * heightCell, height)) {
+            slot = CachedHeight{ cx, cz, g_heightGeneration, height };
+        }
+        else {
+            return fallback;
+        }
+
+        return fabsf(height - fallback) > 3000.0f ? fallback : height;
+    }
+
+    static float gridHeight(void* terrain, float x, float z, float fallback) {
+        auto gx = x / heightCell;
+        auto gz = z / heightCell;
+        auto cx = (int32_t)floorf(gx);
+        auto cz = (int32_t)floorf(gz);
+        auto fx = gx - cx;
+        auto fz = gz - cz;
+        auto h00 = cornerHeight(terrain, cx, cz, fallback);
+        auto h10 = cornerHeight(terrain, cx + 1, cz, fallback);
+        auto h01 = cornerHeight(terrain, cx, cz + 1, fallback);
+        auto h11 = cornerHeight(terrain, cx + 1, cz + 1, fallback);
+        auto near0 = h00 + (h10 - h00) * fx;
+        auto near1 = h01 + (h11 - h01) * fx;
+
+        return near0 + (near1 - near0) * fz;
+    }
+
+    // The height in the middle of a shape: the ground there, or the feet if the ground can't be had
+    // (or is far off them: standing on something).
+    static float middleHeight(void* terrain, float x, float y, float z) {
+        auto start = exactHeight(terrain, x, z, y);
+
+        return fabsf(start - y) > maxStep ? y : start;
+    }
+
+    float heightAt(float x, float z, float nearHeight) {
+        return exactHeight(currentTerrain(), x, z, nearHeight);
+    }
+
+    void buildDisc(Disc& disc, float x, float y, float z, float radius, float width, int steps) {
+        auto terrain = currentTerrain();
+        auto gridHeightAt = [&](float px, float pz) { return gridHeight(terrain, px, pz, y); };
+
+        disc.rim.clear();
+        disc.fill.clear();
+        disc.steps = steps;
+        disc.x = x;
+        disc.z = z;
+        disc.radius = radius;
+        disc.width = width;
+
+        auto start = middleHeight(terrain, x, y, z);
+
+        // Each line from the middle out to the rim is walked in steps. The height lookup also gives
+        // the tops of walls and other objects you could stand on, so a rise steeper than a slope you
+        // could walk up is ignored and the ground is taken to carry on at the last height: the disc
+        // goes into the wall (which hides it) instead of climbing it.
+        auto spokeSteps = (int)ceilf(radius / spokeLength);
+
+        spokeSteps = std::clamp(spokeSteps, minSpokeSteps, maxSpokeSteps);
+
+        float heights[maxSpokeSteps + 1]{};
+        auto stepLength = radius / spokeSteps;
+
+        // The fill's rings: at every point looked at, out to the rim's inner edge (with no thin
+        // sliver just inside it).
+        float fillRadii[maxSpokeSteps + 2]{};
+        auto inner = radius - width;
+
+        disc.fillRings = 0;
+
+        for (int k = 0; k <= spokeSteps && stepLength * k < inner - stepLength * 0.25f; ++k) {
+            fillRadii[disc.fillRings++] = stepLength * k;
+        }
+
+        fillRadii[disc.fillRings++] = inner;
+
+        auto heightOnSpoke = [&](float r) {
+            auto at = r / stepLength;
+            auto k = (int)at;
+
+            if (k >= spokeSteps) {
+                return heights[spokeSteps];
+            }
+
+            return heights[k] + (heights[k + 1] - heights[k]) * (at - k);
+        };
+
+        disc.rim.reserve((size_t)steps * 6);
+        disc.fill.reserve((size_t)steps * disc.fillRings * 3);
+
+        for (int i = 0; i < steps; ++i) {
+            auto angle = (float)i / steps * 6.2831853f;
+            auto cx = cosf(angle);
+            auto sz = sinf(angle);
+
+            heights[0] = start;
+
+            for (int k = 1; k <= spokeSteps; ++k) {
+                auto r = stepLength * k;
+                auto height = gridHeightAt(x + cx * r, z + sz * r);
+
+                heights[k] = fabsf(height - heights[k - 1]) <= stepLength * maxSlope + maxStep ? height : heights[k - 1];
+            }
+
+            for (auto r : { radius, radius - width }) {
+                disc.rim.insert(disc.rim.end(), { x + cx * r, heightOnSpoke(r) + lift, z + sz * r });
+            }
+
+            for (int ring = 0; ring < disc.fillRings; ++ring) {
+                auto r = fillRadii[ring];
+
+                disc.fill.insert(disc.fill.end(), { x + cx * r, heightOnSpoke(r) + lift, z + sz * r });
+            }
+        }
+    }
+
+    void buildCross(Quads& cross, float x, float y, float z, float size, float thickness) {
+        auto terrain = currentTerrain();
+        auto start = middleHeight(terrain, x, y, z);
+        auto half = thickness * 0.5f;
+
+        cross.corners.clear();
+        cross.corners.reserve(2 * crossPieces * 12);
+        cross.x = x;
+        cross.z = z;
+        cross.size = size;
+        cross.thickness = thickness;
+
+        // Two bars at right angles, turned 45 degrees (an X), each in pieces that follow the ground. A
+        // rise much steeper than a walkable slope (an object's top) is ignored, as for discs.
+        for (auto angle : { 0.7853982f, 2.3561945f }) {
+            auto ux = cosf(angle);
+            auto uz = sinf(angle);
+            float heights[crossPieces + 1]{};
+
+            for (int k = 0; k <= crossPieces; ++k) {
+                auto t = -size + 2.0f * size * k / crossPieces;
+                auto height = gridHeight(terrain, x + ux * t, z + uz * t, y);
+
+                heights[k] = fabsf(height - start) <= fabsf(t) * maxSlope + maxStep ? height : start;
+            }
+
+            for (int k = 0; k < crossPieces; ++k) {
+                auto t0 = -size + 2.0f * size * k / crossPieces;
+                auto t1 = -size + 2.0f * size * (k + 1) / crossPieces;
+                auto h0 = heights[k] + lift;
+                auto h1 = heights[k + 1] + lift;
+
+                // One edge across the bar at t0, the other at t1.
+                cross.corners.insert(cross.corners.end(), {
+                    x + ux * t0 - uz * half, h0, z + uz * t0 + ux * half,
+                    x + ux * t0 + uz * half, h0, z + uz * t0 - ux * half,
+                    x + ux * t1 - uz * half, h1, z + uz * t1 + ux * half,
+                    x + ux * t1 + uz * half, h1, z + uz * t1 - ux * half,
+                });
+            }
+        }
+    }
+
+    void buildStrip(Quads& strip, float x0, float y0, float z0, float x1, float z1, float halfWidth) {
+        auto terrain = currentTerrain();
+        auto dx = x1 - x0;
+        auto dz = z1 - z0;
+        auto length = sqrtf(dx * dx + dz * dz);
+
+        strip.corners.clear();
+        strip.x = x0;
+        strip.z = z0;
+        strip.size = length;
+        strip.thickness = halfWidth * 2.0f;
+
+        if (length < 1.0f || halfWidth <= 0.0f) {
+            return;
+        }
+
+        auto ux = dx / length;
+        auto uz = dz / length;
+        auto pieces = max((int)ceilf(length / stripPiece), 1);
+        auto previous = middleHeight(terrain, x0, y0, z0);
+
+        strip.corners.reserve((size_t)pieces * 12);
+
+        // Pieces along it that follow the ground, walking out from the start: a rise much steeper than
+        // a walkable slope (an object's top) is ignored, as for discs.
+        auto heightAlong = [&](float t) {
+            auto height = gridHeight(terrain, x0 + ux * t, z0 + uz * t, previous);
+
+            if (fabsf(height - previous) <= stripPiece * maxSlope + maxStep) {
+                previous = height;
+            }
+
+            return previous + lift;
+        };
+
+        auto h0 = heightAlong(0.0f);
+
+        for (int k = 0; k < pieces; ++k) {
+            auto t0 = length * k / pieces;
+            auto t1 = length * (k + 1) / pieces;
+            auto h1 = heightAlong(t1);
+
+            // One edge across it at t0, the other at t1.
+            strip.corners.insert(strip.corners.end(), {
+                x0 + ux * t0 - uz * halfWidth, h0, z0 + uz * t0 + ux * halfWidth,
+                x0 + ux * t0 + uz * halfWidth, h0, z0 + uz * t0 - ux * halfWidth,
+                x0 + ux * t1 - uz * halfWidth, h1, z0 + uz * t1 + ux * halfWidth,
+                x0 + ux * t1 + uz * halfWidth, h1, z0 + uz * t1 - ux * halfWidth,
+            });
+            h0 = h1;
+        }
+    }
+
+    // The game camera's view and projection, as Direct3D takes them.
+    static bool viewProjection(float (&out)[16]) {
+        __try {
+            auto world = *g_world;
+            auto scene = world != nullptr ? g_getScene(world) : nullptr;
+            auto camera = scene != nullptr ? g_sceneCamera(scene) : nullptr;
+            auto matrix = camera != nullptr ? g_viewProjection(camera) : nullptr;
+
+            if (matrix == nullptr) {
+                return false;
+            }
+
+            memcpy(out, matrix, sizeof(out));
+
+            return true;
+        }
+        __except (EXCEPTION_EXECUTE_HANDLER) {
+            return false;
+        }
+    }
+
+    Painter::~Painter() {
+        end();
+    }
+
+    bool Painter::begin() {
+        auto d3d9 = g_kanan->getD3D9Hook();
+        auto device = d3d9 != nullptr ? d3d9->getDevice() : nullptr;
+
+        if (device == nullptr) {
+            return false;
+        }
+
+        // Only the main view: reflections and other smaller views are drawn with other cameras.
+        IDirect3DSurface9* backBuffer{};
+        D3DSURFACE_DESC backBufferDesc{};
+
+        if (FAILED(device->GetViewport(&m_viewport)) ||
+            FAILED(device->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &backBuffer))) {
+            return false;
+        }
+
+        backBuffer->GetDesc(&backBufferDesc);
+        backBuffer->Release();
+
+        if (m_viewport.Width != backBufferDesc.Width || m_viewport.Height != backBufferDesc.Height ||
+            !viewProjection(m_matrix)) {
+            return false;
+        }
+
+        // The projection's depth before the divide is a straight function of the distance from the
+        // camera (clip z = a * clip w + b). A disc's depth is taken from a point pulled toward the
+        // camera, so bumps of the ground can't cut into it while a character or object in front of it
+        // (much closer than that) still covers it.
+        auto& m = m_matrix;
+        auto largest = 0;
+
+        for (int k = 1; k < 3; ++k) {
+            if (fabsf(m[k * 4 + 3]) > fabsf(m[largest * 4 + 3])) {
+                largest = k;
+            }
+        }
+
+        m_depthA = m[largest * 4 + 3] != 0.0f ? m[largest * 4 + 2] / m[largest * 4 + 3] : 0.0f;
+        m_depthB = m[14] - m_depthA * m[15];
+
+        // Whether the depth buffer has a stencil, so each pixel can be coloured only once.
+        IDirect3DSurface9* depthSurface{};
+
+        m_hasStencil = false;
+
+        if (SUCCEEDED(device->GetDepthStencilSurface(&depthSurface)) && depthSurface != nullptr) {
+            D3DSURFACE_DESC depthDesc{};
+
+            if (SUCCEEDED(depthSurface->GetDesc(&depthDesc))) {
+                m_hasStencil = depthDesc.Format == D3DFMT_D24S8 || depthDesc.Format == D3DFMT_D24FS8;
+            }
+
+            depthSurface->Release();
+        }
+
+        // Everything the drawing changes is put back by end.
+        if (FAILED(device->CreateStateBlock(D3DSBT_ALL, &m_saved))) {
+            m_saved = nullptr;
+            return false;
+        }
+
+        m_device = device;
+
+        device->SetVertexShader(nullptr);
+        device->SetPixelShader(nullptr);
+        device->SetFVF(D3DFVF_XYZRHW | D3DFVF_DIFFUSE);
+        device->SetTexture(0, nullptr);
+        device->SetRenderState(D3DRS_ZFUNC, D3DCMP_LESSEQUAL);
+        device->SetRenderState(D3DRS_ZWRITEENABLE, FALSE);
+        device->SetRenderState(D3DRS_ALPHABLENDENABLE, TRUE);
+        device->SetRenderState(D3DRS_SRCBLEND, D3DBLEND_SRCALPHA);
+        device->SetRenderState(D3DRS_DESTBLEND, D3DBLEND_INVSRCALPHA);
+        device->SetRenderState(D3DRS_BLENDOP, D3DBLENDOP_ADD);
+        device->SetRenderState(D3DRS_SEPARATEALPHABLENDENABLE, FALSE);
+        device->SetRenderState(D3DRS_ALPHATESTENABLE, FALSE);
+        device->SetRenderState(D3DRS_CULLMODE, D3DCULL_NONE);
+        device->SetRenderState(D3DRS_LIGHTING, FALSE);
+        device->SetRenderState(D3DRS_FOGENABLE, FALSE);
+        device->SetRenderState(D3DRS_SCISSORTESTENABLE, FALSE);
+        device->SetRenderState(D3DRS_SRGBWRITEENABLE, FALSE);
+        device->SetTextureStageState(0, D3DTSS_COLOROP, D3DTOP_SELECTARG1);
+        device->SetTextureStageState(0, D3DTSS_COLORARG1, D3DTA_DIFFUSE);
+        device->SetTextureStageState(0, D3DTSS_ALPHAOP, D3DTOP_SELECTARG1);
+        device->SetTextureStageState(0, D3DTSS_ALPHAARG1, D3DTA_DIFFUSE);
+        device->SetTextureStageState(1, D3DTSS_COLOROP, D3DTOP_DISABLE);
+        device->SetTextureStageState(1, D3DTSS_ALPHAOP, D3DTOP_DISABLE);
+        device->SetRenderState(D3DRS_STENCILENABLE, m_hasStencil);
+
+        if (m_hasStencil) {
+            device->SetRenderState(D3DRS_TWOSIDEDSTENCILMODE, FALSE);
+            device->SetRenderState(D3DRS_STENCILREF, stencilBit);
+            device->SetRenderState(D3DRS_STENCILMASK, stencilBit);
+            device->SetRenderState(D3DRS_STENCILWRITEMASK, stencilBit);
+            device->SetRenderState(D3DRS_STENCILFAIL, D3DSTENCILOP_KEEP);
+            device->SetRenderState(D3DRS_STENCILZFAIL, D3DSTENCILOP_KEEP);
+        }
+
+        return true;
+    }
+
+    template <typename AddQuads>
+    void Painter::drawShape(float dx, float dz, Depth depth, AddQuads&& addQuads) {
+        if (m_device == nullptr) {
+            return;
+        }
+
+        auto& m = m_matrix;
+        // How much nearer the camera the shape counts as (see depthPull).
+        auto pull = depth == Depth::Close ? closeDepthPull : depthPull;
+
+        // A world point before the divide (Direct3D's row vector times the matrix), moved by dx, dz.
+        struct Clip {
+            float x, y, z, w;
+        };
+
+        auto toClip = [&](const float* p) {
+            auto px = p[0] + dx;
+            auto pz = p[2] + dz;
+
+            return Clip{
+                px * m[0] + p[1] * m[4] + pz * m[8] + m[12],
+                px * m[1] + p[1] * m[5] + pz * m[9] + m[13],
+                px * m[2] + p[1] * m[6] + pz * m[10] + m[14],
+                px * m[3] + p[1] * m[7] + pz * m[11] + m[15],
+            };
+        };
+
+        // On the screen, with the pulled depth.
+        auto toScreen = [&](const Clip& c, DWORD color) {
+            auto depth = c.z / c.w;
+
+            if (m_depthA != 0.0f) {
+                auto pulled = c.w - pull;
+
+                depth = pulled > 1.0f ? m_depthA + m_depthB / pulled : 0.0f;
+            }
+
+            Vertex out{};
+
+            out.x = m_viewport.X + (c.x / c.w * 0.5f + 0.5f) * m_viewport.Width;
+            out.y = m_viewport.Y + (0.5f - c.y / c.w * 0.5f) * m_viewport.Height;
+            out.z = fminf(fmaxf(depth, 0.0f), 1.0f);
+            out.rhw = 1.0f / c.w;
+            out.color = color;
+
+            return out;
+        };
+
+        auto& triangles = g_triangles;
+        triangles.clear();
+
+        // A triangle, cut to what's in front of the camera's near plane and near the screen (the part
+        // left can have up to 8 corners; it's drawn as a fan).
+        auto addTriangle = [&](const Clip& a, const Clip& b, const Clip& c, DWORD color) {
+            Clip polygon[10]{ a, b, c };
+            Clip cut[10]{};
+            auto count = 3;
+
+            // How far inside each edge a point is: the near plane, then left, right, bottom and top.
+            auto inside = [](const Clip& p, int plane) {
+                switch (plane) {
+                case 0: return p.z;
+                case 1: return guardBand * p.w + p.x;
+                case 2: return guardBand * p.w - p.x;
+                case 3: return guardBand * p.w + p.y;
+                default: return guardBand * p.w - p.y;
+                }
+            };
+
+            for (int plane = 0; plane < 5 && count >= 3; ++plane) {
+                auto cutCount = 0;
+
+                for (int i = 0; i < count; ++i) {
+                    auto& p = polygon[i];
+                    auto& q = polygon[(i + 1) % count];
+                    auto dp = inside(p, plane);
+                    auto dq = inside(q, plane);
+
+                    if (dp >= 0.0f) {
+                        cut[cutCount++] = p;
+                    }
+
+                    if ((dp >= 0.0f) != (dq >= 0.0f)) {
+                        auto t = dp / (dp - dq);
+
+                        cut[cutCount++] = Clip{ p.x + (q.x - p.x) * t, p.y + (q.y - p.y) * t, p.z + (q.z - p.z) * t,
+                            p.w + (q.w - p.w) * t };
+                    }
+                }
+
+                memcpy(polygon, cut, sizeof(Clip) * cutCount);
+                count = cutCount;
+            }
+
+            if (count < 3) {
+                return;
+            }
+
+            for (int i = 0; i < count; ++i) {
+                if (!(polygon[i].w > 0.0f)) {
+                    return;
+                }
+            }
+
+            auto first = toScreen(polygon[0], color);
+
+            for (int i = 1; i + 1 < count; ++i) {
+                triangles.insert(triangles.end(), { first, toScreen(polygon[i], color), toScreen(polygon[i + 1], color) });
+            }
+        };
+
+        // The quad a, b (one edge) and c, d (the next).
+        auto addQuad = [&](const float* a, const float* b, const float* c, const float* d, DWORD color) {
+            auto ca = toClip(a);
+            auto cb = toClip(b);
+            auto cc = toClip(c);
+            auto cd = toClip(d);
+
+            addTriangle(ca, cb, cc, color);
+            addTriangle(cb, cd, cc, color);
+        };
+
+        addQuads(addQuad);
+
+        if (triangles.empty()) {
+            return;
+        }
+
+        // Checked against what's already drawn (its depth pulled toward the camera, above), so
+        // characters and objects in front of it cover it; or, over everything, not checked. Each pixel
+        // is coloured only by the first triangle that reaches it: the stencil bit is set where the
+        // shape has been drawn, and nothing more is drawn there.
+        m_device->SetRenderState(D3DRS_ZENABLE, depth == Depth::Over ? D3DZB_FALSE : D3DZB_TRUE);
+        m_device->SetRenderState(D3DRS_COLORWRITEENABLE, 0xF);
+
+        if (m_hasStencil) {
+            m_device->SetRenderState(D3DRS_STENCILFUNC, D3DCMP_NOTEQUAL);
+            m_device->SetRenderState(D3DRS_STENCILPASS, D3DSTENCILOP_REPLACE);
+        }
+
+        m_device->DrawPrimitiveUP(D3DPT_TRIANGLELIST, (UINT)triangles.size() / 3, triangles.data(), sizeof(Vertex));
+
+        // The bit is cleared again everywhere the shape covers, drawing nothing.
+        if (m_hasStencil) {
+            m_device->SetRenderState(D3DRS_ZENABLE, D3DZB_FALSE);
+            m_device->SetRenderState(D3DRS_COLORWRITEENABLE, 0);
+            m_device->SetRenderState(D3DRS_STENCILFUNC, D3DCMP_ALWAYS);
+            m_device->SetRenderState(D3DRS_STENCILPASS, D3DSTENCILOP_ZERO);
+            m_device->DrawPrimitiveUP(D3DPT_TRIANGLELIST, (UINT)triangles.size() / 3, triangles.data(), sizeof(Vertex));
+        }
+    }
+
+    void Painter::draw(const Disc& disc, float dx, float dz, DWORD rimColor, DWORD fillColor, Depth depth) {
+        if (disc.rim.empty()) {
+            return;
+        }
+
+        // With no edge, the inside reaches all the way out (the rim is drawn as inside).
+        if ((rimColor >> 24) == 0) {
+            rimColor = fillColor;
+        }
+
+        drawShape(dx, dz, depth, [&](auto& addQuad) {
+            // The rim first, then the inside: with the stencil, what's drawn first wins where they meet.
+            for (int i = 0; i < disc.steps && (rimColor >> 24) != 0; ++i) {
+                auto next = (i + 1) % disc.steps;
+
+                addQuad(&disc.rim[i * 6], &disc.rim[i * 6 + 3], &disc.rim[next * 6], &disc.rim[next * 6 + 3], rimColor);
+            }
+
+            if ((fillColor >> 24) != 0) {
+                for (int i = 0; i < disc.steps; ++i) {
+                    auto next = (i + 1) % disc.steps;
+                    auto rings = &disc.fill[i * disc.fillRings * 3];
+                    auto ringsNext = &disc.fill[next * disc.fillRings * 3];
+
+                    for (int ring = 0; ring + 1 < disc.fillRings; ++ring) {
+                        addQuad(rings + (ring + 1) * 3, rings + ring * 3, ringsNext + (ring + 1) * 3,
+                            ringsNext + ring * 3, fillColor);
+                    }
+                }
+            }
+        });
+    }
+
+    void Painter::draw(const Quads& quads, float dx, float dz, DWORD color, Depth depth) {
+        if (quads.corners.empty() || (color >> 24) == 0) {
+            return;
+        }
+
+        drawShape(dx, dz, depth, [&](auto& addQuad) {
+            for (size_t i = 0; i + 12 <= quads.corners.size(); i += 12) {
+                auto q = &quads.corners[i];
+
+                addQuad(q, q + 3, q + 6, q + 9, color);
+            }
+        });
+    }
+
+    void Painter::end() {
+        if (m_saved != nullptr) {
+            m_saved->Apply();
+            m_saved->Release();
+            m_saved = nullptr;
+        }
+
+        m_device = nullptr;
+    }
+
+    static void __fastcall renderDecalsHook(void* self, void* edx) {
+        auto original = (RenderDecalsFn)g_drawHook->getOriginal();
+
+        original(self, edx);
+
+        if (g_drawnFrame == g_frame) {
+            return;
+        }
+
+        auto wanted = false;
+
+        for (auto drawer : g_drawers) {
+            wanted = wanted || drawer->wantsToDraw();
+        }
+
+        // Nothing to draw: the triangle buffer is given back until something draws again.
+        if (!wanted) {
+            releaseBuffers();
+            return;
+        }
+
+        Painter painter{};
+
+        if (!painter.begin()) {
+            return;
+        }
+
+        g_drawnFrame = g_frame;
+
+        for (auto drawer : g_drawers) {
+            if (drawer->wantsToDraw()) {
+                drawer->drawGround(painter);
+            }
+        }
+
+        painter.end();
+    }
+
+    bool addDrawer(Drawer* drawer) {
+        if (!init()) {
+            return false;
+        }
+
+        // Drawn right after the game draws the marks on the ground: the terrain and its depth are
+        // there, the interface isn't yet.
+        if (g_drawHook == nullptr) {
+            auto renderer = GetModuleHandleA("Renderer2.dll");
+            auto renderDecals = renderer != nullptr ?
+                (uintptr_t)GetProcAddress(renderer, "?_RenderTerrainDecal@CRendererContext@pleione@@AAEXXZ") : 0;
+
+            if (renderDecals == 0) {
+                log("[Ground] Couldn't find the ground drawing");
+                return false;
+            }
+
+            g_drawHook = make_unique<FunctionHook>(renderDecals, (uintptr_t)&renderDecalsHook);
+
+            if (!g_drawHook->isValid()) {
+                log("[Ground] Couldn't hook the ground drawing");
+                g_drawHook.reset();
+                return false;
+            }
+        }
+
+        g_drawers.push_back(drawer);
+
+        return true;
+    }
+
+    void removeDrawer(Drawer* drawer) {
+        g_drawers.erase(std::remove(g_drawers.begin(), g_drawers.end(), drawer), g_drawers.end());
+
+        if (g_drawers.empty() && g_drawHook != nullptr) {
+            g_drawHook->remove();
+            g_drawHook.reset();
+        }
+    }
+
+    void onFrame() {
+        ++g_frame;
+    }
+
+    DWORD color(const float (&rgba)[4], float alphaScale) {
+        auto toByte = [](float value) { return (DWORD)(fminf(fmaxf(value, 0.0f), 1.0f) * 255.0f + 0.5f); };
+
+        return D3DCOLOR_ARGB(toByte(rgba[3] * alphaScale), toByte(rgba[0]), toByte(rgba[1]), toByte(rgba[2]));
+    }
+
+    void releaseBuffers() {
+        if (g_triangles.capacity() != 0) {
+            std::vector<Vertex>{}.swap(g_triangles);
+        }
+    }
+}
+}

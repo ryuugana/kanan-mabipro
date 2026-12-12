@@ -162,6 +162,24 @@
     <ClCompile Include="DisablePetPreview.cpp">
       <Filter>Source Files\Mods</Filter>
     </ClCompile>
+    <ClCompile Include="ShiftPetAttack.cpp">
+      <Filter>Source Files\Mods</Filter>
+    </ClCompile>
+    <ClCompile Include="SkillRange.cpp">
+      <Filter>Source Files\Mods</Filter>
+    </ClCompile>
+    <ClCompile Include="WeaponRange.cpp">
+      <Filter>Source Files\Mods</Filter>
+    </ClCompile>
+    <ClCompile Include="EffectAreas.cpp">
+      <Filter>Source Files\Mods</Filter>
+    </ClCompile>
+    <ClCompile Include="Hurtboxes.cpp">
+      <Filter>Source Files\Mods</Filter>
+    </ClCompile>
+    <ClCompile Include="GroundDrawing.cpp">
+      <Filter>Source Files\Mods</Filter>
+    </ClCompile>
     <ClCompile Include="SkipItemDropAnimation.cpp">
       <Filter>Source Files\Mods</Filter>
     </ClCompile>
@@ -217,6 +235,18 @@
       <Filter>Source Files\Mods</Filter>
     </ClCompile>
     <ClCompile Include="ShowExplorationPercent.cpp">
+      <Filter>Source Files\Mods</Filter>
+    </ClCompile>
+    <ClCompile Include="ItemTooltip.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="ItemXml.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="ShowHiddenItemStats.cpp">
+      <Filter>Source Files\Mods</Filter>
+    </ClCompile>
+    <ClCompile Include="ShowItemEffects.cpp">
       <Filter>Source Files\Mods</Filter>
     </ClCompile>
     <ClCompile Include="ShowItemID.cpp">
@@ -476,6 +506,24 @@
     <ClInclude Include="DisablePetPreview.hpp">
       <Filter>Header Files\Mods</Filter>
     </ClInclude>
+    <ClInclude Include="ShiftPetAttack.hpp">
+      <Filter>Header Files\Mods</Filter>
+    </ClInclude>
+    <ClInclude Include="SkillRange.hpp">
+      <Filter>Header Files\Mods</Filter>
+    </ClInclude>
+    <ClInclude Include="WeaponRange.hpp">
+      <Filter>Header Files\Mods</Filter>
+    </ClInclude>
+    <ClInclude Include="EffectAreas.hpp">
+      <Filter>Header Files\Mods</Filter>
+    </ClInclude>
+    <ClInclude Include="Hurtboxes.hpp">
+      <Filter>Header Files\Mods</Filter>
+    </ClInclude>
+    <ClInclude Include="GroundDrawing.hpp">
+      <Filter>Header Files\Mods</Filter>
+    </ClInclude>
     <ClInclude Include="SkipItemDropAnimation.hpp">
       <Filter>Header Files\Mods</Filter>
     </ClInclude>
@@ -531,6 +579,18 @@
       <Filter>Header Files\Mods</Filter>
     </ClInclude>
     <ClInclude Include="ShowExplorationPercent.hpp">
+      <Filter>Header Files\Mods</Filter>
+    </ClInclude>
+    <ClInclude Include="ItemTooltip.hpp">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="ItemXml.hpp">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="ShowHiddenItemStats.hpp">
+      <Filter>Header Files\Mods</Filter>
+    </ClInclude>
+    <ClInclude Include="ShowItemEffects.hpp">
       <Filter>Header Files\Mods</Filter>
     </ClInclude>
     <ClInclude Include="ShowItemID.hpp">

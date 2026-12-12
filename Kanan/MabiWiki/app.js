@@ -122,6 +122,7 @@
     arrow: '<path d="M5 12h14M13 6l6 6-6 6"/>',
     sliders: '<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>',
     expand: '<path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/>',
+    download: '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>',
     lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7.5a4 4 0 0 1 8 0V11"/>',
   };
   const ALIAS = {
@@ -219,7 +220,7 @@
       S.searchP = SRC.search().catch(() => []).then(rows => {
         // A row's effects (r[7]: an enchant's) are shown beside it and searched with its tags.
         S.search = rows.map(r => ({
-          t: r[0], id: String(r[1]), name: r[2] || '', alt: r[3] || '', icon: r[4] || null, sub: r[5] || '', tags: r[6] || '', fx: r[7] || '',
+          t: r[0], id: String(r[1]), name: r[2] || '', alt: r[3] || '', icon: r[4] || null, sub: r[5] || '', tags: r[6] || '', fx: r[7] || '', w: +r[8] || 0,
           n: (r[2] || '').toLowerCase(), a: (r[3] || '').toLowerCase(), g: ((r[6] || '') + ' ' + (r[5] || '') + ' ' + (r[7] || '')).toLowerCase(),
         }));
         // The lists and their sidebar categories are found too ("shadow missions"): each links where the
@@ -1168,7 +1169,15 @@
     const kind = iconKind(p.icon);
     const headIcon = p.icon && kind === 'skill' ? `<span class="ibox skill hic">${img(p.icon, 64, '')}</span>` : '';
     const meta = [`<span class="typ">${esc(p.kind || oneOf(t))}</span>`, `<button type="button" class="pill id copy" ${copyAttr(id)}>${svg('hash')}${esc(id)}</button>`]
-      .concat((deep ? [deep] : []).concat(cats.filter(c => c !== deep).slice(0, 4)).map(c => `<a class="pill" href="${listHref(t, { cat: c })}">${esc(catTitle(t, c))}</a>`));
+      // noCatPills: the category shows in the type and the trail already (a skill's page).
+      .concat(p.noCatPills ? [] : (deep ? [deep] : []).concat(cats.filter(c => c !== deep).slice(0, 4)).map(c => `<a class="pill" href="${listHref(t, { cat: c })}">${esc(catTitle(t, c))}</a>`))
+      // p.facts ([label, value, section]): the page's facts as chips in its head, a quiet label then the value
+      // (a link where it is one: a skill's master title, its craftables); with a section key the chip jumps to
+      // that section (a skill's Ranks).
+      .concat((Array.isArray(p.facts) ? p.facts : []).filter(f => Array.isArray(f) && f.length >= 2)
+        .map(([k, v, sec]) => (sec
+          ? `<a class="pill fact go" href="${esc(href(t, id) + '?sec=' + sec)}" data-sec="${esc(sec)}" title="Go to ${esc(plain(k))}"><span class="fk">${esc(plain(k))}</span>${esc(plain(v))}</a>`
+          : `<span class="pill fact"><span class="fk">${esc(plain(k))}</span>${valRow(k, v)}</span>`)));
     let art = '';
     if (p.icon) {
       if (kind === 'item') art = `<div class="art item">${img(p.icon, 220, p.title, true)}<span class="sz"></span></div>`;
@@ -1179,7 +1188,8 @@
     // A long value (a sentence, several lines) goes under its label, left-aligned across the box, rather
     // than wrapping in a narrow column against the right edge: shorter, and easier to read.
     const ibStack = v => plain(v).length > 26 || (isObj(v) && Array.isArray(v.lines) && v.lines.length > 1 && plain(v).length > 20);
-    const aside = (info.length || art) ? `<div class="infobox">${art}${info.length ? `<dl>${info.map(r => `<div${ibStack(r[1]) ? ' class="stack"' : ''}><dt>${esc(plain(r[0]))}</dt><dd${isGold(r[1]) ? ' class="gold"' : ''}>${valRow(r[0], r[1])}</dd></div>`).join('')}</dl>` : ''}${more}</div>` : '';
+    // noBox: a page whose facts are chips in its head (p.facts: a skill's) has no box.
+    const aside = !p.noBox && (info.length || art) ? `<div class="infobox">${art}${info.length ? `<dl>${info.map(r => `<div${ibStack(r[1]) ? ' class="stack"' : ''}><dt>${esc(plain(r[0]))}</dt><dd${isGold(r[1]) ? ' class="gold"' : ''}>${valRow(r[0], r[1])}</dd></div>`).join('')}</dl>` : ''}${more}</div>` : '';
     const stats = (Array.isArray(p.stats) ? p.stats : []).filter(s => Array.isArray(s) && s.length >= 2);
     // Tags under the title (an item's Category tags: {href, label}), each a link to its list.
     const tagList = (Array.isArray(p.tags) ? p.tags : []).filter(x => isObj(x) && x.label);
@@ -1192,7 +1202,7 @@
     view.innerHTML = `${crumbs(cr)}
       <div class="phead">${headIcon}<div class="t"><h1>${esc(p.title)}</h1>${p.subtitle && p.subtitle !== p.title ? `<div class="sub">${esc(p.subtitle)}</div>` : ''}${p.noMeta ? '' : `<div class="meta">${meta.join('')}</div>`}${ptags}</div></div>
       ${jumps}
-      ${p.summary ? `<div class="lead">${esc(p.summary)}</div>` : ''}
+      ${p.summary ? `<div class="lead${p.leadClamp ? ' clamp' : ''}"><div class="lt">${esc(p.summary)}</div></div>` : ''}
       <div class="article${aside ? '' : ' solo'}${p.capTables ? ' capt' : ''}">
         <div class="body">
           ${firstHtml}${statbar}${sectionsHtml ? restHtml : ''}
@@ -1226,7 +1236,16 @@
       t.onclick = e => { e.preventDefault(); e.stopPropagation(); t.focus(); };
     }
     // A jump link: its section's address in the bar, and the page scrolls there (no re-render).
-    for (const a of $$('.jumps a', view)) a.onclick = e => { e.preventDefault(); history.replaceState(null, '', a.getAttribute('href')); goSection(a.dataset.sec); };
+    for (const a of $$('.jumps a, .phead .pill.go', view)) a.onclick = e => { e.preventDefault(); history.replaceState(null, '', a.getAttribute('href')); goSection(a.dataset.sec); };
+    // A clamped description (leadClamp): More, only when there's more than the two lines it shows.
+    for (const l of $$('.lead.clamp', view)) {
+      const tx = $('.lt', l);
+      if (tx.scrollHeight <= tx.clientHeight + 2) { l.classList.remove('clamp'); continue; }
+      const more = document.createElement('button');
+      more.type = 'button'; more.className = 'linkbtn lmore'; more.textContent = 'More'; more.setAttribute('aria-expanded', 'false');
+      more.onclick = () => { const open = l.classList.toggle('open'); more.textContent = open ? 'Less' : 'More'; more.setAttribute('aria-expanded', String(open)); };
+      l.append(more);
+    }
     // Opened at a section (?sec=): scroll to it once it's laid out.
     const want = parseHash().q.get('sec');
     if (want) requestAnimationFrame(() => goSection(want));
@@ -1297,6 +1316,16 @@
       if (measureCtx.measureText(t).width > s.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 18) s.insertAdjacentHTML('afterend', `<small class="bsub bfull">${esc(t)}</small>`);
     }
   }
+  // Stats by rank: the most rank columns in one band; past it, the Dan ranks get a band of their own.
+  const RS_BAND = 16;
+  // A Stats by rank value: a short one keeps a number with its unit ("1.25 s") but may break after a range's
+  // dash ("10,000–13,000"), before a bracket ("5 m (500 units)") or after a slash ("50% / 40%"); a long one
+  // (a sentence) wraps.
+  const rsCell = v => {
+    if (v == null || typeof v === 'object') return val(v);
+    const t = String(v);
+    return t.length > 18 ? esc(t) : esc(t).replace(/ /g, '\u00a0').replace(/–/g, '–<wbr>').replace(/\u00a0\(/g, ' (').replace(/\u00a0\/\u00a0/g, '\u00a0/ ');
+  };
   function block(b, reg, ctx) {
     if (!isObj(b)) return '';
     const title = b.title ? `<h3>${esc(b.title)}</h3>` : '';
@@ -1370,6 +1399,48 @@
       body = `<div class="grid sm">${items.map(x => isLink(x)
         ? (x.x ? `<div class="gcard x">` : `<a class="gcard" href="${href(x.t, x.id)}">`) + `${ibox(x.icon, 60, x.t, true)}<b>${esc(x.label != null ? x.label : x.id)}</b>${x.sub ? `<small>${esc(x.sub)}</small>` : ''}` + (x.x ? `</div>` : `</a>`)
         : `<div class="gcard"><b>${val(x)}</b></div>`).join('')}</div>`;
+    } else if (k === 'rankstats') {
+      // Stats by rank: {columns: [rank], groups: [[label, first, last]] (Novice, Rank F – A, Rank 9 – 1,
+      // Dan), rows: [{label, cells: [value per rank], sep}]}. A row per stat, a column per rank; equal
+      // neighbouring cells merge into one, so where a value changes stands out. The row names stay put
+      // while the table scrolls sideways; sep: a rule above (cost, effect and fixed values each start one).
+      // A table with Dan ranks and more ranks than fit across the page goes in two bands, one above the other:
+      // Novice to rank 1, then the Dan ranks, each with the same rows (a row with nothing in a band is left out
+      // of it), so neither scrolls sideways on a computer and every value sits centred in its cell.
+      const cols = b.columns || [], groups = b.groups || [];
+      const dan = groups.find(g => /^Dan/.test(g[0]));
+      const bands = dan && dan[1] > 0 && cols.length > RS_BAND ? [[0, dan[1] - 1], [dan[1], cols.length - 1]] : [[0, cols.length - 1]];
+      const table = ([lo, hi]) => {
+        const n = hi - lo + 1, bcols = cols.slice(lo, hi + 1);
+        const bgroups = groups.filter(g => g[2] >= lo && g[1] <= hi).map(([label, a, z]) => [label, Math.max(a, lo) - lo, Math.min(z, hi) - lo]);
+        const gh = bgroups.length ? `<tr class="rg"><th scope="col" class="rl"></th>${bgroups.map(([label, a, z]) =>
+          (z > a || bgroups.length === 1 ? `<th scope="colgroup" colspan="${z - a + 1}">${esc(label)}</th>` : '<th></th>')).join('')}</tr>` : '';
+        const ch = `<tr class="rc"><th scope="col" class="rl">Rank</th>${bcols.map((c, i) => `<th scope="col" data-a="${i}" data-z="${i}" data-rank="${esc(c)}" title="Open ${esc(/^(Novice|Dan)/.test(c) ? c : 'rank ' + c)} under Ranks">${esc(c)}</th>`).join('')}</tr>`;
+        // Group edges, so a merged cell that crosses one is still told apart from the ranks around it.
+        const edge = new Set(bgroups.slice(1).map(g => g[1]));
+        let sepNext = false;
+        const tr = row => {
+          const cells = (row.cells || []).slice(lo, hi + 1);
+          // A row empty in this band: left out (its rule, if it had one, goes to the next row shown).
+          if (cells.every(c => plain(c) === '—')) { sepNext = sepNext || !!row.sep; return ''; }
+          const sep = row.sep || sepNext;
+          sepNext = false;
+          let h = '', j = 0;
+          while (j < n) {
+            const key = plain(cells[j]);
+            let e = j + 1;
+            while (e < n && plain(cells[e]) === key) e++;
+            const cls = [key === '—' ? 'nil' : '', e - j > 1 ? 'm' : '', edge.has(j) ? 'ge' : ''].filter(Boolean).join(' ');
+            h += `<td data-a="${j}" data-z="${e - 1}"${e - j > 1 ? ` colspan="${e - j}"` : ''}${cls ? ` class="${cls}"` : ''}>${rsCell(cells[j])}</td>`;
+            j = e;
+          }
+          return `<tr${sep ? ' class="sep"' : ''}><th scope="row" class="rl">${esc(row.label)}</th>${h}</tr>`;
+        };
+        return `<div class="rstats" role="region" aria-label="Stats by rank${bands.length > 1 ? (lo ? ', Dan ranks' : ', Novice to rank 1') : ''}" tabindex="0">` +
+          `<table><thead>${gh}${ch}</thead><tbody>${(b.rows || []).map(tr).join('')}</tbody></table></div>`;
+      };
+      const ri = reg.push({ kind: 'rankstats', b }) - 1;
+      body = `<div class="rsbands" data-bid="${ri}">${bands.map(table).join('')}</div>` + (b.note ? `<p class="rsnote">${esc(b.note)}</p>` : '');
     } else if (k === 'ranks') {
       const rows = b.rows || [];
       const n = Math.max(rows.length, (b.blocks || []).length);
@@ -1399,20 +1470,21 @@
       // picture), label, kind: 'npc' | 'mob', t, id, items: [{label, t, id}]}]}. Markers are
       // buttons (an NPC a circle, a spawn area a diamond) with their name on hover; a tap or click
       // opens a popup naming it, or listing the spawn's monsters, linking to their pages (drawMap).
-      // Above the map: a switch per layer, which is also the legend, and Expand map: the viewer
-      // (mapView), over the whole screen, zooming and panning. A tap on the map opens it too.
+      // Above the map: the Layers panel (mapKeyGroups: the legend, grouped, which is also the
+      // switches), with Expand (the viewer, mapView: over the whole screen, zooming and panning; a tap
+      // on the map opens it too) and Download.
       const marks = (b.markers || []).filter(m => m.x >= 0 && m.x <= 100 && m.y >= 0 && m.y <= 100);
+      const dots = (b.dots || []).filter(d => d.pts && d.pts.length);
       const img = `<img src="${esc(b.src)}" alt="${esc(b.alt || '')}" loading="lazy" decoding="async">`;
-      const figcap = b.caption ? `<figcaption>${esc(b.caption)}</figcaption>` : '';
-      if (!marks.length) body = `<figure class="figmap"><div class="figbox"><a href="${esc(b.src)}" target="_blank" rel="noopener">${img}</a></div>${figcap}</figure>`;
+      if (!marks.length && !dots.length) body = `<figure class="figmap"><div class="figbox"><a href="${esc(b.src)}" target="_blank" rel="noopener">${img}</a></div>${b.caption ? `<figcaption>${esc(b.caption)}</figcaption>` : ''}</figure>`;
       else {
         const i = reg.push({ kind: 'image', b, marks }) - 1;
-        const lays = [['npc', 'NPCs'], ['mob', 'Monsters']].map(([kd, name]) => {
-          const n = marks.filter(m => m.kind === kd).length;
-          return n ? `<button type="button" class="maplay" data-layer="${kd}" aria-pressed="true"><i class="mk ${kd}" aria-hidden="true"></i>${name} <small>${fmtNum(n)}</small></button>` : '';
-        }).join('');
-        body = `<figure class="figmap" data-bid="${i}"><div class="figbar"><div class="maplays" role="group" aria-label="Show on the map">${lays}</div>` +
-          `<button type="button" class="figexp" aria-haspopup="dialog">${svg('expand')}Expand map</button></div><div class="figbox">${img}${mapPins(marks, true)}</div>${figcap}</figure>`;
+        const off = [...MAP_LAYERS_OFF].filter(kd => dots.some(d => d.kind === kd) || marks.some(m => m.kind === kd)).map(kd => ' hide-' + kd).join('');
+        // Under the map: the caption, then what the download holds (mapDownload draws the layers that are on).
+        const cap = [b.caption ? esc(b.caption) : '', b.file ? `<span class="mapdlnote">Download saves the map into your Mabinogi folder, at ${esc(['data'].concat(String(b.file).split('/').slice(0, -1)).join('\\'))} (made if it isn't there yet), with only the layers that are on. Monsters, bosses and hidden objects are marked where they can appear, not where they are right now.</span>` : '']
+          .filter(Boolean).join('');
+        body = `<figure class="figmap${off}" data-bid="${i}"><div class="mapkey">${mapKeyHead(true, b.file)}<div class="mkgroups">${mapKeyGroups(marks, dots)}</div></div>` +
+          `<div class="figbox">${img}${mapDots(b)}${mapPins(marks, true)}</div>${cap ? `<figcaption>${cap}</figcaption>` : ''}</figure>`;
       }
     } else if (k === 'note') {
       const warn = b.tone === 'warn';
@@ -1434,6 +1506,7 @@
       else if (r.kind === 'builder') drawBuilder(el, r);
       else if (r.kind === 'embed' && SRC.embed) SRC.embed(r.b.name, el, r.b.args || {});
       else if (r.kind === 'image') drawMap(el, r);
+      else if (r.kind === 'rankstats') drawRankStats(el);
     }
   }
   // A map block's behaviour: its layer switches, a popup per marker (one open at a time on the
@@ -1455,21 +1528,138 @@
   // stands for, so a table row linking one can light it up. Inline they're placed by percent of
   // the picture; in the viewer, in screen space by its paint().
   function mapPins(marks, inline) {
+    const stacks = bossStacks(marks);
     return marks.map((m, j) => {
       const to = [m].concat(m.items || []).filter(x => x.t).map(x => href(x.t, x.id)).join(' ');
-      const what = m.kind === 'npc' ? 'NPC: ' : m.kind === 'mob' ? 'Monsters: ' : '';
+      const what = MAP_MARK_WHAT[m.kind] || '';
+      // Names written beside the marker (shown in the viewer once zoomed in), like a printed map's;
+      // field bosses on one spot, one under the other on its first marker.
+      const st = stacks.get(j), names = st ? st : MAP_LABELLED.has(m.kind) || m.lab || m.kind === 'area' ? [m.label || ''] : [];
+      const lab = names.length ? `<span class="mlab" aria-hidden="true">${names.map(esc).join('<br>')}</span>` : '';
       return `<button type="button" class="mark ${esc(m.kind || 'pin')}" data-m="${j}" data-to="${esc(to)}"${inline ? ` style="left:${+m.x}%;top:${+m.y}%"` : ''} ` +
-        `title="${esc(m.label || '')}" aria-label="${esc(what + (m.label || ''))}" aria-expanded="false"></button>`;
+        `title="${esc(m.label || '')}" aria-label="${esc(what + (m.label || ''))}" aria-expanded="false">${lab}</button>`;
     }).join('');
   }
-  // One marker: an NPC's name and a link to its page, or a spawn's monsters. Several: the NPCs,
-  // then the monsters, as lists of links.
+  // Field bosses that share a spot (several spawns on one point, or one spawn of several bosses: "Goblin,
+  // Rat Man") are named together: marker index -> names, each boss once, in order, for a spot's first
+  // marker, and [] (no name) for the others there. Their names go one under the other, beside the spot.
+  function bossStacks(marks) {
+    const at = new Map(), out = new Map();
+    marks.forEach((m, j) => {
+      if (m.kind !== 'boss') return;
+      const k = (+m.x).toFixed(2) + ',' + (+m.y).toFixed(2);
+      if (at.has(k)) out.set(j, []); else { at.set(k, []); out.set(j, at.get(k)); }
+      const names = at.get(k);
+      for (const n of (m.items || []).length ? m.items.map(x => x.label) : [m.label]) if (n && !names.includes(n)) names.push(n);
+    });
+    return out;
+  }
+  // A map's layers, in the order of their switches: [kind, name]. Markers (buttons) are npc, mob,
+  // boss, statue (statues and named sights), hstatue (a hidden one's possible spots), dgn, gate, place
+  // (crafting stations, boards, mission entrances), area (the game's area names, text only), fish,
+  // gather, metal (metallurgy spots: a marker each, their boxes drawn by mapDots as b.zones), more (maze
+  // chests, housing boards, training dummies); dots (spots drawn by mapDots, not buttons) are chest, ruin, relic.
+  const MAP_LAYERS = [['npc', 'NPCs'], ['mob', 'Monsters'], ['boss', 'Field bosses'], ['statue', 'Landmarks'], ['hstatue', 'Hidden statues'], ['dgn', 'Dungeons'], ['gate', 'Exits and doors'],
+    ['place', 'Places'], ['area', 'Place names'], ['fish', 'Fishing'], ['gather', 'Gathering and props'], ['metal', 'Metallurgy'], ['more', 'More'], ['chest', 'Treasure chests'], ['ruin', 'Hidden dungeons'], ['relic', 'Other relics']];
+  // Shown only once switched on (there are a lot of them).
+  const MAP_LAYERS_OFF = new Set(['relic', 'more']);
+  // The legend's groups, in order: [title, layers]. Every layer of MAP_LAYERS is in one.
+  const MAP_GROUPS = [['Characters', ['npc', 'mob', 'boss']], ['Places', ['statue', 'dgn', 'gate', 'place', 'area', 'more']],
+    ['Resources', ['gather', 'fish', 'metal']], ['Hidden', ['hstatue', 'chest', 'ruin', 'relic']]];
+  // The legend, which is also the layer switches: a group per MAP_GROUPS entry with the layers this map
+  // has, each a row (a check box, the marker's shape, the name, how many). A group's title switches
+  // its layers all on, or all off when they all are on (bindMapKey).
+  function mapKeyGroups(marks, dots) {
+    const name = Object.fromEntries(MAP_LAYERS);
+    const count = kd => marks.filter(m => m.kind === kd).length + dots.filter(d => d.kind === kd).reduce((t, d) => t + d.pts.length / 2, 0);
+    return MAP_GROUPS.map(([title, kinds]) => {
+      const rows = kinds.map(kd => [kd, count(kd)]).filter(x => x[1]).map(([kd, n]) =>
+        `<button type="button" class="maplay" data-layer="${kd}" aria-pressed="${!MAP_LAYERS_OFF.has(kd)}"><span class="ck" aria-hidden="true"></span>` +
+        `<span class="sw" aria-hidden="true"><i class="mk ${kd}"></i></span><span class="nm">${esc(name[kd])}</span><small>${fmtNum(n)}</small></button>`).join('');
+      return rows ? `<div class="mkg" role="group" aria-label="${esc(title)}"><button type="button" class="mkgt" title="Show or hide every layer in ${esc(title)}">${esc(title)}</button>${rows}</div>` : '';
+    }).join('');
+  }
+  const MAP_DL_TITLE = 'Saves the map at full size, with the layers that are on, into your Mabinogi folder\'s data folder, where the game reads it';
+  // The legend's top line: its name, Show all / Hide all, and (on the page) the map's actions:
+  // Expand (the viewer) and Download (mapDownload, when the map has a game file name).
+  function mapKeyHead(actions, file) {
+    return `<div class="mkhead"><span class="mkt">Layers</span><span class="mkall"><button type="button" class="mkbtn" data-all="1">Show all</button>` +
+      `<button type="button" class="mkbtn" data-all="0">Hide all</button></span>` + (actions ? `<span class="mkacts">` +
+      `<button type="button" class="figexp" aria-haspopup="dialog" title="Open the map full screen to zoom in and search it">${svg('expand')}Expand</button>` +
+      (file ? `<button type="button" class="figexp figdl" title="${esc(MAP_DL_TITLE)}">${svg('download')}Download</button>` : '') +
+      `</span>` : '') + `</div>`;
+  }
+  // A legend's switches (root: the page's map or the viewer's Layers panel) acting on map r; fig: the
+  // map whose markers a hovered or focused layer lights up (peekLayer).
+  function bindMapKey(root, r, fig) {
+    for (const t of $$('.maplay', root)) {
+      const kd = t.dataset.layer;
+      t.onclick = () => { setMapLayer(r, kd, t.getAttribute('aria-pressed') !== 'true'); peekLayer(fig, kd); };
+      t.onmouseenter = t.onfocus = () => peekLayer(fig, kd);
+      t.onmouseleave = t.onblur = () => peekLayer(fig, null);
+    }
+    for (const g of $$('.mkgt', root)) g.onclick = () => {
+      const ts = $$('.maplay', g.parentElement), on = ts.some(t => t.getAttribute('aria-pressed') !== 'true');
+      for (const t of ts) setMapLayer(r, t.dataset.layer, on);
+    };
+    for (const a of $$('[data-all]', root)) a.onclick = () => { for (const t of $$('.maplay', root)) setMapLayer(r, t.dataset.layer, a.dataset.all === '1'); };
+  }
+  // A layer's markers and spots stay as they are while the rest fade (kd null: all back).
+  function peekLayer(fig, kd) {
+    const on = !!kd && !fig.classList.contains('hide-' + kd);
+    for (const x of $$('.peek', fig)) x.classList.remove('peek');
+    fig.classList.toggle('peeking', on);
+    if (on) for (const x of $$(`.mark.${kd}, .mapdots g.${kd}`, fig)) x.classList.add('peek');
+  }
+  const MAP_MARK_WHAT = { npc: 'NPC: ', mob: 'Monsters: ', boss: 'Field boss: ', statue: 'Statue: ', hstatue: 'Hidden statue spot: ', dgn: '', gate: '', fish: '', gather: '', metal: '', place: '', more: '', area: 'Area: ' };
+  // Landmarks: named beside them and drawn heavier. (A hidden statue's spots aren't; one per group is
+  // named: m.lab.)
+  const MAP_LABELLED = new Set(['boss', 'statue', 'dgn', 'gate']);
+  // Spots as soft dots: per kind, one path of halos (each the L-Rod's reach: b.reach, percent of
+  // the width) and one of small cores, in a picture-shaped box (b.aspect = height / width) over the
+  // map, so they scale with it. Halos are one shape, so where they overlap they don't get darker.
+  // Zones (b.zones: [{kind, pts: corners x, y in percent}], metallurgy boxes) are soft shapes under them.
+  function mapDots(b) {
+    const ds = (b.dots || []).filter(d => d.pts && d.pts.length), zs = (b.zones || []).filter(z => z.pts && z.pts.length >= 6);
+    if (!ds.length && !zs.length) return '';
+    const a = b.aspect || 1, R = +Math.max(0.12, +b.reach || 0.25).toFixed(3), r = +(R * 0.26).toFixed(3);
+    const ring = (x, y, rr) => `M${(x - rr).toFixed(3)} ${y.toFixed(3)}a${rr} ${rr} 0 1 0 ${2 * rr} 0a${rr} ${rr} 0 1 0 ${-2 * rr} 0`;
+    const byZone = new Map();
+    for (const z of zs) { if (!byZone.has(z.kind)) byZone.set(z.kind, ''); byZone.set(z.kind, byZone.get(z.kind) + 'M' + z.pts.map((v, i) => (i % 2 ? v * a : v).toFixed(3)).join(' ') + 'Z'); }
+    const zg = [...byZone].map(([kd, d]) => `<g class="${esc(kd)}"><path class="z" d="${d}"/></g>`).join('');
+    const byKind = new Map();
+    for (const d of ds) { if (!byKind.has(d.kind)) byKind.set(d.kind, []); byKind.get(d.kind).push(d.pts); }
+    const g = [...byKind].map(([kd, lists]) => {
+      let h = '', c = '';
+      for (const p of lists) for (let i = 0; i < p.length; i += 2) { const x = p[i], y = p[i + 1] * a; h += ring(x, y, R); c += ring(x, y, r); }
+      return `<g class="${esc(kd)}"><path class="h" d="${h}"/><path class="c" d="${c}"/></g>`;
+    }).join('');
+    return `<svg class="mapdots" viewBox="0 0 100 ${(100 * a).toFixed(3)}" preserveAspectRatio="none" aria-hidden="true" focusable="false">${zg}${g}</svg>`;
+  }
+  // An image block's map (its picture, markers and spots) drawn into el as the page draws it inline,
+  // without the switches or popups (the layers that start off stay off): for views over the page,
+  // such as region3d.js's map panel. A marker keeps its name on hover.
+  window.MabiWikiMap = {
+    draw(el, b) {
+      const marks = (b.markers || []).filter(m => m.x >= 0 && m.x <= 100 && m.y >= 0 && m.y <= 100);
+      const off = [...MAP_LAYERS_OFF].map(kd => ' hide-' + kd).join('');
+      el.innerHTML = `<div class="figmap${off}"><div class="figbox"><img src="${esc(b.src)}" alt="" draggable="false">${mapDots(b)}${mapPins(marks, true)}</div></div>`;
+    },
+  };
+  // One marker: an NPC's name and a link to its page, a spawn's monsters, or a boss's, a statue's or a
+  // way in or out's details, a fact per line. Several: those with details each in full, then the
+  // NPCs, then the monsters, as lists of links.
   function mapPopHtml(ms) {
     const link = x => (x.t ? `<a href="${esc(href(x.t, x.id))}">${esc(x.label || '')}</a>` : esc(x.label || ''));
     const ul = (head, xs) => `<div class="mp"><b>${head}</b><ul>${xs.map(x => `<li>${link(x)}</li>`).join('')}</ul></div>`;
-    const one = ms.length === 1 && ms[0], spawn = ms.filter(m => (m.items || []).length), who = ms.filter(m => !(m.items || []).length);
+    const ln = (lead, body) => `<div class="ln">${lead ? `<span class="ld">${esc(lead)}</span> ` : ''}${body}</div>`;
+    const detail = m => `<div class="mp"><b>${m.kind === 'boss' ? 'Field boss' : link(m)}</b>` +
+      (m.kind === 'boss' ? `<ul>${(m.items || []).map(x => `<li>${link(x)}</li>`).join('')}</ul>` : '') +
+      (m.lines || []).map(([lead, text]) => ln(lead, esc(text))).join('') + (m.links || []).map(l => ln(l.pre, link(l))).join('') + '</div>';
+    const rich = ms.filter(m => m.lines || m.links), plain = ms.filter(m => !(m.lines || m.links));
+    const one = ms.length === 1 && plain.length === 1 && plain[0], spawn = plain.filter(m => (m.items || []).length), who = plain.filter(m => !(m.items || []).length);
     if (one && who.length) return `<div class="mp"><b>${esc(one.label || '')}</b>${one.t ? `<a class="go" href="${esc(href(one.t, one.id))}">Open page →</a>` : ''}</div>`;
-    return (who.length ? ul('NPCs here', who) : '') + (spawn.length ? ul('Monsters here', [].concat(...spawn.map(m => m.items))) : '');
+    return rich.map(detail).join('') + (who.length ? ul('NPCs here', who) : '') + (spawn.length ? ul('Monsters here', [].concat(...spawn.map(m => m.items))) : '');
   }
   // A marker's popup (or none, when it was the one open: a second click closes it). It shows the
   // markers on screen with it too: under the finger for a tap, overlapping its shape for a mouse
@@ -1489,13 +1679,25 @@
     pop.id = 'mappop' + ++mapPop.n;
     pop.setAttribute('role', 'group');
     pop.setAttribute('aria-label', near.length > 1 ? `${near.length} markers here` : m.label || 'Marker');
-    pop.innerHTML = `<button type="button" class="x" aria-label="Close">×</button><div class="mpin">${mapPopHtml(near.map(x => r.marks[+x.dataset.m]))}</div>${near.length > 1 && more ? more : ''}`;
+    pop.innerHTML = `<button type="button" class="x" aria-label="Close">×</button><div class="mpin">${mapPopHtml(near.map(x => r.marks[+x.dataset.m]))}</div>${near.length > 1 && more ? more : ''}` +
+      `<button type="button" class="linkbtn mvlink">Copy a link to this spot</button>`;
     btn.after(pop);
     btn.setAttribute('aria-expanded', 'true');
     btn.setAttribute('aria-controls', pop.id);
     btn.classList.add('on');
     mapPop.pop = pop; mapPop.btn = btn;
     $('.x', pop).onclick = () => closeMapPop(true);
+    // A link to this spot (this page, ?map=x,y,zoom): it opens the map there with this popup.
+    $('.mvlink', pop).onclick = () => {
+      const z = mv && mv.r === r ? Math.max(MAP_LINK_ZOOM, Math.round(mv.s / mv.f0)) : MAP_LINK_ZOOM;
+      const url = location.href.split('#')[0] + '#/' + parseHash().parts.map(encodeURIComponent).join('/') + `?map=${(+m.x).toFixed(2)},${(+m.y).toFixed(2)},${z}`;
+      const l = $('.mvlink', pop), done = t => { l.textContent = t; };
+      (navigator.clipboard ? navigator.clipboard.writeText(url) : Promise.reject()).then(() => done('Link copied'), () => {
+        // No clipboard here: the link in a box, selected, to copy by hand.
+        const i = Object.assign(document.createElement('input'), { value: url, readOnly: true, className: 'mvlinkbox' });
+        l.replaceWith(i); i.focus(); i.select();
+      });
+    };
     const inner = $('.mpin', pop);
     mapPop.place = () => {
       const W = box.clientWidth, H = box.clientHeight, [cx, cy] = pos(btn);
@@ -1527,7 +1729,7 @@
   }
   function drawMap(el, r) {
     const box = $('.figbox', el), exp = $('.figexp', el);
-    for (const t of $$('.maplay', el)) t.onclick = () => setMapLayer(r, t.dataset.layer, t.getAttribute('aria-pressed') !== 'true');
+    bindMapKey($('.mapkey', el) || el, r, el);
     const pos = x => [x.offsetLeft + x.offsetWidth / 2, x.offsetTop + x.offsetHeight / 2];
     for (const btn of $$('.mark', box)) btn.onclick = e => {
       // Markers piled on one spot: the viewer, zoomed in on it, sets them apart.
@@ -1540,6 +1742,180 @@
     box.addEventListener('pointerdown', () => { hadPop = !!mapPop.pop; });
     $('img', box).onclick = () => { if (!hadPop) mapView.open(r, exp); };
     exp.onclick = () => mapView.open(r, exp);
+    const dl = $('.figdl', el);
+    if (dl) dl.onclick = () => mapDownload(r, dl);
+    // This page opened from a link to a map spot (?map=x,y,zoom): the first map opens there.
+    const sp = (parseHash().q.get('map') || '').split(',').map(Number);
+    if (sp.length >= 2 && sp.every(n => isFinite(n)) && el === $('.figmap[data-bid]')) mapView.open(r, exp, null, { x: sp[0], y: sp[1], z: sp[2] || 0 });
+  }
+  // Download map: the picture at its own size with the layers that are on drawn into it, subtly (a
+  // small dark core and a faint halo per marker, the spots' L-Rod rings, small names for statues,
+  // bosses (those on one spot one under the other), dungeons and exits, none over another), saved as a JPEG named as the game names it
+  // (b.file, e.g. gfx/gui/map_jpg/minimap_iria_rano_eng.jpg), to drop into the data folder.
+  // Colors: [core, halo] per kind.
+  const MAP_INK = { npc: ['#1d5f9e', 'rgba(80,170,255,.32)'], mob: ['#7a5c00', 'rgba(240,190,60,.34)'], boss: ['#8a3a06', 'rgba(240,140,40,.36)'],
+    statue: ['#8e1b1b', 'rgba(225,80,80,.32)'], hstatue: ['#8e1b1b', 'rgba(225,80,80,.3)'], dgn: ['#4b2386', 'rgba(150,100,220,.34)'], gate: ['#0b5e4b', 'rgba(40,180,140,.3)'],
+    fish: ['#075e75', 'rgba(34,200,230,.4)'], place: ['#7a4a0c', 'rgba(235,170,70,.38)'], more: ['#4d4d4d', 'rgba(150,150,150,.3)'], area: ['#5a4632', 'rgba(0,0,0,0)'], gather: ['#33601a', 'rgba(120,180,70,.3)'], metal: ['#8a1f62', 'rgba(214,80,160,.3)'],
+    chest: ['#8e1b1b', 'rgba(224,74,74,.28)'], ruin: ['#4b2386', 'rgba(154,99,216,.28)'], relic: ['#7a5a12', 'rgba(224,168,56,.28)'] };
+  // The picture as something a canvas can be saved from: the page's own copy when the browser allows
+  // it (a hosted copy), else the original read from the game's packs (the 3D views' folder access).
+  async function mapPicture(r) {
+    const img = $('img', r.el);
+    try {
+      await img.decode();
+      const c = document.createElement('canvas'); c.width = c.height = 1;
+      c.getContext('2d').drawImage(img, 0, 0, 1, 1); c.toDataURL();
+      return img;
+    } catch (e) { if (!(e && e.name === 'SecurityError')) throw e; }
+    if (!window.MabiWikiViewer && SRC.viewer) await SRC.viewer().catch(() => {});
+    const V = window.MabiWikiViewer, A = V && V.access;
+    if (!A) throw new Error('This copy of the page can\'t read the game\'s files.');
+    let st = await A.state();
+    if (st === 'allow') st = (await A.allow()) ? 'ready' : 'choose';
+    if (st === 'choose') {
+      let ok;
+      if (A.canChoose()) ok = await A.choose();
+      else {
+        // No folder picker: the package folder, picked with a file input.
+        const input = Object.assign(document.createElement('input'), { type: 'file', multiple: true });
+        input.setAttribute('webkitdirectory', '');
+        ok = await new Promise(res => { input.onchange = () => A.useFiles(input.files).then(() => res(true), () => res(false)); input.click(); });
+      }
+      if (!ok) throw new Error('That folder has no package folder with .pack files.');
+    }
+    const data = await (await A.packs()).read(r.b.file);
+    if (!data) throw new Error('The map isn\'t in your game\'s files.');
+    return createImageBitmap(new Blob([data], { type: 'image/jpeg' }));
+  }
+  // Where the download goes: into the reader's Mabinogi folder, at the path the game reads the map from
+  // (data\ + b.file: data\gfx\gui\map_jpg\minimap_iria_rano_eng.jpg), the folders made on the way and a file
+  // already there replaced. The folder (kept from the 3D views, or picked now) is asked for write access
+  // first, while the click still counts; where the browser can't write to folders, an ordinary download.
+  async function mapDownload(r, btn) {
+    // The button's own label (not what it shows now: "Saved..." for a few seconds after a save).
+    const b = r.b, label = `${svg('download')}Download`, on = kd => !r.el.classList.contains('hide-' + kd);
+    btn.disabled = true;
+    btn.innerHTML = `${svg('download')}Making the map…`;
+    try {
+      if (!window.MabiWikiViewer && SRC.viewer) await SRC.viewer().catch(() => {});
+      const A = window.MabiWikiViewer && window.MabiWikiViewer.access;
+      let folder = null;
+      if (A && A.writableGameFolder) {
+        try { folder = await A.writableGameFolder(); } catch (e) {
+          if (e && e.name === 'AbortError') throw e;
+          if (e && e.name !== 'SecurityError') throw e;  // not the game folder: said on the button
+          folder = null;                                  // the click no longer counts: an ordinary download
+        }
+      }
+      const pic = await mapPicture(r), W = pic.naturalWidth || pic.width, H = pic.naturalHeight || pic.height;
+      const c = document.createElement('canvas'); c.width = W; c.height = H;
+      const g = c.getContext('2d');
+      g.drawImage(pic, 0, 0, W, H);
+      // One unit: about 2 px on a 4,096 px map; never under 1.15 px, so names on a small map (512 px)
+      // are still about as tall as the map's own lettering.
+      const u = Math.max(1.15, Math.max(W, H) / 2048);
+      // Shapes stay small on a small map (they'd cover its own lettering); text keeps its floor (u).
+      const su = Math.max(0.75, Math.max(W, H) / 2048);
+      const disc = (x, y, rr, fill) => { g.beginPath(); g.arc(x, y, rr, 0, Math.PI * 2); g.fillStyle = fill; g.fill(); };
+      // Zones (metallurgy boxes): a soft fill and a thin edge in their color.
+      for (const z of b.zones || []) {
+        if (!on(z.kind) || !z.pts || z.pts.length < 6) continue;
+        const [core, halo] = MAP_INK[z.kind] || MAP_INK.metal;
+        g.beginPath();
+        for (let i = 0; i < z.pts.length; i += 2) g[i ? 'lineTo' : 'moveTo'](z.pts[i] / 100 * W, z.pts[i + 1] / 100 * H);
+        g.closePath(); g.fillStyle = halo; g.fill(); g.lineWidth = Math.max(0.75, 0.8 * su); g.strokeStyle = core; g.globalAlpha = 0.6; g.stroke(); g.globalAlpha = 1;
+      }
+      // Spots: the L-Rod ring (one shape per kind, so overlaps don't darken) and a small core.
+      const R = Math.max(2.5 * u, (+b.reach || 0.25) / 100 * W);
+      for (const d of b.dots || []) {
+        if (!on(d.kind)) continue;
+        const [core, halo] = MAP_INK[d.kind] || MAP_INK.chest;
+        g.beginPath();
+        for (let i = 0; i < d.pts.length; i += 2) { const x = d.pts[i] / 100 * W, y = d.pts[i + 1] / 100 * H; g.moveTo(x + R, y); g.arc(x, y, R, 0, Math.PI * 2); }
+        g.fillStyle = halo; g.fill();
+        for (let i = 0; i < d.pts.length; i += 2) disc(d.pts[i] / 100 * W, d.pts[i + 1] / 100 * H, Math.max(1.2 * su, R * 0.28), core);
+      }
+      // Markers: a faint halo and a small core (a monster spawn's core a small diamond). Landmarks
+      // (MAP_LABELLED: bosses, statues, dungeons, exits) after the rest, on top and heavier: a light
+      // outline, a solid ring in their color, a stronger fill and core (a dungeon a rounded square).
+      const shown = r.marks.filter(m => on(m.kind) && m.kind !== 'area'), land = m => MAP_LABELLED.has(m.kind);
+      // Text never covers text: each name's box is kept (taken), and one that would cover another is left out.
+      const taken = [], hits = box => taken.some(o => box[0] < o[2] && box[2] > o[0] && box[1] < o[3] && box[3] > o[1]);
+      // Names beside markers (bold, drawn last): lines lh apart, the block centred on the marker and kept
+      // inside the picture, on the first side (sides: 1 right, -1 left) where it fits; null where none does.
+      const nameFont = `700 ${Math.round(8.5 * u)}px system-ui, "Segoe UI", sans-serif`, h = 9.5 * u, lh = 10.5 * u, gap = 8 * su + 1.5 * u, named = [];
+      const placeNames = (m, ts, sides) => {
+        const n = ts.length, cx = m.x / 100 * W, w = Math.max(...ts.map(t => g.measureText(t).width));
+        const y0 = Math.max(h / 2, Math.min(m.y / 100 * H - (n - 1) * lh / 2, H - h / 2 - (n - 1) * lh));
+        for (const s of sides) {
+          const x = s > 0 ? cx + gap : cx - gap - w, box = [x - u, y0 - h / 2, x + w + u, y0 + (n - 1) * lh + h / 2];
+          if (box[0] < 0 || box[2] > W || hits(box)) continue;
+          taken.push(box);
+          return named.push({ m, ts, x, y0 });
+        }
+        return null;
+      };
+      // Field bosses' names before anything else takes their room: those on one spot one under the other
+      // (bossStacks), left of the marker where the right has no room.
+      g.font = nameFont;
+      const stacks = bossStacks(r.marks);
+      r.marks.forEach((m, j) => { const ts = stacks.get(j); if (ts && ts.length && on(m.kind)) placeNames(m, ts, [1, -1]); });
+      // The game's area names next, under everything: italic, centred on the area, a light halo.
+      g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
+      g.font = `italic 600 ${Math.round(9 * u)}px Georgia, "Times New Roman", serif`;
+      for (const m of r.marks.filter(m => m.kind === 'area' && on('area'))) {
+        const t = m.label || '', x = m.x / 100 * W, y = m.y / 100 * H, w = g.measureText(t).width, h = 10 * u;
+        const box = [x - w / 2 - u, y - h / 2, x + w / 2 + u, y + h / 2];
+        if (hits(box)) continue;
+        taken.push(box);
+        g.lineWidth = 3 * u; g.strokeStyle = 'rgba(255,250,240,.75)'; g.strokeText(t, x, y);
+        g.fillStyle = 'rgba(70,52,34,.9)'; g.fillText(t, x, y);
+      }
+      g.textAlign = 'start';
+      for (const m of shown.filter(m => !land(m))) {
+        const [core, halo] = MAP_INK[m.kind] || MAP_INK.npc, x = m.x / 100 * W, y = m.y / 100 * H;
+        if (m.kind === 'fish') { g.beginPath(); g.ellipse(x, y, 5.5 * su, 3.4 * su, 0, 0, Math.PI * 2); g.fillStyle = halo; g.fill(); } else disc(x, y, 5 * su, halo);
+        if (m.kind === 'mob') { const s = 2.4 * su; g.beginPath(); g.moveTo(x, y - s); g.lineTo(x + s, y); g.lineTo(x, y + s); g.lineTo(x - s, y); g.closePath(); g.fillStyle = core; g.fill(); }
+        else if (m.kind === 'fish') { g.beginPath(); g.ellipse(x, y, 3.4 * su, 2 * su, 0, 0, Math.PI * 2); g.lineWidth = 1.1 * su; g.strokeStyle = core; g.stroke(); }
+        else disc(x, y, 1.8 * su, core);
+      }
+      const shape = (x, y, rr, sq) => { g.beginPath(); if (sq && g.roundRect) g.roundRect(x - rr, y - rr, 2 * rr, 2 * rr, rr * 0.35); else g.arc(x, y, rr, 0, Math.PI * 2); };
+      for (const m of shown.filter(land)) {
+        const [core, halo] = MAP_INK[m.kind], x = m.x / 100 * W, y = m.y / 100 * H, sq = m.kind === 'dgn', rr = (m.kind === 'boss' ? 6.5 : 6) * u;
+        shape(x, y, rr + 1.6 * su, sq); g.fillStyle = 'rgba(255,250,240,.85)'; g.fill();
+        shape(x, y, rr, sq); g.fillStyle = '#fff8ee'; g.fill(); g.fillStyle = halo; g.fill(); g.fill();
+        g.lineWidth = 1.6 * su; g.strokeStyle = core; g.stroke();
+        disc(x, y, 2.2 * su, core);
+      }
+      // The other names (statues, dungeons, exits, a hidden statue's group) right of the marker. Then all
+      // of them: bold dark ink on a light halo, a block's halos before its ink, so a line's halo doesn't
+      // cover the line above.
+      g.font = nameFont; g.textAlign = 'start'; g.textBaseline = 'middle'; g.lineJoin = 'round';
+      for (const m of shown) if (m.kind !== 'boss' && (land(m) || m.lab)) placeNames(m, [m.label || ''], [1]);
+      for (const { m, ts, x, y0 } of named) {
+        g.lineWidth = 3 * u; g.strokeStyle = 'rgba(255,250,240,.9)';
+        ts.forEach((t, i) => g.strokeText(t, x, y0 + i * lh));
+        g.fillStyle = MAP_INK[m.kind][0];
+        ts.forEach((t, i) => g.fillText(t, x, y0 + i * lh));
+      }
+      // Full quality: the game's own pictures are saved near it, and saving again at less would blur them.
+      const blob = await new Promise(res => c.toBlob(res, 'image/jpeg', 1));
+      if (folder) {
+        const where = await A.writeIntoFolder(folder, 'data/' + b.file, blob);
+        btn.innerHTML = `${svg('check')}Saved to the data folder`;
+        btn.title = 'Saved as ' + where;
+        setTimeout(() => { if (btn.isConnected) { btn.innerHTML = label; btn.title = MAP_DL_TITLE; } }, 6000);
+        return;
+      }
+      const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: b.file.split('/').pop() });
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+      btn.innerHTML = label;
+    } catch (e) {
+      if (e && e.name === 'AbortError') { btn.innerHTML = label; return; }
+      btn.innerHTML = `${svg('download')}Couldn't make the map`;
+      btn.title = (e && e.message) || 'The map couldn\'t be made.';
+    } finally { btn.disabled = false; }
   }
   // The map viewer: a dialog over the whole screen with the map fitted to it, zoomed and panned
   // with the wheel (around the pointer), a pinch, a drag, a double tap, its buttons or the keys
@@ -1565,9 +1941,19 @@
   const MAP_WHEEL_LINE_PX = 16, MAP_WHEEL_RATE = 0.0018, MAP_WHEEL_SETTLE_MS = 180;
   // How far one arrow key moves the map, in pixels.
   const MAP_KEY_PAN_PX = 80;
+  // Markers' names show beside them from this many times the fitted size.
+  const MAP_LABEL_ZOOM = 1.5;
+  // A found marker, or a link to a spot, opens zoomed to at least this many times the fitted size.
+  const MAP_LINK_ZOOM = 4;
+  // A link's spot opens the popup of a marker within this distance (percent of the map).
+  const MAP_LINK_SNAP = 0.4;
+  // The most markers the find list shows.
+  const MAP_FIND_MAX = 60;
   let mv = null;
   const mapView = {
-    open(r, back, at) {
+    // spot: {x, y (percent), z (times fitted)}: a link to a spot (?map=x,y,z) opens there, with the
+    // popup of a marker right on it.
+    open(r, back, at, spot) {
       if (mv) mapView.close(false);
       closeMapPop();
       const b = r.b, dlg = document.createElement('div');
@@ -1575,14 +1961,20 @@
       dlg.setAttribute('role', 'dialog');
       dlg.setAttribute('aria-modal', 'true');
       dlg.setAttribute('aria-label', b.alt || 'Map');
-      const lays = $('.maplays', r.el);
-      dlg.innerHTML = `<div class="mvbar"><b class="mvtitle">${esc(b.alt || 'Map')}</b><div class="mvtools">${lays ? lays.outerHTML : ''}` +
+      // Layers: the page's legend (its switches as they are now) in a panel under a button.
+      const groups = $('.mkgroups', r.el);
+      const layers = groups ? `<div class="mvlayers"><button type="button" class="mvbtn wide mvlaybtn" aria-expanded="false" aria-controls="mvlaypop">${svg('sliders')}Layers</button>` +
+        `<div class="mapkey mvlaypop" id="mvlaypop" role="dialog" aria-label="Layers" hidden>${mapKeyHead(false)}${groups.outerHTML}</div></div>` : '';
+      dlg.innerHTML = `<div class="mvbar"><b class="mvtitle">${esc(b.alt || 'Map')}</b><div class="mvtools">` +
+        // Find on the map: markers whose name (or a monster's, a fishing ground's...) has the words.
+        `<div class="mvfind"><input type="search" class="mvq" placeholder="Find on this map" aria-label="Find on this map" autocomplete="off" spellcheck="false">` +
+        `<div class="mvres" role="listbox" aria-label="Found on the map" hidden></div></div>${layers}` +
         `<div class="mvzoom" role="group" aria-label="Zoom"><button type="button" class="mvbtn" data-z="-1" aria-label="Zoom out" title="Zoom out (−)">−</button>` +
         `<span class="mvlvl" aria-hidden="true">1×</span><button type="button" class="mvbtn" data-z="1" aria-label="Zoom in" title="Zoom in (+)">+</button>` +
         `<button type="button" class="mvbtn wide" data-z="0" aria-label="Fit to the screen" title="Fit to the screen (0)">Fit</button></div></div>` +
         `<button type="button" class="mvbtn mvx" aria-label="Close the map" title="Close (Esc)">×</button></div>` +
         `<div class="mvstage" tabindex="0" aria-label="The map. Drag it or use the arrow keys to move it, + and − to zoom, 0 to fit it to the screen.">` +
-        `<div class="mvpic"><img alt="${esc(b.alt || '')}" draggable="false"></div><div class="mvpins">${mapPins(r.marks, false)}</div>` +
+        `<div class="mvpic"><img alt="${esc(b.alt || '')}" draggable="false">${mapDots(b)}</div><div class="mvpins">${mapPins(r.marks, false)}</div>` +
         `<div class="mvload" role="status">Loading the map…</div></div>`;
       document.body.appendChild(dlg);
       const stage = $('.mvstage', dlg), pic = $('.mvpic', dlg), img = $('img', pic), pins = $('.mvpins', dlg);
@@ -1616,6 +2008,8 @@
           p.style.transform = `translate(${p._x}px, ${p._y}px)`;
         }
         const k = v.s / v.f0;
+        // Names beside the markers once zoomed in far enough for them to fit.
+        dlg.classList.toggle('labels', k >= MAP_LABEL_ZOOM);
         lvl.textContent = (k < 10 ? Math.round(k * 10) / 10 : Math.round(k)) + '×';
         zout.setAttribute('aria-disabled', String(v.s <= v.f0 * 1.001));
         zin.setAttribute('aria-disabled', String(v.s >= v.max * 0.999));
@@ -1646,15 +2040,29 @@
             for (const a of at) for (const c of at) if (a !== c) d = Math.min(d, Math.hypot((a.x - c.x) / 100 * v.nw, (a.y - c.y) / 100 * v.nh));
             const mid = { x: at.reduce((t, m) => t + m.x, 0) / at.length, y: at.reduce((t, m) => t + m.y, 0) / at.length };
             centre(mid, Math.min(v.max, Math.max(v.f0 * MAP_OPEN_MIN_ZOOM, d > 0 && d < Infinity ? MAP_OPEN_MARK_GAP / d : v.max)));
-          } else { v.s = v.f0; clamp(); }
+          } else if (spot) centre(spot, Math.min(v.max, Math.max(v.f0, v.f0 * (spot.z || MAP_LINK_ZOOM))));
+          else { v.s = v.f0; clamp(); }
           paint();
           stage.classList.add('ready');
+          // A link to a spot: the marker on it (if any) opens.
+          if (spot) {
+            let best = null, bd = MAP_LINK_SNAP;
+            for (const p of marks) { const m = r.marks[+p.dataset.m], d = Math.hypot(m.x - spot.x, m.y - spot.y); if (d < bd && p.offsetParent) { bd = d; best = p; } }
+            if (best) openMapPop({ detail: 0 }, best, r, pins, x => [x._x, x._y]);
+          }
         });
       };
       img.onerror = () => { const l = $('.mvload', dlg); l.textContent = 'The map couldn’t be loaded.'; l.classList.add('err'); };
       img.src = b.src;
-      // Toolbar.
-      for (const t of $$('.maplay', dlg)) t.onclick = () => setMapLayer(r, t.dataset.layer, t.getAttribute('aria-pressed') !== 'true');
+      // Toolbar. Layers opens its panel; a click elsewhere or Esc closes it.
+      const layBtn = $('.mvlaybtn', dlg), layPop = $('.mvlaypop', dlg);
+      if (layBtn) {
+        bindMapKey(layPop, r, dlg);
+        const show = on => { layPop.hidden = !on; layBtn.setAttribute('aria-expanded', String(on)); if (!on) peekLayer(dlg, null); };
+        v.closeLayers = () => { if (layPop.hidden) return false; show(false); layBtn.focus(); return true; };
+        layBtn.onclick = () => show(layPop.hidden);
+        dlg.addEventListener('pointerdown', e => { if (!layPop.hidden && !layPop.contains(e.target) && !layBtn.contains(e.target)) show(false); }, true);
+      }
       for (const z of $$('[data-z]', dlg)) z.onclick = () => {
         if (z.getAttribute('aria-disabled') === 'true') return;
         const d = +z.dataset.z;
@@ -1662,6 +2070,54 @@
       };
       $('.mvx', dlg).onclick = () => mapView.close(true);
       for (const p of marks) p.onclick = e => openMapPop(e, p, r, pins, x => [x._x, x._y]);
+      // Find: as you type, matching markers stay bright and the rest fade; a list of them (layer, name)
+      // under the box. Picking one (click, or arrows and Enter) switches its layer on if it was off,
+      // centres it, zooms in and opens its popup. Esc clears the box first.
+      const q = $('.mvq', dlg), res = $('.mvres', dlg);
+      const layerName = Object.fromEntries(MAP_LAYERS);
+      const words = m => [m.label].concat((m.items || []).map(x => x.label), (m.links || []).map(x => x.label)).join(' ').toLowerCase();
+      const hay = r.marks.map(words);
+      let found = [], cur = -1;
+      const jump = j => {
+        const m = r.marks[j], p = marks.find(x => +x.dataset.m === j);
+        if (!m || !p) return;
+        if (r.el.classList.contains('hide-' + m.kind)) setMapLayer(r, m.kind, true);
+        centre(m, Math.min(v.max, Math.max(v.s, v.f0 * MAP_LINK_ZOOM)));
+        paint();
+        res.hidden = true;
+        openMapPop({ detail: 0 }, p, r, pins, x => [x._x, x._y]);
+      };
+      // The picked row, and its marker lit on the map (as a table row lights its markers).
+      const showCur = () => {
+        $$('.mvhit', res).forEach((x, i) => x.setAttribute('aria-selected', String(i === cur)));
+        const el = $$('.mvhit', res)[cur];
+        if (el) el.scrollIntoView({ block: 'nearest' });
+        for (const p of marks) p.classList.toggle('hl', !!el && +p.dataset.m === +el.dataset.j);
+      };
+      const find = () => {
+        const t = q.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+        found = t.length ? hay.map((h, j) => (t.every(w => h.includes(w)) ? j : -1)).filter(j => j >= 0) : [];
+        dlg.classList.toggle('searching', t.length > 0);
+        for (const p of marks) p.classList.toggle('match', t.length > 0 && found.includes(+p.dataset.m));
+        cur = found.length ? 0 : -1;
+        res.hidden = !t.length;
+        res.innerHTML = !t.length ? '' : found.length ? found.slice(0, MAP_FIND_MAX).map(j => `<button type="button" class="mvhit" role="option" data-j="${j}">` +
+          `<i class="mk ${esc(r.marks[j].kind)}" aria-hidden="true"></i><span>${esc(r.marks[j].kind === 'boss' ? 'Field boss: ' + r.marks[j].label : r.marks[j].label || '')}` +
+          // Its first fact, so same-named ones (six Doors of the Sun) can be told apart.
+          `${(r.marks[j].lines || [])[0] ? `<em>${esc(r.marks[j].lines[0].filter(Boolean).join(' '))}</em>` : ''}</span><small>${esc(layerName[r.marks[j].kind] || '')}</small></button>`).join('') +
+          (found.length > MAP_FIND_MAX ? `<div class="mvmore">${fmtNum(found.length - MAP_FIND_MAX)} more: type more to narrow it down</div>` : '')
+          : '<div class="mvmore">Nothing on this map by that name</div>';
+        showCur();
+      };
+      q.addEventListener('input', find);
+      q.addEventListener('focus', () => { if (q.value.trim()) res.hidden = false; });
+      q.addEventListener('keydown', e => {
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (found.length) { cur = (cur + (e.key === 'ArrowDown' ? 1 : -1) + Math.min(found.length, MAP_FIND_MAX)) % Math.min(found.length, MAP_FIND_MAX); showCur(); } }
+        else if (e.key === 'Enter') { e.preventDefault(); if (cur >= 0) jump(found[cur]); }
+        else if (e.key === 'Escape' && q.value) { e.preventDefault(); e.stopPropagation(); q.value = ''; find(); }
+      });
+      res.addEventListener('click', e => { const h = e.target.closest('.mvhit'); if (h) jump(+h.dataset.j); });
+      res.addEventListener('mouseover', e => { const h = e.target.closest('.mvhit'); if (h) { cur = $$('.mvhit', res).indexOf(h); showCur(); } });
       // A marker reached by Tab off screen is brought to the middle.
       stage.addEventListener('focusin', e => {
         const p = e.target.closest('.mark');
@@ -1740,17 +2196,18 @@
         e.stopPropagation();
         if (e.key === 'Escape') {
           e.preventDefault();
-          if (mapPop.pop && dlg.contains(mapPop.pop)) closeMapPop(true); else mapView.close(true);
+          if (mapPop.pop && dlg.contains(mapPop.pop)) closeMapPop(true);
+          else if (!(v.closeLayers && v.closeLayers())) mapView.close(true);
           return;
         }
         if (e.key === 'Tab') {
-          const f = $$('button, a[href], [tabindex="0"]', dlg).filter(x => x.getClientRects().length);
+          const f = $$('input, button, a[href], [tabindex="0"]', dlg).filter(x => x.getClientRects().length);
           const i = f.indexOf(document.activeElement);
           if (e.shiftKey && i <= 0) { e.preventDefault(); f[f.length - 1].focus(); }
           else if (!e.shiftKey && i === f.length - 1) { e.preventDefault(); f[0].focus(); }
           return;
         }
-        if (e.ctrlKey || e.metaKey || e.altKey || !v.nw) return;
+        if (e.ctrlKey || e.metaKey || e.altKey || !v.nw || e.target.closest('.mvfind')) return;
         const step = MAP_KEY_PAN_PX, c = [v.SW / 2, v.SH / 2];
         if (e.key === '+' || e.key === '=') zoomAt(v.s * MAP_ZOOM_STEP, c[0], c[1]);
         else if (e.key === '-' || e.key === '_') zoomAt(v.s / MAP_ZOOM_STEP, c[0], c[1]);
@@ -2073,6 +2530,37 @@
   // button labels), the picked rank's row as cards, then (optional) `blocks[rank]`, any blocks
   // for that rank alone, and unless `table` is false a toggle for the table of every rank.
   // `start` is the rank picked first (default the last).
+  // Stats by rank's behaviour. Pointing at the table lights up the rank column under the pointer (every
+  // cell, merged or not, that covers it), so a rank reads straight down. A rank's header opens that rank's
+  // card under Ranks (the shown race's) and goes there.
+  function drawRankStats(el) {
+    for (const box of $$('.rstats', el)) {
+      const heads = $$('thead tr.rc th[data-a]', box);
+      let cur = -1;
+      const light = c => {
+        if (c === cur) return;
+        cur = c;
+        for (const x of $$('[data-a].col', box)) x.classList.remove('col');
+        if (c < 0) return;
+        for (const x of $$('[data-a]', box)) if (+x.dataset.a <= c && c <= +x.dataset.z) x.classList.add('col');
+      };
+      box.addEventListener('pointermove', e => {
+        if (e.pointerType === 'touch') return;
+        const h = heads.find(th => { const r = th.getBoundingClientRect(); return e.clientX >= r.left && e.clientX < r.right; });
+        light(h ? +h.dataset.a : -1);
+      });
+      box.addEventListener('pointerleave', () => light(-1));
+      for (const th of heads) th.onclick = () => {
+        const sec = document.getElementById('sec-ranks');
+        const picker = sec && [...$$('.ranks', sec)].find(x => x.offsetParent);
+        const b = picker && [...$$('.picker button', picker)].find(x => x.title === th.dataset.rank);
+        if (!b) return;
+        b.click();
+        history.replaceState(null, '', location.hash.replace(/\?.*$/, '') + '?sec=ranks');
+        goSection('ranks');
+      };
+    }
+  }
   function drawRanks(el, r) {
     const cols = r.b.columns || [], rows = r.b.rows || [], per = r.b.blocks || [];
     const n = Math.max(rows.length, per.length);
@@ -2095,7 +2583,8 @@
     // they read as that rank's parts.
     const lab = String(labels[r.cur] != null ? labels[r.cur] : r.cur + 1), rankName = /^(novice|dan|rank)\b/i.test(lab) ? lab : 'Rank ' + lab;
     el.innerHTML = picker +
-      (subHtml ? `<div class="rpanel"><div class="rpanel-h">${esc(rankName)}</div><div class="rpanel-b">${cards}<div class="rsub">${subHtml}</div></div></div>` : cards) +
+      (subHtml ? `<div class="rpanel"><div class="rpanel-h">${esc(rankName)}</div><div class="rpanel-b">${cards}<div class="rsub">${subHtml}</div></div></div>`
+        : cards || `<p class="muted rnone">${esc(rankName)} has no description or training methods; its numbers are in Stats by rank.</p>`) +
       (table ? `<button class="linkbtn">${r.all ? 'Hide' : 'Show'} the table of every rank</button>` : '') +
       (table && r.all ? `<div class="tablebox rtable"><div class="scroll"><table class="t"><thead><tr><th>Rank</th>${cols.map(c => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${rows.map((x, i) => `<tr class="${i === r.cur ? 'on' : ''}"><td><b>${esc(labels[i] || i + 1)}</b></td>${cols.map((_, j) => `<td>${val(x[j])}</td>`).join('')}</tr>`).join('')}</tbody></table></div></div>` : '');
     const rs = $('.rsub', el);
@@ -2146,7 +2635,8 @@
       if (i === q.length && gaps <= q.length * 3) s = 100 - Math.min(80, gaps * 4);
     }
     if (!s) return 0;
-    return s - Math.min(60, n.length * 0.4);
+    // w: the entry's own nudge (a town before the tutorial copy of it); a sunk entry is still found.
+    return Math.max(1, s - Math.min(60, n.length * 0.4) + (r.w || 0));
   }
   function searchRows(rows, query, limit) {
     const q = query.trim().toLowerCase();

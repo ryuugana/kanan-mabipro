@@ -66,6 +66,8 @@ Every mod is off until you turn it on, except those in the recommended set if yo
 * Show Combat Power: shows the combat power and max HP numbers next to character names
 * Show Detailed FPS: shows the detailed frame rate and rendering statistics
 * Show Exploration Percent: shows your exploration level and percent in the character window
+* Show Hidden Item Stats: adds the stats the game keeps for an item but doesn't show, like a Kite Shield's bonuses or a MabiPro weapon's skill damage boost, to its description
+* Show Item Effects: adds the animations, effects and sounds an item is tied to to its description
 * Show Item ID: shows each item's ID in its description
 * Show Item Price: shows the shop buying and selling price in item descriptions
 * Show Negative HP: shows HP below zero instead of stopping at 0
@@ -115,11 +117,18 @@ Every mod is off until you turn it on, except those in the recommended set if yo
 * Disable Skill Locks: lets you use other skills right after Flame Burst
 * DPS Meter: shows your damage per second
 * Elf Lag Fix: stops ranged skills misbehaving on high ping by turning off aiming while moving
+* Shift-Click Pet Attack: Shift+click on an enemy sends your pet to attack, even with a magic or alchemy skill loaded
 * Show Objects In Hide: shows characters and things that are hidden, like elves using Hide
 * Target Props: Ctrl-targeting can also pick props while in combat mode
 * Target Resting Enemies: lets you target mimics, watermelons, sulfur golems and flying books while they're still resting
 * Tick Timer: shows the timing of the game's regeneration ticks
 * Use Skills from Hotkey: using a skill loads it and heads for your target; using it again uses it there once it's loaded. Its Hold to Charge option (separate checkbox, works on its own): hold a charging skill's key to keep loading charges (bolts, Thunder, Fireball, Ice Spear, Water Cannon, Flamer, Sand Burst...)
+
+**Range Indicators**
+* Effect Areas: shows the area your skill hits around its target (Fireball, Thunder, Hailstorm, Ice Spear, Shock, Crash Shot and more), from when it's loaded until the hits land. Work in progress
+* Hurtboxes: a circle under each character showing how big it is to melee attacks, so you can see that big monsters like Ogres and Giant Spiders are reached from much farther away
+* Skill Range: a ring on the ground showing how far your loaded skill reaches (cast range, Windmill's area, Final Hit's and Final Shot's teleport range), using the game's own numbers for your character
+* Weapon Range: a ring on the ground showing how far your weapon reaches, in melee or with a bow
 
 **Chat & Messages**
 * Block Critical Text: hides "Critical Hit!!!" from chat
@@ -150,7 +159,7 @@ Every mod is off until you turn it on, except those in the recommended set if yo
 * Fast Nao: Nao appears right away when you revive
 * Instant Conversation: NPC conversations show their text at once instead of letter by letter
 * Item Split Quantity: the amount the item split window starts at
-* Mabinogi Wiki: opens MabiWiki_Standalone.html from the game folder in your browser (the Mabinogi Wiki button at the top of Kanan's window, or type .wiki with Chat Commands on). The wiki comes with the release: an offline wiki of the game's items, enchants, upgrades, set effects, skills, monsters, pets, NPCs, quests and regions, made from your game's own files the first time you open it, with a 3D viewer. MabiWiki_Hostable, the same wiki as a folder to put on a website, is a separate download
+* Mabinogi Wiki: opens MabiWiki_Standalone.html from the game folder in your browser (the Mabinogi Wiki button at the top of Kanan's window, or type .wiki with Chat Commands on). The wiki comes with the release: an offline wiki of the game's items, enchants, upgrades, set effects, skills (with their stats by rank), monsters, pets, NPCs, quests and regions (maps you can search and download, and each region in 3D with its NPCs and monsters), made from your game's own files the first time you open it, with a 3D viewer. MabiWiki_Hostable, the same wiki as a folder to put on a website, is a separate download
 * Move While Talking: lets you walk around while talking to an NPC
 * Nao Counter: counts Nao Soul Stone revives
 * No Channel Move Denial: removes the check that stops you from changing channels in some situations
