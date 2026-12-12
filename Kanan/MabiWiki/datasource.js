@@ -2958,6 +2958,176 @@
       { kind: 'note', text: 'Each row adds up the AP and rank-up stats of every rank up to and including that one.' }];
   }
 
+  // ---------- stats by rank ----------
+  // One table per skill: a column per rank, a row per stat, neighbouring equal cells merged (app.js
+  // 'rankstats'). Everything that comes from having and using the skill, in four parts:
+  //   ranking   AP to reach the rank and in all, the rank-up stats gained and in all, Combat Power;
+  //   cost      Stamina and Mana use, the shared cost columns where they say more (sharedRows), load time;
+  //   effect    what each Var is (skillStats.s[skill].v, or the transformations' skillVars), the
+  //             server's per-rank values (skillValues[skill].t), the shared effect columns (sharedRows);
+  //   fixed     the skill's values that don't change by rank (skillStats.s[skill].c, its range and charge
+  //             cap), one cell across.
+  // GAME_SOURCES.skillStats = {s: {skill: {v: [[var, label, unit, div, inferred]], c: [[label, value,
+  // inferred]]}}} (skill_values/<group>: traced in the server). Rows with nothing in any rank are left out;
+  // a rank with nothing is '—'.
+  const skillStatsData = () => (window.GAME_SOURCES && window.GAME_SOURCES.skillStats) || {};
+  // A rank value with its unit (units as the audit gives them: ADDENDUM_STATS.md).
+  function statValue(raw, unit, div, label) {
+    let n = num(raw);
+    if (!n) return '';  // nothing at this rank: a dash
+    if (div) n /= div;
+    if (/\(random\)/.test(label || '')) return n ? `${fmtN(n)}–${fmtN(2 * n)}` : '0';
+    if (unit === 'ms') return fmtN(n / 1000) + ' s';
+    if (unit === 's') return fmtN(n) + ' s';
+    if (unit === 'min') return fmtN(n) + ' min';
+    if (unit === '%') return fmtN(n) + '%';
+    if (unit === 'x') return '×' + fmtN(n);
+    if (unit === 'deg') return fmtN(n) + '°';
+    if (unit === '/s') return fmtN(n) + ' /s';
+    if (unit === '/min') return fmtN(n) + ' /min';
+    if (unit === '+') return (n > 0 ? '+' : '') + fmtN(n);
+    return fmtN(n);
+  }
+  // A row label in Title Case, as the skill tables players know write them ("Stun time (s)" -> "Stun Time
+  // (s)"): small words stay lower case after the first; words with a capital or a digit (HP, MP, Dan 1,
+  // x2) and anything in brackets stay as they are.
+  // The same thing named alike on every skill's table (the groups' audits worded some differently).
+  const STAT_SAME = { 'Damage (min)': 'Min Damage', 'Damage (max)': 'Max Damage', 'Minimum Damage': 'Min Damage', 'Maximum Damage': 'Max Damage',
+    'Cooldown Time': 'Cooldown', 'Highest Success Chance': 'Highest Success Rate', 'Knockdown Buildup Reduction': 'Knockdown Build-up Reduction',
+    'Targeting Range': 'Range' };
+  const SMALL_WORDS = new Set(['a', 'an', 'and', 'as', 'at', 'by', 'for', 'from', 'in', 'into', 'of', 'on', 'or', 'per', 'the', 'to', 'vs', 'with']);
+  function statLabel(label) {
+    let depth = 0;
+    return String(label || '').split(/(\s+)/).map((w, i) => {
+      const open = (w.match(/[([]/g) || []).length, close = (w.match(/[)\]]/g) || []).length, inside = depth > 0 || /^[([]/.test(w);
+      depth += open - close;
+      if (!w.trim() || inside || /[A-Z0-9]/.test(w)) return w;
+      if (i > 0 && SMALL_WORDS.has(w.toLowerCase())) return w;
+      return w[0].toUpperCase() + w.slice(1);
+    }).join('');
+  }
+  // The shared rank columns (skill_values/common: what the server does with each; kanan-mabipro docs
+  // mabipro_skills_common.md) and which skills they mean something on:
+  //   *ModPreparing   drained each second while loading; rate x load time is the cost, usually equal to the
+  //                   Stamina / Mana Use the rank lists: not shown (the owner: it says the same as Stamina /
+  //                   Mana Use; they differ only where MabiPro shortened a load time, not the rate);
+  //   *ModWaiting / *ModProcessing  drained each second while held ready / while active (a positive value is
+  //                   a gain: Meditation);
+  //   StackPerCast    charges per load, on stacking skills (MaxStackNum above 1) only;
+  //   AttackRange     Heat Buster's reach (the only skill that reads it; its TargetRange isn't read);
+  //   OptionApply*    the attack spells' share of the weapon's attack and balance; the Spirit weapons' and
+  //                   Giant Stomp's damage, critical and wound (spells read nothing else).
+  const ATTACK_SPELLS = new Set(['30101', '30102', '30103', '30201', '30203', '30301', '30302', '30304', '30305', '30306']);
+  const FLAT_DAMAGE = new Set(['21009', '22005', '22006', '30401', '22007']);
+  const HEAT_BUSTER = '35014', GIANT_STOMP = '22007', EGO_SWORD = '22005';
+  const drain = raw => { const v = -num(raw); return v ? (v < 0 ? '+' : '') + fmtN(Math.abs(Math.round(v * 10) / 10)) + ' /s' : ''; };
+  // [label, cells] for each shared column that applies to this skill: part 'effect' or 'cost'.
+  function sharedRows(xs, id, row, part) {
+    const out = [], has = col => xs.some(x => num(x[col]));
+    const range = (a, b) => (x => (num(x[a]) || num(x[b]) ? fmtN(num(x[a])) + (num(x[b]) !== num(x[a]) ? '–' + fmtN(num(x[b])) : '') : ''));
+    if (part === 'cost') {
+      for (const res of ['Stamina', 'Mana']) {
+        if (has(res + 'ModWaiting')) out.push([res + ' Use on Standby', xs.map(x => drain(x[res + 'ModWaiting']))]);
+        if (has(res + 'ModProcessing')) out.push([res + ' Use While Active', xs.map(x => drain(x[res + 'ModProcessing']))]);
+      }
+      return out;
+    }
+    if (num(row.MaxStackNum) > 1 && has('StackPerCast')) out.push(['Charges per Load', xs.map(x => num(x.StackPerCast) || '')]);
+    if (id === HEAT_BUSTER && has('AttackRange')) out.push(['Range', xs.map(x => (num(x.AttackRange) ? fmtN(num(x.AttackRange)) : ''))]);
+    if (ATTACK_SPELLS.has(id)) {
+      if (has('OptionApplyDmgMin')) out.push(['Weapon Attack Added', xs.map(x => (num(x.OptionApplyDmgMin) ? fmtN(num(x.OptionApplyDmgMin) * 100) + '%' : ''))]);
+      if (has('OptionApplyBalance')) out.push(['Weapon Balance Added', xs.map(x => (num(x.OptionApplyBalance) ? fmtN(num(x.OptionApplyBalance) * 100) + '%' : ''))]);
+    }
+    if (FLAT_DAMAGE.has(id) && (has('OptionApplyDmgMin') || has('OptionApplyDmgMax'))) out.push(['Damage', xs.map(range('OptionApplyDmgMin', 'OptionApplyDmgMax'))]);
+    if (id === GIANT_STOMP && has('OptionApplyCritical')) out.push(['Critical Damage', xs.map(x => (num(x.OptionApplyCritical) ? '×' + fmtN(num(x.OptionApplyCritical)) : ''))]);
+    if (id === EGO_SWORD && (has('OptionApplyWoundMin') || has('OptionApplyWoundMax'))) out.push(['Wound Damage', xs.map(range('OptionApplyWoundMin', 'OptionApplyWoundMax'))]);
+    return out;
+  }
+  function rankStatsBlock(map, id) {
+    const lvs = levelList(map || new Map());
+    if (!lvs.length) return null;
+    const xs = lvs.map(lv => map.get(lv)), labels = lvs.map(rankLabel), rows = [];
+    let part = 0, partRows = 0;
+    const startPart = () => { part++; partRows = 0; };
+    // A row, kept when some rank has something; the first of each part after the first draws a rule above.
+    // One name per thing on every page (STAT_SAME); no item lists (the owner: a crafting skill's table shows
+    // what ranking and using it does, not what it makes).
+    const add = (label, cells) => {
+      label = STAT_SAME[label] || label;
+      if (/\bitems?\b/i.test(label)) return;
+      const c = cells.map(v => (v === '' || v == null ? '—' : v));
+      if (c.every(v => v === '—')) return;
+      rows.push({ label, cells: c, sep: part > 1 && !partRows++ });
+    };
+    const each = f => xs.map(f);
+    const st = skillStatsData(), mine = (st.s || {})[String(id)] || {}, sk = skillById(id), info = sk ? sk.r : {};
+    // The rows in the order (and with the words) players know from the Mabinogi World Wiki's skill tables
+    // (skill_values/reference_layout/conventions.md; layout only, never its values): the AP pair, the
+    // Additional <stat> pairs, the skill's effects, its cost, its area and fixed values, Load Time,
+    // Cooldown, Combat Power last.
+    // Ranking.
+    startPart();
+    let ap = 0;
+    add('Required AP', each(x => num(x.AbilityNecessary) || ''));
+    if (xs.some(x => num(x.AbilityNecessary))) add('Required AP (Total)', each(x => (ap += num(x.AbilityNecessary)) || ''));
+    for (const [k, l] of BONUS) {
+      if (!xs.some(x => num(x[k]))) continue;
+      const name = 'Additional ' + ({ MP: 'Mana' }[l] || l);
+      let sum = 0;
+      add(name, each(x => (num(x[k]) ? (num(x[k]) > 0 ? '+' : '') + num(x[k]) : '')));
+      add(name + ' (Total)', each(x => { sum += num(x[k]); return sum ? (sum > 0 ? '+' : '') + sum : ''; }));
+    }
+    // Effect: the Vars (the audit's names; else the transformations' own), the server's per-rank values,
+    // the other shared columns.
+    startPart();
+    const vars = mine.v || (SKILL_VARS()[String(id)] || []).map(([k, l, u]) => [k, l, u, 0, 0]);
+    for (const [k, label, unit, div] of vars) {
+      if (xs.some(x => num(x[k]))) add(statLabel(label), each(x => statValue(x[k], unit, div, label)));
+    }
+    const t = (((window.GAME_SOURCES || {}).skillValues || {})[String(id)] || {}).t;
+    if (t) {
+      const byRank = new Map(t.r.map(([rank, vals]) => [String(rank).replace(/^Rank\s+/i, ''), vals]));
+      t.c.forEach((c, j) => add(statLabel(c), labels.map(l => { const v = (byRank.get(l) || [])[j]; return v == null ? '' : v; })));
+    }
+    for (const [label, cells] of sharedRows(xs, String(id), info, 'effect')) add(label, cells);
+    // Cost.
+    startPart();
+    add('Stamina Use', each(x => num(x.StaminaNecessary) || ''));
+    add('Mana Use', each(x => num(x.ManaNecessary) || ''));
+    for (const [label, cells] of sharedRows(xs, String(id), info, 'cost')) add(label, cells);
+    // Area, duration and the other fixed values; Load Time; Cooldown (fixed values, one cell across).
+    startPart();
+    const fixed = (mine.c || []).slice(), cd = c => /cool\s*down/i.test(c[0]);
+    // The skill's own reach and charge cap (skillinfo TargetRange, MaxStackNum), unless its fixed values
+    // already say them (Heat Buster's reach is its AttackRange row).
+    if (num(info.TargetRange) && String(id) !== HEAT_BUSTER && !fixed.some(c => /range/i.test(c[0]))) fixed.unshift(['Range', fmtN(num(info.TargetRange))]);
+    if (num(info.MaxStackNum) > 1 && !fixed.some(c => /charges/i.test(c[0]))) fixed.push(['Max Charges', fmtN(num(info.MaxStackNum))]);
+    for (const [label, value] of fixed.filter(c => !cd(c))) add(statLabel(label), labels.map(() => value));
+    add('Load Time', each(x => (num(x.PrepareTime) ? statValue(x.PrepareTime, 'ms') : '')));
+    for (const [label, value] of fixed.filter(cd)) add(statLabel(label), labels.map(() => value));
+    // Combat Power last.
+    startPart();
+    add('Combat Power', each(x => num(x.CombatPower) || ''));
+    return rows.length ? { kind: 'rankstats', columns: labels, groups: rankGroups(lvs).groups, rows,
+      note: lvs[0] <= 0 && /^false$/i.test(String(info.LvZeroUsable || '').trim()) ? 'Can\'t be used until rank F.' : '' } : null;
+  }
+  // The skill's Stats by rank section, per race where the races' ranks differ (as Ranks does).
+  function skillStatsSection(s) {
+    const g = skillLevels(s.r.DescName);
+    const base = rankStatsBlock(g.base, s.id), own = {};
+    for (const k of ['elf', 'giant']) {
+      if (!g[k] || !g[k].size) continue;
+      const b = rankStatsBlock(g[k], s.id);
+      if (b && (!base || JSON.stringify(b) !== JSON.stringify(base))) own[k] = b;
+    }
+    if (!base && !Object.keys(own).length) return null;
+    const blocks = Object.keys(own).length
+      ? [{ kind: 'tabs', label: 'Race', remember: 'race', tabs: ['base', 'elf', 'giant'].filter(k => (k === 'base' ? base : own[k] || base)).map(k => ({
+        label: RACE_PLURAL[k], blocks: [own[k] || base] })) }]
+      : [base];
+    return { heading: 'Stats by rank', blocks };
+  }
+
   // Fishing: GAME_SOURCES.fishingGear = {items: {item: [[label, value, unit, note (text or [lines]), inferred]]}, pets: {race:
   // same}, rules: [[label, text | [steps], example]], ranks: [[rank, size bonus, bite %, auto %, auto size limit %,
   // Making Mastery bonus]]} (the auto-fishing and bite rules traced in the server code, checked by running it).
@@ -3320,7 +3490,8 @@
   // A skill's rules in numbers, past what its rank tables say: GAME_SOURCES.skillValues = {skill: {t: {c:
   // [column], r: [[rank, [value]]]}, f: [[fact, inferred]], m: [[formula, inferred]], x: [[correction,
   // inferred]]}}. What was worked out rather than seen happen is shown the same as the rest.
-  function skillValuesSection(id) {
+  // inStats: the skill has a Stats by rank table, which shows the per-rank values (t) instead.
+  function skillValuesSection(id, inStats) {
     const v = ((window.GAME_SOURCES || {}).skillValues || {})[String(id)];
     if (!v) return null;
     const blocks = [];
@@ -3334,7 +3505,7 @@
     if ((v.f || []).length) blocks.push({ kind: 'list', title: 'Good to know', items: v.f.map(([text]) => text) });
     // Where the game's own descriptions don't match what the skill does, apart from the rules.
     if ((v.x || []).length) blocks.push({ kind: 'note', tone: 'warn', text: { lines: v.x.map(([text]) => [text]), sep: '' } });
-    if (v.t) blocks.push({ kind: 'details', summary: byRankTitle(v.t.c, v.t.r.length), blocks: [{ kind: 'table', columns: ['Rank', ...v.t.c],
+    if (v.t && !inStats) blocks.push({ kind: 'details', summary: byRankTitle(v.t.c, v.t.r.length), blocks: [{ kind: 'table', columns: ['Rank', ...v.t.c],
       rows: v.t.r.map(([rank, vals]) => [rank, ...vals.map(x => (x === '' || x == null ? '—' : x))]) }] });
     // The one place the wiki says where its numbers come from (the user's choice, 2026-10-22).
     return blocks.length ? { heading: 'Hidden details', tip: 'Derived from the server files: numbers the game doesn\'t show.', blocks } : null;
@@ -3360,9 +3531,10 @@
     const howText = ways.length || Object.keys(train).length ? [] : how.map(t => ({ kind: 'text', text: t }));
     const obtain = { heading: 'Obtaining the Skill', blocks: howText.concat(ways) };
     sections.push(obtain);
-    // How the skill works (its rules in numbers, and the skills with a whole guide of their own), above
-    // the ranks: what it does first, then what each rank gives.
-    for (const sec of [skillValuesSection(s.id), tamingSection(s.id), fishingRulesSection(s.id), fireArrowSection(s.id), randomSkillSection(s.id)]) if (sec) sections.push(sec);
+    // Its numbers by rank (skillStatsSection), then the skills with a whole guide of their own, above the
+    // ranks; the rules in numbers (Hidden details) go under the ranks (the owner's order, 2026-12-10).
+    const statsSec = skillStatsSection(s);
+    for (const sec of [statsSec, tamingSection(s.id), fishingRulesSection(s.id), fireArrowSection(s.id), randomSkillSection(s.id)]) if (sec) sections.push(sec);
     // Ranks: the base group (humans, and any race without its own), and the elves' and giants'
     // own groups where they differ. When they do (20 skills), a Race switch with all three races
     // puts which race the ranks are for up front; a race on the base group says so.
@@ -3386,15 +3558,20 @@
     const rest = ways.trainRest ? ways.trainRest(onCards) : null;  // none for a skill without sources
     if (rest) obtain.blocks.push(rest);
     if (!obtain.blocks.length) sections.splice(sections.indexOf(obtain), 1);
+    // With a Stats by rank table, the rank cards keep only their text (description, effect, training): the
+    // table has every number.
+    if (statsSec) for (const rb of [base, ...Object.values(own)]) if (rb) { rb.columns = []; rb.rows = []; }
     if (Object.keys(own).length) {
       const tabs = ['base', 'elf', 'giant'].filter(k => k === 'base' ? base : own[k] || base).map(k => {
         const label = RACE_PLURAL[k], shared = k !== 'base' && !own[k];
-        return { label, blocks: (shared ? [{ kind: 'note', text: `${label} use the same ranks as humans.` }] : []).concat(own[k] || base, rankTotals(own[k] ? g[k] : g.base)) };
+        return { label, blocks: (shared ? [{ kind: 'note', text: `${label} use the same ranks as humans.` }] : []).concat(own[k] || base, statsSec ? [] : rankTotals(own[k] ? g[k] : g.base)) };
       });
       sections.push({ heading: 'Ranks', blocks: [{ kind: 'tabs', label: 'Race', remember: 'race', tabs }] });
     } else if (base) {
-      sections.push({ heading: 'Ranks', blocks: [{ kind: 'note', text: 'The same for every race that can learn it.' }, base].concat(rankTotals(g.base)) });
+      sections.push({ heading: 'Ranks', blocks: [{ kind: 'note', text: 'The same for every race that can learn it.' }, base].concat(statsSec ? [] : rankTotals(g.base)) });
     }
+    const hidden = skillValuesSection(s.id, !!statsSec);
+    if (hidden) sections.push(hidden);
     // Enchants and titles whose effects depend on this skill's rank.
     const re = new RegExp('Is(?:Greater|Less)EqualSkillLv\\(\\s*' + s.id + '\\s*,', 'i');
     const ench = enchants().filter(e => re.test(e.r.OptionList || ''));
@@ -3409,7 +3586,15 @@
     const ranksSec = sv.length && sections.find(x => x.heading === 'Ranks');
     const tnotes = TRANSFORM_NOTES.filter(([re]) => re.test(String(s.id))).map(n => n[1]);
     if (ranksSec && tnotes.length) ranksSec.blocks.unshift({ kind: 'list', items: tnotes });
-    return { title: s.name, subtitle: s.local || null, icon: skillIcon(s.id), category: [s.cat], kind: SKILL_KIND[s.cat] || 'Skill', infobox: info, summary: tr(r.SkillDesc), sections };
+    // No infobox (noBox): a skill's box was only its icon and a few facts, and the icon and category are in
+    // the page's head already. Its other facts (ranks, master title, craftables, not in the skill window) are
+    // chips in the head (facts; Ranks a link to the Ranks section), its category shows in the type and the
+    // trail only (noCatPills), and the game's description is clamped to two lines with More (leadClamp). Its
+    // numbers are in Stats by rank (an at-a-glance row of them above the sections was tried and dropped: it
+    // repeated the table). The sections take the page's whole width.
+    return { title: s.name, subtitle: s.local || null, icon: skillIcon(s.id), category: [s.cat], kind: SKILL_KIND[s.cat] || 'Skill', infobox: info, summary: tr(r.SkillDesc), sections,
+      noBox: true, noCatPills: true, leadClamp: true,
+      facts: info.filter(([k]) => k !== 'Category').map(f => (f[0] === 'Ranks' && sections.some(x => x.heading === 'Ranks') ? [f[0], f[1], 'ranks'] : f)) };
   }
 
   // ---------- monsters ----------
@@ -5220,10 +5405,188 @@
     const file = String(tr(r.MapFile) || '').toLowerCase().replace(/\\/g, '/').split('/').pop()
       .replace(/\.jpg$/, '').replace(/_(eng|jpn|kor|chn|twn)$/, '').replace(/[^a-z0-9_.-]/g, '_');
     if (!file || !MAP_FILES.has(file)) return null;
-    return { src: url('data/maps/' + file + '.jpg'), w: num(r.MapWidth), h: num(r.MapHeight), ox: num(r.MapOffsetX), oy: num(r.MapOffsetY), name: tr(r.MapLocalName).trim() };
+    // orig: the picture's own path in the game's packs, for a download named as the game names it.
+    const orig = String(tr(r.MapFile) || '').replace(/\\/g, '/').toLowerCase().replace(/^data\//, '');
+    const m = { orig, src: url('data/maps/' + file + '.jpg'), w: num(r.MapWidth), h: num(r.MapHeight), ox: num(r.MapOffsetX), oy: num(r.MapOffsetY), name: tr(r.MapLocalName).trim() };
+    // The picture's own size (GAME_SOURCES.maps.dims): its pixels are square, one world unit per
+    // `u` of them both ways, the frame's longer side filling the picture (its shorter one may not
+    // reach the far edge). Without it, the frame is stretched over the picture.
+    const d = (mapData().dims || {})[file];
+    if (d && m.w && m.h) { m.iw = d[0]; m.ih = d[1]; m.u = Math.max(m.w / d[0], m.h / d[1]); }
+    return m;
   }
   // A world position on a minimap, in percent from its left and top (world y grows northward).
-  const mapPoint = (m, x, y) => (m.w && m.h ? { x: (x - m.ox) * 100 / m.w, y: 100 - (y - m.oy) * 100 / m.h } : null);
+  const mapPoint = (m, x, y) => (m.u ? { x: (x - m.ox) / m.u * 100 / m.iw, y: 100 - (y - m.oy) / m.u * 100 / m.ih }
+    : m.w && m.h ? { x: (x - m.ox) * 100 / m.w, y: 100 - (y - m.oy) * 100 / m.h } : null);
+  // GAME_SOURCES.maps = {dims: {picture: [w, h]}, sets: {set: [name, chest | ruin | relic, out at once,
+  // lrod | dig | both]}, r: {region: {lr: [[set, [x, y, ...]]], st: [[x, y, name, hidden (0 | 1 L-Rod |
+  // 2 dug up), [[look, when]], checked every (Erinn min), quest]], en: [[x, y, kind, to, label, extra]]}}}:
+  // what the region maps show beyond NPCs and monsters (hidden-object spots, statues, ways in and out).
+  const mapData = () => (window.GAME_SOURCES && window.GAME_SOURCES.maps) || {};
+  // Erinn minutes in words: "4 Erinn hours (6 real minutes)" (1 Erinn minute = 1.5 real seconds).
+  const erinnSpan = min => {
+    const s = min * 1.5, n = x => String(+x.toFixed(1)), real = s < 60 ? `${n(s)} real seconds` : `${n(s / 60)} real minute${s === 60 ? '' : 's'}`;
+    return `${min % 60 ? `${min} Erinn minutes` : `${min / 60} Erinn hour${min === 60 ? '' : 's'}`} (${real})`;
+  };
+  // The L-Rod finds what's within 1,000 units (10 m) of where it's used.
+  const LROD_REACH = 1000;
+  // Props of one kind, or fishing spots, closer than this (percent of the map's width) share a marker.
+  const MAP_CLUSTER_GAP = 1.6;
+  // A hidden statue's spots closer than this (percent of the map's width) are one group, named once.
+  const MAP_HIDDEN_GROUP = 8;
+  // Prop class id -> its prop page.
+  let PROP_BY_CLASS = null;
+  const propsByClass = () => PROP_BY_CLASS || (PROP_BY_CLASS = new Map([].concat(...[...propPages().values()].map(p => (p.ids || []).map(c => [String(c), p])))));
+  // A region's extra map markers and spots (mapData), placed on its minimap mm.
+  function mapLayers(id, mm, r) {
+    const md = (mapData().r || {})[String(id)] || {}, marks = [], dots = [];
+    // Field bosses: a marker where each appears, naming it and when.
+    for (const b of r.b || []) for (const z of b.z || []) {
+      const p = mapPoint(mm, z[0], z[1]);
+      if (!p) continue;
+      const items = b.r.map(x => { const l = raceLink(x); return typeof l === 'object' ? l : { label: cap(l) }; });
+      const when = bossWhen(b);
+      marks.push(Object.assign({ kind: 'boss', label: items.map(x => x.label).join(', '), items,
+        lines: (typeof when === 'string' ? [when] : when.lines).map(t => ['', t]).concat(b.lt ? [['Leaves after:', leavesAfter(b)]] : []) }, p));
+    }
+    // Statues and other props whose look changes, or that the L-Rod or a dig turns up.
+    for (const [x, y, name, hidden, looks, every, q] of md.st || []) {
+      const p = mapPoint(mm, x, y);
+      if (!p) continue;
+      const lines = looks.map(([look, when]) => [look + ':', when]);
+      if (every) lines.push(['Changes:', `on a check every ${erinnSpan(every)}, so a new look can show up to that late`]);
+      if (hidden === 1) lines.push(['Hidden:', 'it stands at one of its spots only once found with an L-Rod, and goes a few minutes later']);
+      if (hidden === 2) lines.push(['Hidden:', `it comes up at one of its spots when the ground there is raised or lowered with ${{ 3100: 'a Warm or Cold Wind L-Rod', 3200: 'a Snowfield L-Rod' }[String(id)] || 'a Land Maker L-Rod'} (Land Maker)`]);
+      const qq = q && questById(q);
+      // A hidden one's spots are where it may turn up, not where it stands: small marks of their own
+      // (hstatue), one of each group named (below).
+      marks.push(Object.assign({ kind: hidden ? 'hstatue' : 'statue', label: name, lines, links: qq ? [{ pre: 'Quest:', t: 'quest', id: qq.id, label: qq.name }] : [] }, p));
+    }
+    // Ways in and out: dungeon doors and altars, exits, building doors, warps, bridges, gates.
+    const place = to => (typeof to === 'number' && to ? regionLink(to) : null);
+    for (const [x, y, k, to, label, extra, spots] of md.en || []) {
+      const p = mapPoint(mm, x, y);
+      if (!p) continue;
+      const reg = place(to), regObj = reg && typeof reg === 'object' ? reg : null;
+      const regName = regObj ? regObj.label : label || (typeof reg === 'string' ? reg : '');
+      let m;
+      if (k === 'dungeon' || k === 'arena') {
+        const d = dungeonById(typeof to === 'string' ? to : extra);
+        const name = d ? d.name : typeof to === 'string' ? cap(words(to)) : regName;
+        m = { kind: 'dgn', label: (typeof to === 'string' ? (k === 'arena' ? 'Arena gate' : 'Altar') : 'Dungeon') + ': ' + name, lines: [],
+          links: [].concat(d ? [{ pre: 'Dungeon:', t: 'dungeon', id: d.id, label: d.name }] : [], regObj ? [{ pre: 'Leads to:', ...regObj }] : []) };
+        if (typeof to === 'string' && k === 'dungeon') m.lines.push(['', 'Drop an item on the altar to go in; the item picks the dungeon']);
+      } else {
+        const head = { region: 'Exit to ', door: 'Door to ', warp: 'Warp to ', bridge: 'Bridge to ', moongate: 'Moon Gate: ', manatunnel: 'Mana Tunnel: ' }[k] || '';
+        const name = k === 'warp' ? label || 'another spot here' : k === 'moongate' || k === 'manatunnel' ? label.replace(/ Mana Tunnel$/, '') : regName;
+        m = { kind: 'gate', label: head + (name || 'another place'), lines: [], links: (k === 'region' || k === 'door' || k === 'bridge') && regObj ? [{ pre: 'Leads to:', ...regObj }] : [] };
+        if (k === 'bridge') m.lines.push(['Only while built:', `players build it, and it falls ${extra ? dur(extra) : 'a while'} after it's built`]);
+        if (k === 'bridge' && spots > 1) m.lines.push(['Spots:', `${spots} along this stretch`]);
+        if (k === 'manatunnel') m.lines.push(['', 'Travel between the mana tunnels you have visited']);
+      }
+      marks.push(Object.assign(m, p));
+    }
+    // Points of one kind near each other (within `gap` percent of the map's width) as one marker: a
+    // cluster's middle and its points. A greedy pass over a grid, nearest cluster first.
+    const cluster = (pts, gap) => {
+      const out = [], grid = new Map(), cell = p => Math.floor(p.x / gap) + ',' + Math.floor(p.y / gap);
+      for (const p of pts) {
+        const [cx, cy] = [Math.floor(p.x / gap), Math.floor(p.y / gap)];
+        let best = null, bd = gap * gap;
+        for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const c of grid.get((cx + i) + ',' + (cy + j)) || []) {
+          const d = (c.x - p.x) ** 2 + (c.y - p.y) ** 2;
+          if (d < bd) { bd = d; best = c; }
+        }
+        if (best) { best.pts.push(p); best.x = best.pts.reduce((t, q) => t + q.x, 0) / best.pts.length; best.y = best.pts.reduce((t, q) => t + q.y, 0) / best.pts.length; }
+        else { const c = { x: p.x, y: p.y, pts: [p] }; out.push(c); const k = cell(c); if (!grid.has(k)) grid.set(k, []); grid.get(k).push(c); }
+      }
+      return out;
+    };
+    // Each group of a hidden statue's spots (within MAP_HIDDEN_GROUP percent) gets one name: on the
+    // spot nearest the group's middle.
+    const hid = new Map();
+    for (const m of marks) if (m.kind === 'hstatue') { if (!hid.has(m.label)) hid.set(m.label, []); hid.get(m.label).push(m); }
+    for (const list of hid.values()) for (const c of cluster(list, MAP_HIDDEN_GROUP)) {
+      let best = c.pts[0];
+      for (const m of c.pts) if ((m.x - c.x) ** 2 + (m.y - c.y) ** 2 < (best.x - c.x) ** 2 + (best.y - c.y) ** 2) best = m;
+      best.lab = true;
+    }
+    const flat = xs => { const out = []; for (let i = 0; i < xs.length; i += 2) { const p = mapPoint(mm, xs[i], xs[i + 1]); if (p && p.x >= 0 && p.x <= 100 && p.y >= 0 && p.y <= 100) out.push(p); } return out; };
+    // Gathering and hitting props: per prop page, the ones standing close together as one marker
+    // ("Base Herb ×12"), with what it gives.
+    const byClass = propsByClass();
+    for (const [cls, xs] of md.pp || []) {
+      const p = byClass.get(String(cls));
+      if (!p) continue;
+      for (const c of cluster(flat(xs), MAP_CLUSTER_GAP)) {
+        const gives = [...new Set(p.r.filter(x => !x[8] || String(x[8]) === String(id)).map(x => x[0]))].slice(0, 4).map(itemRef);
+        marks.push({ kind: 'gather', x: c.x, y: c.y, label: p.name + countOf(c.pts.length), t: 'prop', id: p.id, lines: [],
+          links: gives.map((g, i) => Object.assign({ pre: i ? '' : 'Gives:' }, typeof g === 'object' ? g : { label: g })) });
+      }
+    }
+    // Places to go (crafting stations, party boards, mission entrances...) and extras (maze chests,
+    // housing boards, training dummies): per name, those close together as one marker ("Anvil ×3").
+    // Named sights (a windmill, a bell tower) are landmarks; the game's area names are labels.
+    const lmGroups = new Map();
+    for (const [x, y, layer, name] of md.lm || []) {
+      const p = mapPoint(mm, x, y);
+      if (!p || p.x < 0 || p.x > 100 || p.y < 0 || p.y > 100) continue;
+      if (layer === 'sight') { marks.push(Object.assign({ kind: 'statue', label: name, lines: [], links: [] }, p)); continue; }
+      const k = layer + '|' + name;
+      if (!lmGroups.has(k)) lmGroups.set(k, []);
+      lmGroups.get(k).push(p);
+    }
+    for (const [k, pts] of lmGroups) {
+      const [layer, name] = k.split('|');
+      for (const c of cluster(pts, MAP_CLUSTER_GAP)) marks.push({ kind: layer, x: c.x, y: c.y, label: name + countOf(c.pts.length), lab: layer === 'place', lines: [], links: [] });
+    }
+    for (const [x, y, name] of md.cap || []) {
+      const p = mapPoint(mm, x, y);
+      if (p && p.x >= 0 && p.x <= 100 && p.y >= 0 && p.y <= 100) marks.push(Object.assign({ kind: 'area', label: name, lines: [], links: [] }, p));
+    }
+    // Fishing spots: those close together as one marker, with the fishing grounds that apply there.
+    const fishPts = [];
+    for (const [g, xs] of md.fs || []) { const fg = fishingGrounds().get(String(g).toLowerCase()); if (fg) for (const p of flat(xs)) fishPts.push(Object.assign(p, { g: fg })); }
+    for (const c of cluster(fishPts, MAP_CLUSTER_GAP)) {
+      const gs = [...new Map(c.pts.map(p => [p.g.id, p.g])).values()];
+      marks.push({ kind: 'fish', x: c.x, y: c.y, label: c.pts.length > 1 ? `Fishing spots ×${new Set(c.pts.map(p => p.x + ',' + p.y)).size}` : 'Fishing spot', lines: [],
+        links: gs.map((g, i) => ({ pre: i ? '' : 'Catches:', t: 'fishing', id: g.id, label: g.name })) });
+    }
+    // Metallurgy: the boxes its sparkles turn up in (soft shapes, zones) and a marker on each; one of
+    // each site's markers is named. Row: [x, y, corners, site, share %, item ids, sparkle 'iria' | 'neko'].
+    const zones = [], sites = new Map(), inMap = p => p && p.x >= 0 && p.x <= 100 && p.y >= 0 && p.y <= 100;
+    for (const [x, y, poly, site, share, ids, sparkle] of md.mt || []) {
+      const p = mapPoint(mm, x, y);
+      if (!inMap(p)) continue;
+      const pts = [];
+      for (let i = 0; i < poly.length; i += 2) { const q = mapPoint(mm, poly[i], poly[i + 1]); if (q) pts.push(+q.x.toFixed(3), +q.y.toFixed(3)); }
+      if (pts.length === 8) zones.push({ kind: 'metal', pts });
+      const lines = [['Use:', 'Metallurgy (with a Metallurgy Sieve) on the sparkles that turn up in this box']];
+      lines.push(sparkle === 'neko' ? ['Sparkles:', 'Nekojima sparkles'] : ['Sparkles:', 'silver ones always; gold ones only while it rains']);
+      if (share) lines.push(['This box:', `${share}% of the area's sparkles turn up here`]);
+      const m = Object.assign({ kind: 'metal', label: site || 'Metallurgy spot', lines,
+        links: ids.filter(id => items().get(String(id))).map((id, i) => Object.assign(itemLink(id, items().get(String(id)).name), { pre: i ? '' : 'Gives:' })) }, p);
+      marks.push(m);
+      if (!sites.has(m.label)) sites.set(m.label, []);
+      sites.get(m.label).push(m);
+    }
+    // The site's name on the marker nearest the middle of its spots.
+    for (const ms of sites.values()) {
+      const cx = ms.reduce((t, m) => t + m.x, 0) / ms.length, cy = ms.reduce((t, m) => t + m.y, 0) / ms.length;
+      ms.reduce((a, m) => ((m.x - cx) ** 2 + (m.y - cy) ** 2 < (a.x - cx) ** 2 + (a.y - cy) ** 2 ? m : a)).lab = true;
+    }
+    // Hidden-object spots, drawn as soft dots: one layer per kind (chests, ruins, other relics).
+    const sets = mapData().sets || {}, reach = mm.u ? LROD_REACH / mm.u * 100 / mm.iw : LROD_REACH * 100 / mm.w;
+    for (const [set, xs] of md.lr || []) {
+      const s = sets[set];
+      if (!s) continue;
+      const pts = [];
+      for (let i = 0; i < xs.length; i += 2) { const p = mapPoint(mm, xs[i], xs[i + 1]); if (p && p.x >= 0 && p.x <= 100 && p.y >= 0 && p.y <= 100) pts.push(+p.x.toFixed(3), +p.y.toFixed(3)); }
+      if (!pts.length) continue;
+      dots.push({ kind: s[1], pts });
+    }
+    return { marks, dots, zones, reach };
+  }
 
   // ---------- regions ----------
   // GAME_SOURCES.regions = {id: {n: name, a: area (Uladh, Iria...), k: kind (field, interior / sub-area,
@@ -5239,6 +5602,59 @@
   const regionCat = r => (r.tw ? 'town' : r.k === 'field' ? 'field' : r.k === 'dungeon_lobby' ? 'lobby' : UNUSED_KINDS.has(r.k) ? 'unused' : 'other');
   const REGION_CATS = [['town', 'Towns', ''], ['field', 'Fields', ''], ['lobby', 'Dungeon lobbies', ''], ['other', 'Other places', ''], ['unused', 'Unused and test regions', '']];
   const regionLink = id => { const r = regionData()[String(id)]; return r && r.n ? { t: 'region', id: String(id), label: r.n } : (regionName(id) || 'Region ' + id); };
+  // Regions sharing a name (the game spells some copies differently: the tutorial's "Tir Chonail"):
+  // names match without case, spaces or doubled letters. The one most players mean leads its group
+  // (a town, then a field, then the one with the most in it); one below it sinks in search when it's a
+  // tutorial or event copy, of another kind than the main one (a field named like a town), or has
+  // nothing to tell it apart (regionPlace: then it's a "Copy"). Peers of one kind that do (each
+  // town's Erskin Bank) stay level. w: the search's nudge (app.js score); copy: its label, if one.
+  const regionKey = n => String(n || '').toLowerCase().replace(/[^a-z]/g, '').replace(/(.)\1+/g, '$1');
+  const REGION_KIND_RANK = { field: 5, dungeon_lobby: 4, 'interior / sub-area': 3, arena: 3, 'ship / sea': 3, private: 2, tutorial: 1, event: 1 };
+  const REGION_KIND_W = { field: 20, dungeon_lobby: 10, 'interior / sub-area': 10, arena: 10, 'ship / sea': 10, private: 0, tutorial: 0, event: 0 };
+  const regionEmpty = (id, r) => !(r.np || []).length && !(r.s || []).length && !(r.b || []).length && !minimapOf(id);
+  let REGION_RANK = null;
+  function regionRank() {
+    if (REGION_RANK) return REGION_RANK;
+    const groups = new Map();
+    for (const [id, r] of Object.entries(regionData())) if (r.n) { const k = regionKey(r.n); if (!groups.has(k)) groups.set(k, []); groups.get(k).push([id, r]); }
+    const size = (id, r) => (r.tw ? 1e6 : 0) + (REGION_KIND_RANK[r.k] || 0) * 1e4 + (r.np || []).length * 10 + (r.s || []).length * 3 + (r.b || []).length * 20 + (r.l || []).length * 5 + (minimapOf(id) ? 50 : 0);
+    REGION_RANK = new Map();
+    for (const g of groups.values()) {
+      g.sort((a, b) => size(b[0], b[1]) - size(a[0], a[1]) || a[0] - b[0]);
+      const [, main] = g[0];
+      g.forEach(([id, r], i) => {
+        let w = r.tw ? 40 : UNUSED_KINDS.has(r.k) ? -300 : REGION_KIND_W[r.k] || 0;
+        const told = g.length > 1 && !!regionPlace(id);
+        if (i && (!told || r.k === 'tutorial' || r.k === 'event' || r.k !== main.k || !!r.tw !== !!main.tw)) w = Math.min(w, 0) - 250;
+        REGION_RANK.set(id, { w, copy: i && !told ? (regionEmpty(id, r) ? 'Empty copy' : 'Copy') : null });
+      });
+    }
+    return REGION_RANK;
+  }
+  // Where a region sits, to tell same-named ones apart: a building "in" the town it opens onto, the
+  // rest "next to" what they connect to (a town first, then a field); its own copies don't count
+  // (the tutorial "Tir Chonail" is next to the town "Tir Chonaill").
+  function regionWhere(id) {
+    const r = regionData()[String(id)];
+    if (!r) return null;
+    const near = (r.l || []).map(x => [x, regionData()[String(x)]]).filter(([, o]) => o && o.n && o.n !== r.n);
+    const best = near.find(([, o]) => o.tw) || near.find(([, o]) => o.k === 'field') || near[0];
+    return best ? (r.k === 'interior / sub-area' ? 'in ' : 'next to ') + best[1].n : null;
+  }
+  // What tells a region from others of its name: where it is, else the place its monsters and NPCs
+  // are at (Sidhe Sneachta's "Northern Fields of Sidhe Sneachta").
+  function regionPlace(id) {
+    const r = regionData()[String(id)];
+    if (!r) return null;
+    const where = regionWhere(id);
+    if (where) return where;
+    const n = new Map();
+    for (const p of [].concat((r.s || []).map(s => s[4]), (r.np || []).map(x => x[3]))) if (p && p !== r.n) n.set(p, (n.get(p) || 0) + 1);
+    const place = [...n].sort((a, b) => b[1] - a[1])[0];
+    return place ? place[0] : null;
+  }
+  // In search: that, else for a copy below the main one, that it's a copy (an empty one if nothing's in it).
+  const regionTell = id => regionPlace(id) || (regionRank().get(String(id)) || {}).copy || null;
   // What other data puts in each region: race -> regions, npc -> region.
   let REGION_REFS = null;
   function regionRefs() {
@@ -5277,7 +5693,11 @@
         const items = list.map(s => { const m = monsterById(s[0]); return Object.assign({ label: (m ? m.name : 'Monster') + countOf(s[1]) }, m ? { t: 'monster', id: m.id } : {}); });
         if (p) markers.push(Object.assign({ kind: 'mob', label: items.map(x => x.label).join(', '), items }, p));
       }
-      sections.push({ heading: 'Map', blocks: [{ kind: 'image', src: mm.src, alt: r.n + ' minimap', markers, caption: 'Circles: NPCs. Diamonds: where monsters spawn. Tap or click a marker to see who is there; tap the map to open it full screen and zoom in.' }] });
+      const L = mapLayers(id, mm, r);
+      markers.push(...L.marks);
+      const blocks = [{ kind: 'image', src: mm.src, alt: r.n + ' minimap', file: mm.orig || null, markers, dots: L.dots, zones: L.zones, reach: L.reach, aspect: mm.iw ? mm.ih / mm.iw : null,
+        caption: 'Tap or click a marker to see what is there. Tap the map to open it full screen and zoom in.' }];
+      sections.push({ heading: 'Map', blocks });
     }
     // Walking the region in 3D (region3d.js, from the reader's own game files; not on a hosted copy,
     // whose model files don't include regions, nor where there's nothing to draw: e3).
@@ -6069,6 +6489,7 @@
     ],
     dungeon: [g => distinctWords(g.map(r => r.id), g[0].name)],
     prop: [g => g.map(r => r.where && r.where.replace(/ \+\d+$/, ''))],
+    region: [g => g.map(r => regionTell(r.id))],
   };
   // The rows of one type whose search subtitle differs from their list one: Map(row → subtitle).
   function searchSubs(t, list) {
@@ -6190,7 +6611,8 @@
     INDEX.mission = Object.keys(missionData()).map(missionById).map(m => ({ id: m.id, name: m.name, icon: null, cat: missionCat(m), sub: missionWhere(m) || (m.t === 'shadow' ? 'Shadow Mission' : 'Theatre Mission'),
       where: missionWhere(m), party: m.p ? (m.p[0] === m.p[1] ? String(m.p[0]) : `${m.p[0]}–${m.p[1]}`) : null, exp: (m.df || [])[0] ? m.df[0].x || null : null }));
     INDEX.region = Object.entries(regionData()).filter(([, r]) => r.n).map(([id, r]) => ({ id, name: r.n, icon: null, cat: regionCat(r), sub: [r.tw ? 'Town' : REGION_KIND[r.k], r.a].filter(Boolean).join(' · '),
-      area: r.a || null, npcs: (r.np || []).filter(n => !n[4]).length || null, monsters: new Set((r.s || []).map(s => s[0])).size || null, map: minimapOf(id) ? 'Yes' : null, tags: r.a || '' }));
+      area: r.a || null, npcs: (r.np || []).filter(n => !n[4]).length || null, monsters: new Set((r.s || []).map(s => s[0])).size || null, map: minimapOf(id) ? 'Yes' : null, tags: r.a || '',
+      w: (regionRank().get(id) || {}).w || 0 }));
     INDEX.tool = TOOLS.map(x => ({ id: x.id, name: x.name, icon: null, cat: x.cat, sub: x.sub }));
     INDEX.guide = GUIDES.map(x => ({ id: x.id, name: x.name, icon: null, cat: x.cat, sub: x.sub }));
     // Trade-ins: what NPCs take in for rewards, by the NPC's town.
@@ -7079,6 +7501,24 @@
   // The walker that's open: one at a time (the page under it can still be reached with Tab, and a
   // second walker on top would draw the region twice).
   let walker = null;
+  // The region's minimap for the walker's map panel: the picture, its height / width, positions both
+  // ways between the world and the picture (percent from its left and top; mapPoint's inverse), and
+  // draw(el): the region page's own detailed map (its markers and spots, app.js MabiWikiMap) in el.
+  function walkerMap(id) {
+    const m = minimapOf(id);
+    if (!m || !(m.u || (m.w && m.h))) return null;
+    let block = null;
+    try { const pg = regionPage(id), s = pg && pg.sections.find(x => x.heading === 'Map'); block = s && s.blocks.find(b => b.kind === 'image'); } catch (e) { block = null; }
+    return { src: m.src, aspect: m.iw ? m.ih / m.iw : m.h / m.w, toMap: (x, y) => mapPoint(m, x, y),
+      draw: block && window.MabiWikiMap ? (el) => window.MabiWikiMap.draw(el, block) : null,
+      fromMap: (px, py) => (m.u ? { x: px / 100 * m.iw * m.u + m.ox, y: (100 - py) / 100 * m.ih * m.u + m.oy }
+        : { x: px / 100 * m.w + m.ox, y: (100 - py) / 100 * m.h + m.oy }) };
+  }
+  // The NPCs and monsters the walker shows: their names and pages.
+  const creatureWho = (kind, id) => {
+    const x = kind === 'npc' ? npcById(id) : monsterById(id);
+    return x ? { name: x.name, href: '#/' + (kind === 'npc' ? 'npc' : 'monster') + '/' + encodeURIComponent(x.id) } : null;
+  };
   function region3d(el, args) {
     el.innerHTML = '<button type="button" class="btn">Walk around in 3D</button>';
     const btn = el.querySelector('button');
@@ -7086,7 +7526,7 @@
       if (walker) return;
       btn.disabled = true;
       loadRegion3d().then(() => {
-        walker = window.MabiWikiRegion.open(Number(args.id), { title: args.title, onClose: () => { walker = null; btn.focus(); } });
+        walker = window.MabiWikiRegion.open(Number(args.id), { title: args.title, who: creatureWho, minimap: walkerMap(args.id), onClose: () => { walker = null; btn.focus(); } });
       }, () => {
         el.append(document.createTextNode(" The 3D view couldn't be loaded."));
       }).then(() => { btn.disabled = false; });
@@ -7129,6 +7569,9 @@
   window.WIKI_SOURCE = {
     embed: (name, el, args) => { if (name === 'model3d') model3d(el, args); else if (name === 'race3d') race3d(el, args); else if (name === 'prop3d') prop3d(el, args); else if (name === 'spiritCalc') spiritCalc(el, args); else if (name === 'region3d') region3d(el, args); },
     models: () => later(modelList),
+    // The 3D views' script (its pack reader and game-folder access), loaded once; the map download
+    // reads the original picture through it.
+    viewer: loadViewer,
     meta: () => later(() => {
       if (!D) {
         return { name: 'Mabinogi Wiki', badge: 'G13', tagline: "G13 Mabinogi's items, enchants, skills, monsters and titles.",
@@ -7150,12 +7593,13 @@
     search: () => later(() => {
       build();
       const out = [];
-      // [type, id, name, alt, icon, sub, tags, effects]: effects (enchants') are shown and searched.
-      // sub tells same-named entries apart (searchSubs).
+      // [type, id, name, alt, icon, sub, tags, effects, weight]: effects (enchants') are shown and
+      // searched. sub tells same-named entries apart (searchSubs); weight nudges the rank (regions:
+      // the town before its tutorial copies, regionRank).
       // Every type with pages of its own (Craftables is a list of items, already searched as items).
       for (const t of ['item', 'enchant', 'upgrade', 'set_effect', 'skill', 'monster', 'pet', 'npc', 'title', 'quest', 'questline', 'tradein', 'manual', 'region', 'dungeon', 'mission', 'fishing', 'prop', 'guide', 'tool']) {
         const subs = searchSubs(t, INDEX[t]);
-        for (const r of INDEX[t]) out.push([t, r.id, r.name, r.alt || '', r.icon || null, subs.has(r) ? subs.get(r) : r.sub || '', r.tags || '', r.fx || '']);
+        for (const r of INDEX[t]) out.push([t, r.id, r.name, r.alt || '', r.icon || null, subs.has(r) ? subs.get(r) : r.sub || '', r.tags || '', r.fx || ''].concat(r.w ? [r.w] : []));
       }
       return out;
     }),

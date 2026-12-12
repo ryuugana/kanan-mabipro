@@ -37,6 +37,10 @@
  * MabiWikiViewer.usePackFiles(files) gives the packs as File objects (tests, other pages);
  * usePacks(packs) packs already open (MabiPacks.open).
  * MabiWikiViewer.core: the pack reader and converter without any page (used by the Node test).
+ * For region3d.js's walker, core also has makeCreature(T, packs, spec): an NPC or monster dressed
+ * as the game dresses it and playing its idle, skinned on the GPU, many at once (see "Creatures"
+ * near the end); and the props' .set animations: propModel gives each model's bones and animation,
+ * boneDeltas poses them (see "Prop animations").
  * The pack reader itself is packs.js (MabiPacks), loaded from next to this file when the page
  * doesn't have it yet.
  */
@@ -315,16 +319,40 @@
     // Everything else takes the texture's alpha alone (AlphaOp SELECTARG1 TEXTURE).
     const ao = /AlphaOp="D3DTOP_(\w+)"\s+AlphaArg1="D3DTA_(\w+)"\s+AlphaArg2="D3DTA_(\w+)"/.exec(t);
     out.vertexAlpha = !!ao && (ao[1] === 'SELECTARG1' ? ao[2] === 'DIFFUSE' : ao[1] === 'SELECTARG2' ? ao[3] === 'DIFFUSE' : ao[2] === 'DIFFUSE' || ao[3] === 'DIFFUSE');
+    // Every texture stage as written, for the lit states (litMaterial): [color op, color arg 1, arg 2,
+    // alpha op, alpha arg 1, arg 2, TexCoord], the D3DTOP_ / D3DTA_ names without their prefixes. The
+    // client sets them on the device as they are (CRenderStateMgr's stage setter, Renderer2 FUN_1000d508).
+    const strip = (v) => String(v || '').replace(/^D3D(TOP|TA)_/, '');
+    out.stages = [...t.matchAll(/<TssList\s+([^>]*?)\/?>/g)].map((m) => attrs(m[1])).filter((s) => s.ColorOp)
+      .map((s) => [strip(s.ColorOp), strip(s.ColorArg1), strip(s.ColorArg2), strip(s.AlphaOp), strip(s.AlphaArg1), strip(s.AlphaArg2), s.TexCoord || '']);
+    // D3D9's fixed-function lighting: <Misc Lighting> (D3DRS_LIGHTING) and <ColorSrc>, read by the client's
+    // rs_misc and rs_colorsrc and set on the device as written (CRenderStateMgr::SetRenderState(render_state)):
+    // COLORVERTEX, where the diffuse, ambient and emissive colors come from (D3DMCS_COLOR1, the vertex color, or
+    // MATERIAL, the state's own D3DMATERIAL9 color) and D3DRS_AMBIENT (the global ambient, 0xAARRGGBB). Missing
+    // attributes take the client's defaults: lighting off, COLORVERTEX on, diffuse COLOR1, ambient and emissive
+    // MATERIAL, ambient 0. Null when lighting is off.
+    const misc = /<Misc\s+([^>]*?)\/?>/.exec(t), src = /<ColorSrc\s+([^>]*?)\/?>/.exec(t);
+    const ma = misc ? attrs(misc[1]) : {}, cs = src ? attrs(src[1]) : {};
+    const mcs = (v, d) => String(v || d).replace(/^D3DMCS_/, '');
+    const mat = (k) => ['R', 'G', 'B', 'A'].map((c) => +cs['Mat' + k + c] || 0);
+    out.lighting = ma.Lighting !== 'true' ? null : {
+      colorVertex: cs.ColorVertex !== 'false',
+      diffuseSrc: mcs(cs.DiffuseMatSrc, 'COLOR1'), ambientSrc: mcs(cs.AmbientMatSrc, 'MATERIAL'), emissiveSrc: mcs(cs.EmissiveMatSrc, 'MATERIAL'),
+      diffuse: mat('Diffuse'), ambient: mat('Ambient'), emissive: mat('Emissive'), global: parseInt(cs.Ambient || '0', 16) >>> 0,
+    };
     return out;
   }
 
   // { textures: Map(texture -> [material, render state name, gloss texture, receives the main
-  // light]), states: Map(name -> summary) }. Kept in IndexedDB, keyed by the define files'
-  // versions, as it reads ~650 small files.
+  // light, takes the Global color]), states: Map(name -> summary) }. Kept in IndexedDB, keyed by the
+  // define files' versions, as it reads ~650 small files.
+  // EnableGlbClrOvr (material +0x1b, IsGlobalColorOverrideEnabled): the client multiplies the part by
+  // the atmosphere's Global color (a third texture stage, CURRENT x TFACTOR, Renderer2 FUN_1002db23);
+  // read as ReceiveMainLight is, "true" only (5 materials say "ture" or "98").
   function materials(packs) {
     return packs.once('materials', async () => {
       const names = [...packs.entries.keys()].filter((n) => n.startsWith('material/_define/') && n.endsWith('.xml'));
-      const stamp = 'mat3:' + names.map((n) => { const e = packs.entries.get(n); return n + ':' + e.seed + ':' + e.size; }).join(';');
+      const stamp = 'mat5:' + names.map((n) => { const e = packs.entries.get(n); return n + ':' + e.seed + ':' + e.size; }).join(';');
       const stampHash = await hash(stamp);
       const saved = await idbGet('materials').catch(() => null);
       if (saved && saved.stamp === stampHash) return { textures: new Map(saved.textures), states: new Map(saved.states) };
@@ -339,7 +367,7 @@
           const a = attrs(head[1]);
           for (const m of t.matchAll(/<TextureDesc\s+Name="([^"]*)"/g)) {
             const k = m[1].toLowerCase();
-            if (!textures.has(k)) textures.set(k, [a.Name || '', a.RenderState || '', a.GlossTexture || '', a.ReceiveMainLight === 'true']);
+            if (!textures.has(k)) textures.set(k, [a.Name || '', a.RenderState || '', a.GlossTexture || '', a.ReceiveMainLight === 'true', a.EnableGlbClrOvr === 'true']);
           }
         }
       }
@@ -360,7 +388,31 @@
     const m = mats.textures.get(texture.toLowerCase());
     if (!m) return null;
     const st = mats.states.get(m[1].toLowerCase()) || summarizeRenderState('');
-    return { material: m[0], rs: m[1], gloss: m[2] || '', mainLight: !!m[3], ...st };
+    return { material: m[0], rs: m[1], gloss: m[2] || '', mainLight: !!m[3], glbOvr: !!m[4], ...st };
+  }
+
+  // The atmosphere's Global color (CTimeColorTable::Global, the timetables' slot 3: white by day,
+  // 0x516784 at night on the clear table), as the region walker sets it for its time of day
+  // (region3d.js). One uniform shared by every part that takes it (glbOvr): the walker's props
+  // (propMaterial with a light) and creatures (characterMaterial, skinned). The model viewers on the
+  // pages don't take it. A plain { x, y, z }: three.js uploads a vec3 from one.
+  const GLOBAL_TINT = { value: { x: 1, y: 1, z: 1 } };
+  // The main light's direction for gloss maps read at Gloss coordinates: the client's texture matrix
+  // (CScene::GetGlossMappingTextureTransform, debug Renderer2D 10081c0b; CRenderStateMgr::
+  // GetGlossTextureTransform reads CAtmosphere::GetMainLightDirection) gives v = 0.5 + 0.49 x N . D,
+  // D the way the light travels. Kept as `toward` (toward the light, the drawn space: D = -toward), the
+  // same uniform for the walker's props and creatures, both under its mirrored world. Without a walker
+  // (the pages' viewers) the fixed directions below the uniform's users name.
+  const WALKER_TOWARD = { value: { x: 0.5, y: 1, z: -0.559 } };
+  // The walker's light for these: global [r, g, b] (white when null), toward [x, y, z] (left as it is
+  // when null). setWalkerLight(null, null) on closing.
+  function setWalkerLight(global, toward) {
+    const c = global || [1, 1, 1];
+    GLOBAL_TINT.value.x = c[0]; GLOBAL_TINT.value.y = c[1]; GLOBAL_TINT.value.z = c[2];
+    if (toward) {
+      const n = Math.hypot(toward[0], toward[1], toward[2]) || 1;
+      WALKER_TOWARD.value.x = toward[0] / n; WALKER_TOWARD.value.y = toward[1] / n; WALKER_TOWARD.value.z = toward[2] / n;
+    }
   }
 
   // ======================================================================================
@@ -575,12 +627,22 @@
         if (g && !(('gloss:' + g) in out.textures)) out.textures['gloss:' + g] = await glossTexture(packs, out.bases, g);
       }
       // A static part follows no animation after it is placed (boneKey null).
-      const mesh = { name: m.name, bone: m.bone, boneKey: posed ? null : key, stat: m.stat, part: m.part, colormap: m.colormap, texture: m.texture,
+      const mesh = { name: m.name, bone: m.bone, joint: m.joint, boneKey: posed ? null : key, stat: m.stat, part: m.part, colormap: m.colormap, texture: m.texture,
         key1: m.key1, key2: m.key2, sub: m.sub, alpha: !!m.alpha, pos, nrm, uv, col, idx: Uint16Array.from(tri), verts: n, tris: tri.length / 3 };
       // Welding entries (pleione::welding, 16 bytes: u16 vertex, pad, i32 group, f32 weight,
       // i32 smooth): skin[v] is the weight (-1 for none), weld[v] 1 when it takes part (group 0),
-      // smooth[v] 1 when its normal and color are averaged too.
+      // smooth[v] 1 when its normal and color are averaged too. Worn parts also keep their placement
+      // (matrix: BoneWorld x minor), their minor and their vertices as the file has them (raw, rawNrm):
+      // body proportions scale a part about its own pivot (scaleBodyPart).
       if (withSkin) {
+        mesh.matrix = X;
+        mesh.minor = m.minor;
+        mesh.raw = new Float32Array(n * 3);
+        mesh.rawNrm = new Float32Array(n * 3);
+        for (let i = 0; i < n; i++) {
+          const at = m.vertexAt + i * 36;
+          for (let k = 0; k < 3; k++) { mesh.raw[i * 3 + k] = dv.getFloat32(at + 4 * k, true); mesh.rawNrm[i * 3 + k] = dv.getFloat32(at + 12 + 4 * k, true); }
+        }
         mesh.skin = new Float32Array(n).fill(-1);
         mesh.weld = new Uint8Array(n);
         mesh.smooth = new Uint8Array(n);
@@ -771,6 +833,17 @@
   // dyes (the body's colors 1-3), skin, hair, colorSource }, or null when the race isn't in race.xml.
   // groups[0] is the race's own mesh; the others are the items it wears. Each part has group,
   // boneIndex, visible, and its vertices in the skeleton's bind pose.
+  // opts (all optional): row, colors and skin (above); equipment: more items to wear, [{ id, pocket,
+  // colors: ['#rrggbb' | null x3] }], after the script's (an item takes its pocket when nothing
+  // before it filled the pocket with parts); equipmentMode 'replace': those items alone, as the
+  // server dresses an NPC or a player (no FirstCreateStript items, no default face); proportions:
+  // { height, fatness, upper, lower } as npc.xml's <scale> writes them, giving bodyShape (the
+  // model's bodyShape: its height factor and per-bone thickness); face: { eyeColor, eyeOffset,
+  // mouthOffset } (faceLook: the eyes' dye and where the eye and mouth frames sit in the face
+  // texture); cache: keep each model file's parts for the session (makeCreature shares them).
+  // proportions.uniform: the height factor alone (no per-joint factors). The four player skeletons
+  // (race.xml Framework) are the only ones the per-joint factors apply to.
+  const HUMAN_SKELETON = /^(giant_)?(fe)?male_framework$/i;
   async function convertRace(packs, id, row, opts) {
     opts = opts || {};
     row = row || await raceRow(packs, id);
@@ -787,7 +860,8 @@
     out.bones = parseSkeleton(skelData);
     const skel = parseFrm(skelData);
     const boneIndex = new Map(out.bones.map((b, i) => [b.key, i]));
-    const script = parseRaceScript(row.FirstCreateStript);
+    const replacing = opts.equipmentMode === 'replace';
+    const script = parseRaceScript(replacing ? null : row.FirstCreateStript);
     const palette = await sysPalette(packs);
     const humanoid = /(^|_)(fe)?male_framework/i.test(row.Framework || '');
 
@@ -800,11 +874,25 @@
     out.dyes = body.map((rgb, i) => ({ slot: i + 1, color: null, rgb, presets: [] }));
     const sc = script.face.sc != null ? palette.get(+script.face.sc) : null;
     out.skin = hexColor(opts.skin) || sc || (humanoid ? FIXED.skin : '#808080');
-    out.skinSource = opts.skin ? 'options' : sc ? 'setface' : humanoid ? 'default' : 'none';
+    out.skinSource = hexColor(opts.skin) ? 'options' : sc ? 'setface' : humanoid ? 'default' : 'none';
     out.hair = FIXED.hair;
 
+    // A model file's parts on this skeleton; with opts.cache read once a session (the parts are only
+    // read from afterwards: each character copies what it changes), their textures noted in out.
+    const partsOf = async (path) => {
+      if (!opts.cache) return convertMesh(packs, path, skel, out, true);
+      const kept = await packs.once('racemesh:' + out.framework + ':' + path, async () => {
+        const own = { textures: {}, texinfo: {}, bases, mats };
+        const mesh = await convertMesh(packs, path, skel, own, true);
+        return mesh && { mesh, textures: own.textures, texinfo: own.texinfo };
+      });
+      if (!kept) return null;
+      Object.assign(out.textures, kept.textures);
+      Object.assign(out.texinfo, kept.texinfo);
+      return kept.mesh;
+    };
     const addParts = async (path, group) => {
-      const mesh = await convertMesh(packs, path, skel, out, true);
+      const mesh = await partsOf(path);
       if (!mesh) return 0;
       out.hidden += mesh.hidden;
       for (const m of mesh.meshes) {
@@ -816,10 +904,12 @@
     out.groups.push({ kind: 'race', label: 'Body', mesh: meshName, file: meshPath, colors: body });
     if (meshPath) await addParts(meshPath, 0);
 
-    // What it wears. A face item from setface ft, or the default face for human skeletons.
+    // What it wears. A face item from setface ft, or the default face for human skeletons; then
+    // opts.equipment.
     const items = script.items.slice();
     if (/^\d+$/.test(script.face.ft || '')) items.unshift({ id: script.face.ft, pocket: 3, colors: [null, null, null] });
-    else if (humanoid && !/giant/i.test(row.Framework)) items.unshift({ id: /female/i.test(row.Framework) ? '3900' : '4900', pocket: 3, colors: [null, null, null] });
+    else if (!replacing && humanoid && !/giant/i.test(row.Framework)) items.unshift({ id: /female/i.test(row.Framework) ? '3900' : '4900', pocket: 3, colors: [null, null, null] });
+    items.push(...(opts.equipment || []));
     const fields = itemFieldsFor(row.Framework || '', row.Gender);
     const seen = new Set();
     const gearShows = row.EquipmentVisible !== 'false';
@@ -842,6 +932,22 @@
       if (await addParts(path, group)) seen.add(it.pocket);
       if (it.pocket === 4) out.hair = defaults[0];
     }
+    // Body proportions. Only the three giant races take the giant formula; a male giant's depends on
+    // a game setting that isn't known here, so male giants keep their shape. The per-joint factors
+    // (head, chest, body, arms, legs, hands, feet) are the player body's: only races on the four
+    // player skeletons (HUMAN_SKELETON) take them; any other race, and p.uniform (a monster's size),
+    // takes the height factor alone (as a /beast_scale/ race). The client's per-joint factors (Pleione
+    // FUN_63936c7d) skip only /beast_scale/ races, none of which MabiPro has, but which characters reach
+    // that function isn't traced (it's a virtual call); applied to other skeletons, Neid's head shrinks
+    // to 0.81 of its jaw's length (the jaw juts past the snout), a Giant White Wolf's to about 0.6, and
+    // a bookcase NPC (fatness 0) squashes, which the game doesn't show.
+    const p = opts.proportions, giant = +out.id >= 8000 && +out.id <= 8002;
+    if (p && ['height', 'fatness', 'upper', 'lower'].every((k) => p[k] != null && Number.isFinite(+p[k])) && (!giant || row.Gender === '1')) {
+      const whole = !!p.uniform || !HUMAN_SKELETON.test(row.Framework || '') || (row.RaceDesc || '').toLowerCase().includes('/beast_scale/');
+      out.bodyShape = bodyShape({ height: +p.height, fatness: +p.fatness, upper: +p.upper, lower: +p.lower },
+        { giant, female: row.Gender === '1', beast: whole });
+    }
+    if (opts.face) out.face = opts.face;
     raceVisibility(out);
     linkSeams(out);
     delete out.bases; delete out.mats;
@@ -1023,8 +1129,9 @@
   // .ani: "pa!\0", u16 version (0x0301), header to 0x3A (frame count, frame time, duration, bone
   // count...), then one track per bone in the skeleton's order (and sometimes one more): a 24-byte
   // head (u32, u16 key count at +4, junk, u32 key bytes at +12, two u32 flags) and 36-byte keys:
-  // u32 time (ms), f32 position[3] (relative to the parent), f32 (0 or 1, unknown), f32 rotation
-  // quaternion x, y, z, w. The first key of each track is at time 0.
+  // u32 time (ticks, 4,800 a second: see parseAnimation), f32 position[3] (relative to the parent),
+  // f32 (0 or 1, unknown), f32 rotation quaternion x, y, z, w. The first key of each track is at
+  // time 0. Only the first keys are used here (a pose); parseAnimation reads the file for playing.
   function parseAni(d) {
     const tracks = [];
     if (!d || d.length < 0x3a || cstr(d, 0, 4) !== 'pa!') return tracks;
@@ -1104,8 +1211,11 @@
   // their weighted normal. Only welding entries of group 0 take part; a vertex with no partner
   // stays rigid. model.welds: [[part index, vertex, weight, smooth], ...] per group of copies.
   const WELD = 0.2;
-  function linkSeams(model) {
-    const parts = model.parts, cell = (v) => Math.floor(v / WELD), grid = new Map(), ids = [];
+  function linkSeams(model) { model.welds = weldSets(model.parts); }
+  // The weld sets of parts (visible ones, on a bone): [[part index, vertex, weight, smooth], ...] per
+  // set of 2 or more copies.
+  function weldSets(parts) {
+    const cell = (v) => Math.floor(v / WELD), grid = new Map(), ids = [];
     parts.forEach((p, pi) => {
       if (!p.visible || p.boneIndex < 0 || !p.weld) return;
       for (let i = 0; i < p.verts; i++) {
@@ -1129,7 +1239,7 @@
     });
     const sets = new Map();
     ids.forEach(([pi, i], a) => { const r = find(a); if (!sets.has(r)) sets.set(r, []); sets.get(r).push([pi, i, parts[pi].skin[i], parts[pi].smooth[i]]); });
-    model.welds = [...sets.values()].filter((s) => s.length > 1);
+    return [...sets.values()].filter((s) => s.length > 1);
   }
 
   // A part's vertices in a pose, rigid on its bone (mats null: the bind pose as it is).
@@ -1188,6 +1298,567 @@
   }
 
   // ======================================================================================
+  // Creatures (makeCreature, below): how the client dresses, skins and animates a character
+  // ======================================================================================
+  // The pure half (no three.js; the Node test runs it): body proportions, the face, the seams as GPU
+  // skinning, the client's animator playing one clip, and which idle a race plays. Each rule names
+  // the client function it follows.
+
+  // --- Body proportions ---
+  // A look's height, fatness, upper and lower body (npc.xml's <scale>; 1 is the norm) as the client
+  // applies them (Pleione FUN_63936c7d, Standard ICharacter::GetScaleHeightBaseFactor): the whole
+  // model is scaled by the height factor, 0.4 h + 0.6 (giants 0.16 h + 0.84, and 0.032 more for male
+  // giants under a game setting that isn't known here), outside the skeleton, so the animation's
+  // offsets scale too; the head, chest, body, arms, legs, hands and feet thicken by factors of their
+  // own. Beasts (RaceDesc with /beast_scale/) take the height factor alone. o: { giant, female,
+  // maleGiantRenewal, beast }. { height, scales: Map(bone key -> factor) }.
+  function bodyShape(p, o) {
+    o = o || {};
+    const height = o.giant ? p.height * 0.16 + 0.84 + (o.maleGiantRenewal && !o.female ? 0.032 : 0) : p.height * 0.4 + 0.6;
+    if (o.beast) return { height: Math.max(0.01, height), scales: new Map() };
+    let head, hand, foot;
+    if (height < 1) { head = 1 / (height * 0.9 + 0.1); hand = foot = 2 - height; }
+    else if (height < 2) { head = 1.2 / (height + 0.2); hand = height * 0.2 + 0.75; foot = height * 0.1 + 0.9; }
+    else if (height < 2.5) { head = ((height - 2) * 2 + 1.2) / 2.2; hand = 1.15 - (height - 2) * 0.3; foot = 1.1 - (height - 2) * 0.2; }
+    else head = hand = foot = 1;
+    const fat = p.fatness <= 1 ? p.fatness * 0.5 + 0.5 : p.fatness;
+    const upperEnd = p.upper <= 1 ? p.upper * 0.25 + 0.75 : p.upper * 0.5 + 0.5;
+    const upper = p.upper <= 1 ? p.upper * 0.5 + 0.5 : p.upper;
+    const lowerEnd = p.lower <= 1 ? p.lower * 0.25 + 0.75 : p.lower * 0.5 + 0.5;
+    const lower = p.lower <= 1 ? p.lower * 0.5 + 0.5 : p.lower;
+    const scales = new Map([['head', head], ['chest', Math.max(upperEnd, (p.fatness - 1) * 0.35 + 1)],
+      ['body', Math.max(lowerEnd, (p.fatness - 1) * 0.45 + 1)]]);
+    for (const side of ['l', 'r']) {
+      scales.set('arm1' + side, Math.max(fat, upper)); scales.set('arm2' + side, Math.max(fat, upperEnd));
+      scales.set('leg1' + side, Math.max(fat, lower)); scales.set('leg2' + side, Math.max(fat, lowerEnd));
+      scales.set('hand' + side, hand); scales.set('foot' + side, foot);
+    }
+    return { height, scales };
+  }
+
+  // A part's scale on its bone (Renderer2 FUN_100d15d4): x and z take the bone's factor; y only on a
+  // bone no other bone hangs from (FUN_100ae375 sets the flag, FUN_10128706 clears it on every
+  // parent). Bones match by their exact key (GetJointIndex), not boneKey's looser match.
+  function bodyPartScale(bones, index, shape) {
+    const bone = bones[index], f = bone ? shape.scales.get(bone.key) ?? 1 : 1;
+    return [f, bones.some((b) => b.parent === index) ? 1 : f, f];
+  }
+
+  // A part scaled about its own pivot (CTransformer::SetScale: about inverse(minor) x origin, then
+  // placed: BoneWorld x minor x the pivot's scale), from its file's vertices (convertMesh's raw,
+  // rawNrm). The normals take the same 3x3 and keep their lengths until the seams are welded (a smooth
+  // seam weighs each copy's normal as it is: CRC_Mesh::_Transform). A copy with matrix, pos and nrm
+  // replaced; the part itself when every factor is 1.
+  function scaleBodyPart(part, scale) {
+    if (scale.every((v) => v === 1)) return part;
+    const inverse = invert4(part.minor), pivot = Float64Array.from(IDENTITY);
+    for (let a = 0; a < 3; a++) { pivot[a * 5] = scale[a]; pivot[a * 4 + 3] = (1 - scale[a]) * inverse[a * 4 + 3]; }
+    const X = mul4(part.matrix, pivot), n = part.verts, src = part.raw, srcN = part.rawNrm;
+    const pos = new Float32Array(n * 3), nrm = new Float32Array(n * 3);
+    for (let v = 0; v < n; v++) {
+      const at = v * 3;
+      for (let a = 0; a < 3; a++) {
+        const r = a * 4;
+        pos[at + a] = X[r] * src[at] + X[r + 1] * src[at + 1] + X[r + 2] * src[at + 2] + X[r + 3];
+        nrm[at + a] = X[r] * srcN[at] + X[r + 1] * srcN[at + 1] + X[r + 2] * srcN[at + 2];
+      }
+    }
+    return { ...part, matrix: X, pos, nrm };
+  }
+
+  // --- The face ---
+  // db/faceemotion2.xml (Standard CEmotionMgr::LoadXML): per eye style (<EyeEmotionList>) and mouth
+  // style (<MouthEmotionList>), <Emotion ID FaceId integer1..integer60> rows: for the face items
+  // FaceId allows (ids and first~last ranges; none: every face), the frame of the face texture's eye
+  // or mouth grid that each of the 60 expressions shows. { eyes, mouths: Map(style -> [{ faces:
+  // [[first, last]], frames: [60 frames] }]) }.
+  function parseFaceEmotions(text) {
+    const read = (section) => {
+      const out = new Map();
+      const body = (new RegExp('<' + section + '\\b[^>]*>([\\s\\S]*?)</' + section + '>').exec(text || '') || [])[1] || '';
+      for (const m of body.matchAll(/<Emotion\b[^>]*>/g)) {
+        const a = {};
+        for (const kv of m[0].matchAll(/(\w+)\s*=\s*"([^"]*)"/g)) a[kv[1]] = kv[2];
+        const id = parseInt(a.ID, 10);
+        if (!Number.isFinite(id)) continue;
+        // FaceId (Standard FUN_100441f7): ids other than 0, and ranges first~last going up.
+        const faces = [];
+        for (const t of (a.FaceId || '').split(/[,\s]+/)) {
+          if (/^-?\d+$/.test(t)) { if (+t !== 0) faces.push([+t, +t]); continue; }
+          const r = /^(\d+)~(\d+)$/.exec(t);
+          if (r && +r[1] > 0 && +r[1] < +r[2]) faces.push([+r[1], +r[2]]);
+        }
+        if (!out.has(id)) out.set(id, []);
+        out.get(id).push({ faces, frames: Array.from({ length: 60 }, (_, i) => parseInt(a['integer' + (i + 1)], 10) || 0) });
+      }
+      return out;
+    };
+    return { eyes: read('EyeEmotionList'), mouths: read('MouthEmotionList') };
+  }
+
+  // The frame a style shows for an expression (0, the neutral one a character starts with: Pleione
+  // FUN_638ed0cb) on a face item (faceClass): the first of the style's rows that allows the face
+  // (face 0 skips the check: FUN_638ece35). -1 when there is none.
+  function emotionFrame(table, style, faceClass, expression) {
+    expression = expression || 0;
+    if (!Number.isInteger(expression) || expression < 0 || expression >= 60) return -1;
+    const v = (table.get(style) || []).find((r) => faceClass === 0 || !r.faces.length || r.faces.some(([a, b]) => faceClass >= a && faceClass <= b));
+    return v ? v.frames[expression] : -1;
+  }
+
+  // Where a frame sits in the face texture, as a shift of the part's UVs (Renderer2 FUN_100ad67f,
+  // tas_slidegrid::GetMappingInUV): mouths in cells 1/8 wide and 1/16 high, 8 across; eyes in cells
+  // 1/16 wide and 1/32 high, frames 0-127 four across, later ones twelve across from the fifth
+  // column. null for no frame.
+  function faceOffset(kind, frame) {
+    if (!Number.isInteger(frame) || frame < 0) return null;
+    if (kind === 'mouth') return [(frame % 8) / 8, Math.floor(frame / 8) / 16];
+    return frame < 128 ? [(frame % 4) / 16, Math.floor(frame / 4) / 32] : [(4 + (frame - 128) % 12) / 16, Math.floor((frame - 128) / 12) / 32];
+  }
+
+  // A look's face as the client shows it (Pleione FUN_638ece35): face { item (the face item; 0 or
+  // none: any face), eyeType, eyeColor, mouthType }, as npc.xml's <face> writes them (eyeColor a
+  // db/color.xml palette number). { eyeColor: '#rrggbb' | null (the color parts with color map 'e'
+  // take: FUN_63935ce9), eyeOffset, mouthOffset (faceOffset) }.
+  async function faceLook(packs, face) {
+    const palette = await sysPalette(packs);
+    const emotions = await packs.once('faceemotions', async () => parseFaceEmotions(await packs.text('db/faceemotion2.xml')));
+    const faceClass = parseInt(face.item != null ? face.item : face.id, 10) || 0;
+    return { eyeColor: palette.get(+face.eyeColor) ?? null,
+      eyeOffset: faceOffset('eyes', emotionFrame(emotions.eyes, +face.eyeType, faceClass)),
+      mouthOffset: faceOffset('mouth', emotionFrame(emotions.mouths, +face.mouthType, faceClass)) };
+  }
+
+  // A head part's UVs moved to the look's eye frame (part slot 6) or mouth frame (slot 7); any other
+  // part's as they are. A copy when moved (a part's own UVs are shared by every look).
+  function faceUv(part, face) {
+    if (!face || (part.joint || '').toLowerCase() !== 'head') return part.uv;
+    const o = part.part === 6 ? face.eyeOffset : part.part === 7 ? face.mouthOffset : null;
+    if (!o || (o[0] === 0 && o[1] === 0)) return part.uv;
+    const uv = part.uv.slice();
+    for (let i = 0; i < uv.length; i += 2) { uv[i] += o[0]; uv[i + 1] += o[1]; }
+    return uv;
+  }
+
+  // A part's color as the client sets it (CRC_Mesh::ColorOverride's color names, as applyDyes):
+  // 'e' the eyes' (faceLook), skin the skin's, hair the hair item's color 1, a digit 1-3 the body's
+  // colors on the race's own parts and the item's on worn ones, anything else white. '#rrggbb'.
+  function partDye(model, p) {
+    const slot = slotOf(p.colormap);
+    if ((p.colormap || '').toLowerCase() === 'e') return (model.face && model.face.eyeColor) || FIXED[0];
+    if (slot === 'skin') return model.skin;
+    if (slot === 'hair') return model.hair;
+    if (typeof slot === 'number' && slot > 0) return (p.group === 0 ? model.dyes.map((d) => d.rgb) : model.groups[p.group].colors)[slot - 1] || FIXED[0];
+    return FIXED[0];
+  }
+
+  // --- The seams as GPU skinning ---
+  // The client moves each part rigidly with its bone and then welds its seams (weldSets, poseModel).
+  // On the GPU that is plain skinning with up to 4 influences a vertex:
+  // - a vertex on no seam: its part's bone, weight 1, at its bind position;
+  // - a welded copy: every copy of its set takes the same influences (one per bone in the set, its
+  //   weight that bone's share of the set's weights) and the same bind position, the set's weighted
+  //   mean v. The copies on bone b sit on average at v_b, not v, so b's influence is a "seam bone": b's
+  //   matrix times a move by v_b - v, which gives the sum of share_b x M_b x v_b, the weld's own place;
+  // - normals: a smooth copy takes the weighted mean of its set's smooth bind normals, then the
+  //   blended rotation; a non-smooth copy keeps its own normal under the blended rotation (the client
+  //   keeps it on its own bone: a difference in shading only, on the seam).
+  // parts: the model's parts (visible flags set); weldSource: the same parts before body proportions:
+  // the client finds its seams before scaling (CFramework::UpdateNewMeshLinkage uses
+  // TransformCriterionWithoutScale), so scaled pieces keep their seams. { bones: [{ bone (-1: the
+  // identity), offset ([x, y, z] or null: a seam bone's move) }] (the skeleton's bones, then the
+  // identity, then the seam bones), parts: [{ partIndex, position, normal, skinIndex (4 a vertex,
+  // into bones), skinWeight }] (the drawn parts), welds, overfull (sets of more than 4 bones, kept
+  // to their 4 heaviest) }.
+  const INFLUENCES = 4, SEAM_EPSILON = 1e-6;
+  function bindSkin(parts, boneCount, weldSource) {
+    const bones = [];
+    for (let i = 0; i < boneCount; i++) bones.push({ bone: i, offset: null });
+    const identity = bones.length;
+    bones.push({ bone: -1, offset: null });
+    const out = new Map();
+    parts.forEach((p, pi) => {
+      if (!p.visible || !p.idx.length) return;
+      const n = p.verts, skinIndex = new Uint16Array(n * INFLUENCES), skinWeight = new Float32Array(n * INFLUENCES);
+      const own = p.boneIndex >= 0 ? p.boneIndex : identity;
+      for (let i = 0; i < n; i++) { skinIndex[i * INFLUENCES] = own; skinWeight[i * INFLUENCES] = 1; }
+      out.set(pi, { partIndex: pi, position: p.pos.slice(), normal: p.nrm.slice(), skinIndex, skinWeight });
+    });
+    let welds = 0, overfull = 0;
+    for (const set of weldSets(weldSource || parts)) {
+      // As poseModel: drawn copies only; weights below 0 count as 0, or all 1 when none is above.
+      const copies = set.filter((c) => out.has(c[0]));
+      if (!copies.length) continue;
+      const even = copies.reduce((s, c) => s + (c[2] > 0 ? c[2] : 0), 0) <= 0;
+      const weightOf = (c) => (even ? 1 : Math.max(0, c[2]));
+      const total = copies.reduce((s, c) => s + weightOf(c), 0);
+      if (!total) continue;
+      welds++;
+      // Per bone: its share of the weights and its copies' weighted mean bind position.
+      const perBone = new Map(), mean = [0, 0, 0], normal = [0, 0, 0];
+      for (const c of copies) {
+        const p = parts[c[0]], w = weightOf(c);
+        let e = perBone.get(p.boneIndex);
+        if (!e) perBone.set(p.boneIndex, e = { w: 0, p: [0, 0, 0] });
+        e.w += w;
+        for (let k = 0; k < 3; k++) {
+          e.p[k] += w * p.pos[c[1] * 3 + k];
+          mean[k] += w * p.pos[c[1] * 3 + k];
+          if (c[3]) normal[k] += w * p.nrm[c[1] * 3 + k];
+        }
+      }
+      for (let k = 0; k < 3; k++) mean[k] /= total;
+      let influences = [...perBone].filter(([, e]) => e.w > 0);
+      if (influences.length > INFLUENCES) {
+        overfull++;
+        influences = influences.sort((a, b) => b[1].w - a[1].w).slice(0, INFLUENCES);
+      }
+      const kept = influences.reduce((s, [, e]) => s + e.w, 0);
+      const slots = influences.map(([bone, e]) => {
+        const offset = [e.p[0] / e.w - mean[0], e.p[1] / e.w - mean[1], e.p[2] / e.w - mean[2]];
+        const index = bone < 0 ? identity : bone;
+        if (bone < 0 || Math.hypot(...offset) < SEAM_EPSILON) return { index, w: e.w / kept };
+        bones.push({ bone, offset });
+        return { index: bones.length - 1, w: e.w / kept };
+      });
+      const nl = Math.hypot(...normal);
+      for (const c of copies) {
+        const s = out.get(c[0]), v = c[1];
+        for (let k = 0; k < 3; k++) s.position[v * 3 + k] = mean[k];
+        if (c[3] && nl > 1e-6) for (let k = 0; k < 3; k++) s.normal[v * 3 + k] = normal[k] / nl;
+        for (let k = 0; k < INFLUENCES; k++) {
+          s.skinIndex[v * INFLUENCES + k] = slots[k] ? slots[k].index : 0;
+          s.skinWeight[v * INFLUENCES + k] = slots[k] ? slots[k].w : 0;
+        }
+      }
+    }
+    return { bones, parts: [...out.values()], welds, overfull };
+  }
+
+  // Per bone: posed world x inverse(bind world), from the bones' local matrices (CTransformer::Calc
+  // multiplies parent x local). locals: one row-major matrix a bone, or one Float64Array of 16 a bone.
+  function boneMatrices(bones, locals) {
+    const flat = typeof locals[0] === 'number', at = (i) => (flat ? locals.subarray(i * 16, i * 16 + 16) : locals[i]), world = [];
+    return bones.map((b, i) => {
+      const parent = b.parent >= 0 ? world[b.parent] : undefined;
+      world[i] = parent ? mul4(parent, at(i)) : at(i);
+      return mul4(world[i], invert4(b.world));
+    });
+  }
+
+  // Each skin bone's matrix from the skeleton's bone matrices (mats; null: the bind pose): a seam
+  // bone is its bone's matrix times its move.
+  function skinMatrices(skin, mats) {
+    return skin.bones.map((s) => {
+      const M = s.bone >= 0 && mats ? mats[s.bone] || IDENTITY : IDENTITY;
+      if (!s.offset) return M;
+      const o = Float64Array.from(M), [x, y, z] = s.offset;
+      o[3] = M[0] * x + M[1] * y + M[2] * z + M[3];
+      o[7] = M[4] * x + M[5] * y + M[6] * z + M[7];
+      o[11] = M[8] * x + M[9] * y + M[10] * z + M[11];
+      return o;
+    });
+  }
+
+  // The skinned vertices on the CPU, as the GPU computes them (the sum of weight x skin matrix x bind
+  // position): { position, normal } per drawn part.
+  function skinPositions(skin, matrices) {
+    return skin.parts.map((s) => {
+      const n = s.position.length / 3, position = new Float32Array(n * 3), normal = new Float32Array(n * 3), M = new Float64Array(12);
+      for (let v = 0; v < n; v++) {
+        M.fill(0);
+        for (let k = 0; k < INFLUENCES; k++) {
+          const w = s.skinWeight[v * INFLUENCES + k];
+          if (!w) continue;
+          const S = matrices[s.skinIndex[v * INFLUENCES + k]];
+          for (let e = 0; e < 12; e++) M[e] += w * S[e];
+        }
+        const x = s.position[v * 3], y = s.position[v * 3 + 1], z = s.position[v * 3 + 2];
+        position[v * 3] = M[0] * x + M[1] * y + M[2] * z + M[3];
+        position[v * 3 + 1] = M[4] * x + M[5] * y + M[6] * z + M[7];
+        position[v * 3 + 2] = M[8] * x + M[9] * y + M[10] * z + M[11];
+        const nx = s.normal[v * 3], ny = s.normal[v * 3 + 1], nz = s.normal[v * 3 + 2];
+        const qx = M[0] * nx + M[1] * ny + M[2] * nz, qy = M[4] * nx + M[5] * ny + M[6] * nz, qz = M[8] * nx + M[9] * ny + M[10] * nz;
+        const l = Math.max(1e-6, Math.hypot(qx, qy, qz));
+        normal[v * 3] = qx / l; normal[v * 3 + 1] = qy / l; normal[v * 3 + 2] = qz / l;
+      }
+      return { position, normal };
+    });
+  }
+
+  // --- Animations ---
+  // .ani for playing (pleione::CAnimation::Read, CJointAnimation::Read, CAnimationTrack::Read): +0x06
+  // u16 start frame, +0x08 u16 end frame, +0x0A u16 frames a second, +0x0C u16 ticks a frame, +0x0E
+  // u32 ticks a second (4,800 in all but one file), +0x12 u16 joint (bone track) count, +0x16 f32[4]
+  // initial position, +0x26 u32 has movement (one more track follows the joints': the root's travel,
+  // the same as the .mov beside it), +0x2A f32[4] movement a loop; from +0x3A the tracks: a 24-byte
+  // head (+0 u32 movement pivot, +4 u16 key count, +8 u32 ticks a loop, +12 u32 key bytes, +16 u32
+  // position keys valid, +20 u32 rotation keys valid) and parseAni's 36-byte keys. { header, tracks:
+  // [{ ticksPerLoop, positionValid, rotationValid, times, positions, rotations }] }, or null.
+  function parseAnimation(d) {
+    if (!d || d.length < 0x3a || cstr(d, 0, 4) !== 'pa!') return null;
+    const dv = new DataView(d.buffer, d.byteOffset, d.byteLength);
+    const f32s = (at, n) => Array.from({ length: n }, (_, i) => dv.getFloat32(at + 4 * i, true));
+    const header = { version: dv.getUint16(4, true), startFrame: dv.getUint16(6, true), endFrame: dv.getUint16(8, true),
+      framesPerSecond: dv.getUint16(10, true), ticksPerFrame: dv.getUint16(12, true), ticksPerSecond: dv.getUint32(14, true),
+      jointCount: dv.getUint16(18, true), initialPosition: f32s(22, 4), hasMovement: dv.getUint32(38, true) !== 0, movementPerLoop: f32s(42, 4) };
+    const tracks = [];
+    // Tracks run to the end of the file (a few worm files have a spare byte after the last).
+    for (let p = 0x3a; p + 24 <= d.length;) {
+      const n = dv.getUint16(p + 4, true);
+      if (p + 24 + n * 36 > d.length) break;
+      const times = new Uint32Array(n), positions = new Float32Array(n * 3), rotations = new Float32Array(n * 4);
+      for (let i = 0; i < n; i++) {
+        const k = p + 24 + 36 * i;
+        times[i] = dv.getUint32(k, true);
+        for (let j = 0; j < 3; j++) positions[i * 3 + j] = dv.getFloat32(k + 4 + 4 * j, true);
+        for (let j = 0; j < 4; j++) rotations[i * 4 + j] = dv.getFloat32(k + 20 + 4 * j, true);
+      }
+      tracks.push({ movementPivot: dv.getUint32(p, true) !== 0, ticksPerLoop: dv.getUint32(p + 8, true),
+        positionValid: dv.getUint32(p + 16, true) !== 0, rotationValid: dv.getUint32(p + 20, true) !== 0, times, positions, rotations });
+      p += 24 + n * 36;
+    }
+    return { header, tracks };
+  }
+
+  // The client's x87 runs at single precision (the D3D9 device is made without FPU_PRESERVE): every
+  // step of the animator rounds to float (fr). A frame record: position x, y, z, rotation x, y, z, w.
+  const fr = Math.fround, MILLITICKS = 4800, SLERP_EPSILON = 1.1920929e-7, STRIDE = 7;
+  const u32f = (v) => fr(v >>> 0);
+
+  // D3DXQuaternionSlerp (its x87 code), every step rounded to float: the shorter way round, plain
+  // lerp when the two are nearly equal.
+  function slerpInto(out, at, a, ai, b, bi, t) {
+    const x1 = a[ai], y1 = a[ai + 1], z1 = a[ai + 2], w1 = a[ai + 3], x2 = b[bi], y2 = b[bi + 1], z2 = b[bi + 2], w2 = b[bi + 3];
+    const tt = fr(t), one = fr(1 - tt);
+    const dot = fr(fr(fr(fr(x1 * x2) + fr(z2 * z1)) + fr(y2 * y1)) + fr(w2 * w1));
+    const sign = dot < 0 ? -1 : 1, c = fr(sign * dot);
+    let s1, s2;
+    if (fr(1 - c) > SLERP_EPSILON) {
+      const s = fr(Math.sqrt(fr(1 - fr(c * c)))), theta = fr(Math.atan2(s, c)), inv = fr(1 / s);
+      s1 = fr(fr(Math.sin(fr(theta * one))) * inv);
+      s2 = fr(fr(Math.sin(fr(theta * tt))) * inv);
+    } else { s1 = one; s2 = tt; }
+    s2 = fr(s2 * sign);
+    out[at] = fr(fr(s1 * x1) + fr(s2 * x2));
+    out[at + 1] = fr(fr(s1 * y1) + fr(s2 * y2));
+    out[at + 2] = fr(fr(s1 * z1) + fr(s2 * z2));
+    out[at + 3] = fr(fr(s1 * w1) + fr(s2 * w2));
+  }
+
+  // The last key at or before tick (FindNearestKeyToTick's binary search; 0 before every key).
+  function keyBefore(times, tick) {
+    let lo = 0, hi = times.length - 1;
+    while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (times[mid] <= tick) lo = mid; else hi = mid - 1; }
+    return lo;
+  }
+
+  // A track at the clock milli (track_iterator::GetKey) into record j of out: the keys either side,
+  // the position lerped and the rotation slerped by u = (milli / 1000 - t0) / (t1 - t0); past the last
+  // key the last key holds (looping: slerped with itself toward the loop's end, as the code does).
+  // The keys' positions are used as they are: GetFrame only records the "valid" flags.
+  function sampleKey(out, j, track, milli, loop) {
+    const { times, positions: P, rotations: R } = track, n = times.length, k = j * STRIDE;
+    const i = keyBefore(times, Math.floor(milli / 1000)), now = fr(u32f(milli) / 1000);
+    if (i + 1 < n) {
+      const t0 = u32f(times[i]), t1 = u32f(times[i + 1]);
+      if (t1 === t0) {
+        for (let c = 0; c < 3; c++) out[k + c] = P[i * 3 + c];
+        for (let c = 0; c < 4; c++) out[k + 3 + c] = R[i * 4 + c];
+        return;
+      }
+      const u = fr(fr(now - t0) / fr(t1 - t0));
+      for (let c = 0; c < 3; c++) out[k + c] = fr(fr(fr(P[(i + 1) * 3 + c] - P[i * 3 + c]) * u) + P[i * 3 + c]);
+      slerpInto(out, k + 3, R, i * 4, R, (i + 1) * 4, u);
+      return;
+    }
+    const last = n - 1, loopTicks = track.ticksPerLoop;
+    if (loop && milli < loopTicks * 1000 && u32f(loopTicks) !== u32f(times[last])) {
+      const t0 = u32f(times[last]), u = fr(fr(now - t0) / fr(u32f(loopTicks) - t0));
+      for (let c = 0; c < 3; c++) out[k + c] = fr(fr(fr(P[last * 3 + c] - P[last * 3 + c]) * u) + P[last * 3 + c]);
+      slerpInto(out, k + 3, R, last * 4, R, last * 4, u);
+      return;
+    }
+    for (let c = 0; c < 3; c++) out[k + c] = P[last * 3 + c];
+    for (let c = 0; c < 4; c++) out[k + 3 + c] = R[last * 4 + c];
+  }
+
+  // D3DXMatrixRotationQuaternion (no normalising), rows into the row-major out at m, every step
+  // rounded to float. The client's matrices are D3D row-vector ones: stored row-major with the
+  // translation in the 4th column, they turn by the quaternion's conjugate (poseMatrices' transpose).
+  function quaternionMatrix(out, m, x, y, z, w) {
+    const x2 = fr(x + x), y2 = fr(y + y), z2 = fr(z + z);
+    const xx = fr(x2 * x), xy = fr(y2 * x), xz = fr(z2 * x), yy = fr(y2 * y), yz = fr(z2 * y), zz = fr(z2 * z);
+    const wx = fr(x2 * w), wy = fr(y2 * w), wz = fr(z2 * w);
+    out[m] = fr(fr(1 - yy) - zz); out[m + 1] = fr(xy + wz); out[m + 2] = fr(xz - wy);
+    out[m + 4] = fr(xy - wz); out[m + 5] = fr(fr(1 - xx) - zz); out[m + 6] = fr(yz + wx);
+    out[m + 8] = fr(xz + wy); out[m + 9] = fr(yz - wx); out[m + 10] = fr(fr(1 - xx) - yy);
+    out[m + 12] = 0; out[m + 13] = 0; out[m + 14] = 0; out[m + 15] = 1;
+  }
+
+  // The client's animator (Renderer2 pleione::CAnimatorContext) playing one clip on its default
+  // layer: a creature's idle (PrepareDefaultMotion: SetAnimation(0, 0, idle, loop) on an empty
+  // animator plays at once, without a blend). Its clock counts milliticks: each step's whole ms x
+  // 4,800 (CPleione::Run passes timeGetTime differences; one tick of a 4,800-a-second file is 1,000),
+  // whatever the file's own rate; a looping clip wraps at its loop's end, the rest carried (the
+  // layer's iterator, FUN_1012de35). evaluate() samples every joint track (sampleKey), takes the root's
+  // travel since the clip's start (its movement track) off the root bones whose positions are valid,
+  // so a clip that moves stays in place, and writes each bone's local matrix (quaternionMatrix with the
+  // position in the 4th column) into locals: 16 row-major numbers a bone. Bones past the clip's tracks
+  // keep their bind local. Nothing is made per frame.
+  class ClipAnimator {
+    constructor(bones) {
+      const n = this.joints = bones.length;
+      this.frame = new Float32Array(n * STRIDE);
+      for (let j = 0; j < n; j++) this.frame[j * STRIDE + 6] = 1;
+      this.move = new Float32Array(STRIDE);
+      this.locals = new Float64Array(n * 16);
+      this.roots = new Uint8Array(n);
+      this.posed = new Uint8Array(n);
+      this.bindLocals = bones.map((b) => b.local);
+      bones.forEach((b, i) => { this.roots[i] = b.parent < 0 ? 1 : 0; this.locals.set(b.local, i * 16); });
+      this.clip = null; this.loop = true; this.milli = 0; this.loopMilli = 0;
+    }
+
+    // The clip from its start (CAnimation::BeginAtTime 0). A clip's loop: (end frame - start frame) x
+    // ticks a frame (track_iterator_base::GetTicksPerLoop).
+    play(clip, loop) {
+      const h = clip.header;
+      this.clip = clip; this.loop = loop !== false; this.milli = 0;
+      this.loopMilli = (h.endFrame - h.startFrame) * h.ticksPerFrame * 1000;
+    }
+
+    // One step of ms whole milliseconds. A clip with no length (one frame) that loops never moves; one
+    // that doesn't loop stops at its end.
+    process(ms) {
+      const step = Math.max(0, Math.trunc(ms)) * MILLITICKS, L = this.loopMilli;
+      if (!this.clip || !step || (L <= 0 && this.loop)) return;
+      const now = this.milli + step;
+      this.milli = now < L ? now : this.loop ? now % L : L;
+    }
+
+    evaluate() {
+      const clip = this.clip;
+      if (!clip) return;
+      const { header, tracks } = clip, frame = this.frame, locals = this.locals;
+      const count = Math.min(header.jointCount, this.joints, tracks.length);
+      for (let j = 0; j < count; j++) if (tracks[j].times.length) sampleKey(frame, j, tracks[j], this.milli, this.loop);
+      const mv = header.hasMovement ? tracks[header.jointCount] : null;
+      if (mv && mv.times.length) {
+        sampleKey(this.move, 0, mv, this.milli, this.loop);
+        for (let j = 0; j < count; j++) {
+          if (!this.roots[j] || !tracks[j].positionValid) continue;
+          for (let c = 0; c < 3; c++) frame[j * STRIDE + c] = fr(frame[j * STRIDE + c] - fr(this.move[c] - mv.positions[c]));
+        }
+      }
+      for (let j = 0; j < this.joints; j++) {
+        const m = j * 16, k = j * STRIDE;
+        if (j >= count) {
+          if (this.posed[j]) { locals.set(this.bindLocals[j], m); this.posed[j] = 0; }
+          continue;
+        }
+        this.posed[j] = 1;
+        quaternionMatrix(locals, m, frame[k + 3], frame[k + 4], frame[k + 5], frame[k + 6]);
+        locals[m + 3] = frame[k]; locals[m + 7] = frame[k + 1]; locals[m + 11] = frame[k + 2];
+      }
+    }
+  }
+
+  // Every bone's skin matrix, posed world x inverse(bind world), from an animator's locals into a bone
+  // texture's floats: 16 a bone, column after column (a GLSL mat4 from 4 texels), then the identity
+  // at bone bones.length. inverse: the inverse bind worlds, 16 a bone; world: room for 16 a bone.
+  function writeBoneMatrices(bones, locals, inverse, world, out) {
+    for (let i = 0; i < bones.length; i++) {
+      const p = bones[i].parent, m = i * 16;
+      if (p >= 0 && p < i) {
+        const q = p * 16;
+        for (let r = 0; r < 4; r++) for (let c = 0; c < 4; c++) {
+          world[m + r * 4 + c] = world[q + r * 4] * locals[m + c] + world[q + r * 4 + 1] * locals[m + 4 + c] +
+            world[q + r * 4 + 2] * locals[m + 8 + c] + world[q + r * 4 + 3] * locals[m + 12 + c];
+        }
+      } else for (let e = 0; e < 16; e++) world[m + e] = locals[m + e];
+      for (let r = 0; r < 4; r++) for (let c = 0; c < 4; c++) {
+        out[m + c * 4 + r] = world[m + r * 4] * inverse[m + c] + world[m + r * 4 + 1] * inverse[m + 4 + c] +
+          world[m + r * 4 + 2] * inverse[m + 8 + c] + world[m + r * 4 + 3] * inverse[m + 12 + c];
+      }
+    }
+    const e = bones.length * 16;
+    for (let k = 0; k < 16; k++) out[e + k] = k % 5 ? 0 : 1;
+  }
+
+  // --- Which idle ---
+  // The client's classifier test (Standard FUN_1002a511 / FUN_1002a819): '*' any run, '?' any one
+  // character, compared with case. A '*' before more text takes the FIRST place the text up to the
+  // next '*' occurs (no backtracking); after the last '*' the rest must end the string.
+  function classifierMatches(pattern, text) {
+    let i = 0, j = 0;
+    while (i < pattern.length && j < text.length) {
+      const c = pattern[i];
+      if (c !== '*') {
+        if (c !== '?' && c !== text[j]) return false;
+        i++; j++;
+        continue;
+      }
+      let next = i + 1;
+      while (next < pattern.length && pattern[next] !== '*') next++;
+      if (next === pattern.length) {
+        const tail = pattern.length - i - 1, at = text.length - tail;
+        if (at - j < 0) return false;
+        for (let n = 0; n < tail; n++) if (pattern[i + 1 + n] !== text[at + n] && pattern[i + 1 + n] !== '?') return false;
+        return true;
+      }
+      const length = next - i - 1;
+      if (length > 0) {
+        for (;; j++) {
+          let n = 0;
+          for (; n < length; n++) {
+            if (j + n >= text.length) return false;
+            const p = pattern[i + 1 + n];
+            if (text[j + n] !== p && p !== '?') break;
+          }
+          if (n === length) { j += length; break; }
+        }
+      }
+      i = next;
+    }
+    if (j < text.length) return false;
+    while (pattern[i] === '*') i++;
+    return i === pattern.length;
+  }
+
+  // The motion class the client picks (core::CMotionTable::GetValidMotion): the key is the whole
+  // RaceDesc, '/', the right hand's tool, '/', the left hand's ('none' for an empty hand), so
+  // 'pethorse/solo/carriage/none/none' for the wagon horse; the classes are tried in their names'
+  // order (the table is a map keyed by the lower-case Class) and the first whose Classifier equals the
+  // key (ignoring case) or matches it as a pattern wins. With none, findMotion's choice.
+  const classOrder = new WeakMap();
+  function gameMotionClass(index, raceDesc, right, left) {
+    let order = classOrder.get(index);
+    if (!order || order.length !== index.size) classOrder.set(index, order = [...index.keys()].sort(cmp));
+    const key = (raceDesc || '') + '/' + (right || 'none') + '/' + (left || 'none'), lower = key.toLowerCase();
+    for (const name of order) {
+      const pattern = index.get(name).classifier.join('/');
+      if (pattern.toLowerCase() === lower || classifierMatches(pattern, key)) return name;
+    }
+    return findMotion(index, raceDesc, right, left);
+  }
+
+  // An .ani's pack name from a motion value ('human/male/anim/male_natural_stand_npc_Duncan'; pack
+  // names are lower case; an .ani on the end is allowed).
+  const motionPath = (v) => 'gfx/char/' + String(v).trim().toLowerCase().replace(/\\/g, '/').replace(/^\/+|\.ani$/g, '') + '.ani';
+
+  // The idle a creature plays: the look's own (motion: as an NPC's script's SetDefaultMotion names
+  // it), else its race's StandFriendly01 for what it holds (the friendly stance; which of
+  // StandFriendly01-03 the client picks at random isn't followed: 01). The .ani's pack name, or null.
+  async function idlePath(packs, model, motion) {
+    if (motion && packs.has(motionPath(motion))) return motionPath(motion);
+    const index = await motionIndex(packs);
+    const tool = (pocket) => ((model.groups.find((g) => g.pocket === pocket) || {}).anim || 'none').toLowerCase();
+    const v = motionProp(index, gameMotionClass(index, model.raceDesc, tool(10), tool(12)), 'StandFriendly01');
+    return v && packs.has(motionPath(v)) ? motionPath(v) : null;
+  }
+
+  // ======================================================================================
   // Props (trees, rocks, herb patches, buildings): shared with region3d.js's walker
   // ======================================================================================
 
@@ -1208,7 +1879,8 @@
   }
 
   // A prop's skeletons, from its .set (CSettingClass, version 2.2): each state's framework is a .frm
-  // ("pf!") right after the class name and the state name (UTF-16). { state: bones (parseFrm) }.
+  // ("pf!") right after the class name and the state name (UTF-16). { state: bones (parseFrm) }; each
+  // keeps its framework's bytes as data (parseSkeleton reads the bones with their parents from them).
   function setSkeletons(d) {
     const out = {};
     if (!d) return out;
@@ -1218,7 +1890,9 @@
       let s = at - 2;
       while (s >= 2 && u16(s - 2)) s -= 2;
       const state = new TextDecoder('utf-16le').decode(d.subarray(s, at - 2)).toLowerCase();
-      out[state || 'single'] = parseFrm(d.subarray(at));
+      const bones = parseFrm(d.subarray(at));
+      bones.data = d.subarray(at);
+      out[state || 'single'] = bones;
     }
     return out;
   }
@@ -1262,17 +1936,28 @@
   // mesh group and starts it at time zero; LinkMeshgroup passes each record's `flag == 0`, and the joint
   // attacher files flag-0 meshes as static: transformed once, with their bone's pose at that time
   // (CFramework::_Transform), not every frame. So a flag-0 part sits on its bone's time-zero pose. The
-  // embedded resources (Renderer2 FUN_10130390): the u32 at +6 points to a resource count; each resource
-  // is u32 type (1000 framework "pf!", 1001 animation "pa!"), u32 byte length, the resource name and the
-  // state name (UTF-16, 0-ended), then the payload. The framework and animation are picked by state name
-  // as setSkeletons picks skeletons (the state's, else 'single', else the first; a later one of a name
-  // wins). Without an animation the bind pose. posed: Map(bone key -> posed world).
+  // framework and animation are setResources', picked by state name as setSkeletons picks skeletons
+  // (pickState). Without an animation the bind pose. posed: Map(bone key -> posed world).
   function setStatics(d, state) {
     const flags = setMeshRecordFlags(d, state);
     if (!flags) return null;
-    const frameworks = {}, animations = {};
+    const { frameworks, animations } = setResources(d);
+    const bones = parseSkeleton(pickState(frameworks, state)), anim = pickState(animations, state);
+    const posed = new Map();
+    const pose = anim && bones.length ? poseMatrices(bones, parseAni(anim)) : null;
+    bones.forEach((b, i) => posed.set(b.key, pose ? mul4(pose[i], b.world) : b.world));
+    return { flags, posed };
+  }
+
+  // A .set's embedded resources (Renderer2 FUN_10130390): the u32 at +6 points to a resource count;
+  // each resource is u32 type (1000 framework "pf!", 1001 animation "pa!"), u32 byte length, the
+  // resource name and the state name (UTF-16, 0-ended), then the payload. { frameworks, animations:
+  // { state name (lower case; none: 'single'): payload } }, a later one of a name winning; named:
+  // { frameworks, animations: [[resource name (lower case), payload]] } in the file's order.
+  function setResources(d) {
+    const frameworks = {}, animations = {}, named = { frameworks: [], animations: [] };
     const dv = new DataView(d.buffer, d.byteOffset, d.byteLength);
-    let at = dv.getUint32(6, true);
+    let at = d.length >= 10 ? dv.getUint32(6, true) : 0;
     const count = at >= 11 && at + 4 <= d.length ? dv.getUint32(at, true) : 0;
     at += 4;
     const str = () => {
@@ -1284,22 +1969,194 @@
     for (let i = 0; i < count && at + 8 <= d.length; i++) {
       const type = dv.getUint32(at, true), length = dv.getUint32(at + 4, true);
       at += 8;
-      str();
-      const st = str() || 'single';
+      const name = str(), st = str() || 'single';
       if (at + length > d.length) break;
       const payload = d.subarray(at, at + length);
       at += length;
-      if (type === 1000) frameworks[st] = payload;
-      else if (type === 1001) animations[st] = payload;
+      if (type === 1000) { frameworks[st] = payload; named.frameworks.push([name, payload]); }
+      else if (type === 1001) { animations[st] = payload; named.animations.push([name, payload]); }
       else break;
     }
-    const pick = (o) => o[(state || 'single').toLowerCase()] || o.single || Object.values(o)[0] || null;
-    const bones = parseSkeleton(pick(frameworks)), anim = pick(animations);
-    const posed = new Map();
-    const pose = anim && bones.length ? poseMatrices(bones, parseAni(anim)) : null;
-    bones.forEach((b, i) => posed.set(b.key, pose ? mul4(pose[i], b.world) : b.world));
-    return { flags, posed };
+    return { frameworks, animations, named };
   }
+
+  // db/propstatedb.xml (Standard CPropState::BuildDesc): per <prop name> class, its <statedesc name
+  // framework animation meshgroup ... filename> states, names without case, the first of a name
+  // winning, the aliases trimmed. Map(class -> Map(state -> { framework, animation, filename })).
+  function propStates(packs) {
+    return packs.once('propstates', async () => {
+      const text = ((await packs.text('db/propstatedb.xml')) || '').replace(/<!--[\s\S]*?-->/g, '');
+      const attr = (tag, name) => { const m = new RegExp('\\s' + name + '\\s*=\\s*(?:"([^"]*)"|\'([^\']*)\')').exec(' ' + tag); return m ? decodeEntities(m[1] != null ? m[1] : m[2]) : null; };
+      const out = new Map();
+      for (const p of text.matchAll(/<prop\b([^>]*)>([\s\S]*?)<\/prop\s*>/g)) {
+        const cls = attr(p[1], 'name');
+        if (cls == null || out.has(cls.toLowerCase())) continue;
+        const states = new Map();
+        for (const s of p[2].matchAll(/<statedesc\b([^>]*)>/g)) {
+          const name = attr(s[1], 'name');
+          if (name == null || states.has(name.toLowerCase())) continue;
+          states.set(name.toLowerCase(), { framework: (attr(s[1], 'framework') || '').trim(), animation: (attr(s[1], 'animation') || '').trim(), filename: attr(s[1], 'filename') || '' });
+        }
+        out.set(cls.toLowerCase(), states);
+      }
+      return out;
+    });
+  }
+
+  // The resource a prop class's state shows for a kind ('framework', 'animation'; Renderer2
+  // GetFileName): the state's alias for the kind names another state, whose filename it is; a class
+  // with no entry uses the .set's own name; a state it doesn't have, none ('').
+  function propStateFile(table, cls, state, kind) {
+    const states = table.get(cls);
+    if (!states) return cls;
+    const s = states.get(state.toLowerCase()), alias = s ? s[kind] : undefined;
+    return alias === undefined ? '' : (states.get(alias.toLowerCase()) || {}).filename || '';
+  }
+  // A state's resource: the state's, else 'single', else the first.
+  const pickState = (o, state) => o[(state || 'single').toLowerCase()] || o.single || Object.values(o)[0] || null;
+
+  // A .set animation for playing, as the client reads it (CAnimation::Read): exactly its joint tracks
+  // and its movement track when it has one, each track's key bytes matching its key count; bytes
+  // after them aren't tracks. parseAnimation's, or null when it doesn't read so.
+  function setAnimation(d) {
+    if (!d || d.length < 0x3a || cstr(d, 0, 4) !== 'pa!') return null;
+    const dv = new DataView(d.buffer, d.byteOffset, d.byteLength);
+    if (dv.getUint16(4, true) !== 0x0301) return null;
+    let at = 0x3a;
+    for (let i = 0, n = dv.getUint16(18, true) + (dv.getUint32(38, true) ? 1 : 0); i < n; i++) {
+      if (at + 24 > d.length) return null;
+      const bytes = dv.getUint16(at + 4, true) * 36;
+      if (dv.getUint32(at + 12, true) !== bytes || bytes > d.length - at - 24) return null;
+      at += 24 + bytes;
+    }
+    return parseAnimation(d.subarray(0, at));
+  }
+
+  // A prop model's framework and animation, for region3d.js's walker to play: those the client links
+  // for the class's state (CSettingClass::CreateInstance takes the framework GetFileName(framework,
+  // state) names, LinkAnimation the animation GetFileName(animation, state) names: propStateFile; the
+  // .set files each resource under its resource name, or under its own name when it is single-state,
+  // the first of a name winning). bones: that framework's bones with their parents (parseSkeleton) when
+  // it is the framework the parts were placed on, else (and when the state has none) [] and nothing
+  // plays; animation: its setAnimation, or null. Each mesh's boneIndex: the bone its vertices were
+  // placed on (bind world x minor; a key's last bone, as the placement's key -> world map keeps it),
+  // -1 for a static part (on the time-zero pose) or none. A part on bone b moves with
+  // boneDeltas(bones, animation, t)[b].
+  async function withAnimation(packs, cls, model, skel, d, state) {
+    const placed = skel && skel.size && skel.data ? parseSkeleton(skel.data) : [];
+    const index = new Map(placed.map((b, i) => [b.key, i]));
+    for (const m of model.meshes) m.boneIndex = m.boneKey != null && index.has(m.boneKey) ? index.get(m.boneKey) : -1;
+    model.bones = [];
+    model.animation = null;
+    if (!placed.length || !d) return model;
+    const table = await propStates(packs), { named } = setResources(d), multi = d[10] !== 0;
+    const find = (list, file) => {
+      const key = file.toLowerCase();
+      if (!key) return null;
+      for (const [name, payload] of list) if ((multi ? name : cls) === key) return payload;
+      return null;
+    };
+    const fw = find(named.frameworks, propStateFile(table, cls, state, 'framework'));
+    const bones = fw ? parseSkeleton(fw) : [];
+    const same = bones.length === placed.length && bones.every((b, i) => b.key === placed[i].key && b.parent === placed[i].parent && b.world.every((v, k) => v === placed[i].world[k]));
+    if (!same) return model;
+    const anim = find(named.animations, propStateFile(table, cls, state, 'animation'));
+    model.bones = bones;
+    model.animation = anim ? setAnimation(anim) : null;
+    return model;
+  }
+
+  // --- Prop animations (region3d.js's walker plays them) ---
+  // A .set animation as the client plays it on a prop's framework (Renderer2 LinkAnimation starts it
+  // at time 0, speed 1, looping): every track at the time (track_iterator::GetKey: the keys either
+  // side, the position lerped and the rotation slerped), each key's own position (GetFrame only
+  // records the "valid" flags), nothing taken off the root; then the parent chain.
+
+  // Ticks into a track at timeMs: looping wraps at the loop's end, else the time stops there.
+  function clipTick(timeMs, tps, loopTicks, loop) {
+    const tick = Math.max(0, (timeMs * tps) / 1000);
+    if (loopTicks <= 0) return 0;
+    return loop ? tick % loopTicks : Math.min(tick, loopTicks);
+  }
+
+  // D3DXQuaternionSlerp's rule (in doubles): the shorter way round, plain lerp when nearly equal.
+  function slerp(q, a, b, t, out) {
+    let dot = 0;
+    for (let j = 0; j < 4; j++) dot += q[a + j] * q[b + j];
+    let s0 = 1 - t, s1 = t;
+    if (dot < 0) { s1 = -t; dot = -dot; }
+    if (1 - dot > 0.001) {
+      const theta = Math.acos(dot), sin = Math.sin(theta);
+      s0 = Math.sin(theta * s0) / sin;
+      s1 = Math.sin(theta * s1) / sin;
+    }
+    for (let j = 0; j < 4; j++) out[j] = s0 * q[a + j] + s1 * q[b + j];
+  }
+
+  // A track at tick: { pos, rot }, or null without keys. On a key exactly, that key as it is.
+  function keyAt(track, tick) {
+    const { times, positions: P, rotations: R } = track, n = times.length;
+    if (!n) return null;
+    const i = keyBefore(times, tick);
+    const pos = [P[i * 3], P[i * 3 + 1], P[i * 3 + 2]], rot = [R[i * 4], R[i * 4 + 1], R[i * 4 + 2], R[i * 4 + 3]];
+    if (i + 1 >= n || tick <= times[i] || times[i + 1] === times[i]) return { pos, rot };
+    const t = (tick - times[i]) / (times[i + 1] - times[i]);
+    for (let j = 0; j < 3; j++) pos[j] = (P[(i + 1) * 3 + j] - P[i * 3 + j]) * t + P[i * 3 + j];
+    slerp(R, i * 4, (i + 1) * 4, t, rot);
+    return { pos, rot };
+  }
+
+  // A bone's local matrix from a key: the quaternion's conjugate (a track's rotation is the transpose
+  // of the frm's: poseMatrices), position t.
+  function keyMatrix(rot, t) {
+    let [x, y, z, w] = rot;
+    const l = Math.hypot(x, y, z, w) || 1;
+    x /= -l; y /= -l; z /= -l; w /= l;
+    return new Float64Array([
+      1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w), t[0],
+      2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w), t[1],
+      2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y), t[2],
+      0, 0, 0, 1]);
+  }
+
+  // Each bone's posed world (bone -> framework space) at timeMs (ms from the clip's start; loop
+  // false: the last frame holds): row-major Float64Array(16) a bone. Bones past the joint tracks, or
+  // whose track has no keys, keep their bind local.
+  function posedBoneWorlds(bones, animation, timeMs, loop) {
+    const h = animation.header, tps = h.ticksPerSecond || 4800, loopTicks = (h.endFrame - h.startFrame) * h.ticksPerFrame, world = [];
+    return bones.map((b, i) => {
+      const track = i < h.jointCount ? animation.tracks[i] : null;
+      const k = track ? keyAt(track, clipTick(timeMs, tps, track.ticksPerLoop || loopTicks, loop !== false)) : null;
+      const local = k ? keyMatrix(k.rot, k.pos) : b.local, parent = b.parent >= 0 ? world[b.parent] : undefined;
+      return (world[i] = parent ? mul4(parent, local) : local);
+    });
+  }
+
+  // Each bone's posed world x inverse(bind world) at timeMs: what a part placed on that bone (bind
+  // world x minor x v, a mesh's boneIndex) is multiplied by. A prop's instance matrix is then its
+  // placement (region3d.js propMatrix) x this. The clock is the prop's own: a looping clip's time
+  // wraps at the clip's length (animationMs) before the tracks are sampled, one that doesn't loop
+  // stops there. Row-major Float64Array(16) a bone; inverse: the bones' inverse bind worlds when kept
+  // (boneDeltas makes them otherwise).
+  function boneDeltas(bones, animation, timeMs, loop, inverse) {
+    const length = animationMs(animation), t = Math.max(0, timeMs);
+    const world = posedBoneWorlds(bones, animation, loop === false ? Math.min(t, length) : length > 0 ? t % length : 0, loop);
+    return world.map((w, i) => mul4(w, inverse ? inverse[i] : invert4(bones[i].world)));
+  }
+
+  // Whether every track holds one pose: such an animation never moves anything (pose it once).
+  function staticAnimation(animation) {
+    return animation.tracks.every((t) => {
+      for (let i = 1; i < t.times.length; i++) {
+        for (let c = 0; c < 3; c++) if (t.positions[i * 3 + c] !== t.positions[c]) return false;
+        for (let c = 0; c < 4; c++) if (t.rotations[i * 4 + c] !== t.rotations[c]) return false;
+      }
+      return true;
+    });
+  }
+
+  // A clip's loop in ms (CAnimation::GetTimePerLoop): (end frame - start frame) x ticks a frame.
+  const animationMs = (a) => ((a.header.endFrame - a.header.startFrame) * a.header.ticksPerFrame * 1000) / (a.header.ticksPerSecond || 4800);
 
   function indexOf(d, pat, from) {
     outer: for (let i = from; i + pat.length <= d.length; i++) {
@@ -1344,7 +2201,8 @@
   // after they're gathered or used) have no model of the class's name: their .set names each
   // state's models (setModels), drawn together on that state's framework (gfx/scene/ first, then
   // gfx/char/: the undersea mythril ore's). No state ('single'): the .set's first. Shared by every
-  // prop of that class and state.
+  // prop of that class and state. { file, meshes, hidden, skeleton, bones, animation }: bones and
+  // animation, and each mesh's boneIndex, are withAnimation's.
   async function propModel(packs, cls, out, state) {
     state = (state || 'single').toLowerCase();
     return packs.once('propmodel:' + cls.name + ':' + state, async () => {
@@ -1358,7 +2216,7 @@
         const skel = skels[state] || skels.single || Object.values(skels)[0] || null;
         if (skel) skel.path = setPath;
         const m = await convertMesh(packs, p, skel && skel.size ? skel : null, out, false, setD && setStatics(setD, state));
-        if (m && m.meshes.length) return m;
+        if (m && m.meshes.length) return withAnimation(packs, cls.name, m, skel, setD, state);
       }
       for (const setPath of sceneFirst(bases.set.get(cls.name))) {
         const d = await packs.read(setPath), models = setModels(d, bases.pmg), states = Object.keys(models);
@@ -1380,7 +2238,7 @@
           all.meshes.push(...m.meshes);
           all.hidden += m.hidden;
         }
-        if (all.meshes.length) return all;
+        if (all.meshes.length) return withAnimation(packs, cls.name, all, skel, d, state);
       }
       return null;
     });
@@ -1415,16 +2273,35 @@
   // product); the second stage scales that by the material's gloss map (x4 or x2, read by the way
   // the surface faces the light: Gloss, or the view: Sphere), which is where the lit and the shaded
   // sides come from. A second stage on the shadow map counts as unshadowed (x1).
-  // { mat, unlit }: unlit materials take the instance color (partColor).
+  // { mat, unlit, override }: unlit materials, and lit ones drawn by litMaterial (override), take the
+  // instance color (partColor).
   // partAlpha: the part's own see-through flag (parsePmg's alpha). On an opaque material (a light
   // shaft modelled with the wall's texture) the part is still drawn blended by its vertex alpha, behind
   // nothing it hides: alpha blending, no depth writes, the alpha test only cutting what is fully clear.
+  // light: the region's main light (litUniforms), from the region walker: lit parts (rs.mainLight)
+  // whose render state litMaterial can draw are lit by it as the client lights them; without it (the
+  // prop pages' viewer) they keep the scene's lights.
   const STAGE_OPS = { ADDSIGNED: 0, MODULATE2X: 1, MODULATE: 2, SELECTARG1: 3, MODULATE4X: 4, ADD: 5, SELECTARG2: 6 };
   function blendPart(T, mat, rs) {
     if (rs && rs.blend && !(rs.blend[0] === 'ONE' && rs.blend[1] === 'ZERO')) return;
     mat.transparent = true; mat.blending = T.NormalBlending; mat.depthWrite = false; mat.alphaTest = 1.5 / 255;
   }
-  function propMaterial(T, rs, map, gloss, partAlpha) {
+  function propMaterial(T, rs, map, gloss, partAlpha, light) {
+    if (rs && rs.mainLight && light && litStages(rs, gloss)) {
+      // Lit by the main light as the client lights them. The vertex colors are the D3D diffuse (or
+      // whichever color the state takes from them), after CRC_Mesh::ColorOverride: the client scales
+      // every prop mesh's vertex colors by (the prop's color + 1) / 512, lit or not (the framework's
+      // mesh linking calls it for each mesh, with no check of the material: Renderer2D
+      // pleione__CRC_Mesh.cpp ColorOverride, _unnamed_005.cpp FUN_100e6e95; terrain blocks always
+      // get b1 to b9, PleioneD CPropEntity::CreateTerrainBlock), so the white of a terrain block comes
+      // to the ground's 0x80.
+      // The state's blending, depth and alpha test as written: the alpha is the stages' (a terrain
+      // block's gloss states take the vertex alpha, their texture's alpha being the specular mask).
+      const mat = litMaterial(T, rs, map, light, { partAlpha, modifier: gloss });
+      applyRS(T, mat, rs);
+      if (partAlpha) blendPart(T, mat, rs);
+      return { mat, unlit: false, override: true };
+    }
     if (!(rs && !rs.mainLight)) {
       // Lit parts (the ground pieces under buildings, terrain blocks: they take the main light like
       // the ground) carry white vertex colors where the ground's points carry 0x80: white is their
@@ -1445,13 +2322,20 @@
     gloss = rs.gloss ? gloss : null;
     const glossMode = gloss && (rs.op1 === 'MODULATE4X' || rs.op1 === 'MODULATE2X') ? (/sphere/i.test(rs.tc1) ? 1 : /gloss/i.test(rs.tc1) ? 2 : 0) : 0;
     const glossScale = rs.op1 === 'MODULATE4X' ? '4.0' : '2.0';
+    // In the walker (a light given), the atmosphere's Global color on parts whose material takes it.
+    const glb = !!(light && rs.glbOvr);
+    // In the walker, Gloss coordinates against its main light's direction (WALKER_TOWARD).
+    const sun = !!(light && glossMode === 2);
     const mat = new T.MeshLambertMaterial({ map, vertexColors: true, side: T.DoubleSide });
     mat.defines = { MW_OP: map ? op : 6 };
     if (glossMode) mat.defines.MW_GLOSS = glossMode;
-    mat.customProgramCacheKey = () => 'mwr' + (map ? op : 6) + (texAlpha ? 't' : '') + glossMode + glossScale;
+    if (glb) mat.defines.MW_GLB = 1;
+    mat.customProgramCacheKey = () => 'mwr' + (map ? op : 6) + (texAlpha ? 't' : '') + glossMode + glossScale + (glb ? 'g' : '') + (sun ? 's' : '');
     mat.onBeforeCompile = (s) => {
       if (glossMode) s.uniforms.mwGloss = { value: gloss };
-      s.fragmentShader = (glossMode ? 'uniform sampler2D mwGloss;\n' : '') + s.fragmentShader;
+      if (glb) s.uniforms.mwGlb = GLOBAL_TINT;
+      if (sun) s.uniforms.mwToward = WALKER_TOWARD;
+      s.fragmentShader = (glossMode ? 'uniform sampler2D mwGloss;\n' : '') + (glb ? 'uniform vec3 mwGlb;\n' : '') + (sun ? 'uniform vec3 mwToward;\n' : '') + s.fragmentShader;
       s.fragmentShader = s.fragmentShader
         .replace('#include <color_fragment>', '#if defined( USE_COLOR_ALPHA )\n vec3 mwD = vColor.rgb;' + (texAlpha ? '' : ' diffuseColor.a *= vColor.a;') + '\n#else\n vec3 mwD = vec3( 0.5 );\n#endif')
         .replace('#include <normal_fragment_begin>', 'float faceDirection = gl_FrontFacing ? 1.0 : - 1.0;\nvec3 normal = normalize( vNormal );\nvec3 nonPerturbedNormal = normal;')
@@ -1472,10 +2356,11 @@
           '#else',
           // The world normal (the drawn space mirrors the game's y, so the light's z turns).
           ' vec3 mwN = normalize( ( vec4( normal, 0.0 ) * viewMatrix ).xyz );',
-          ' vec2 mwG = vec2( 0.0, 0.5 + 0.49 * dot( mwN, normalize( vec3( -0.5, -1.0, 0.559 ) ) ) );',
+          ' vec2 mwG = vec2( 0.0, 0.5 + 0.49 * dot( mwN, ' + (sun ? '-mwToward' : 'normalize( vec3( -0.5, -1.0, 0.559 ) )') + ' ) );',
           '#endif',
           ' mwC = clamp( ' + glossScale + ' * texture2D( mwGloss, mwG ).rgb * mwC, 0.0, 1.0 );',
           '#endif',
+          '#ifdef MW_GLB', ' mwC *= mwGlb;', '#endif',
           'outgoingLight = mwC;',
           '#include <opaque_fragment>'].join('\n'));
     };
@@ -1495,6 +2380,134 @@
     const m = /(\d)/.exec(colormap || ''), n = m ? +m[1] : 0;
     const c = n >= 1 && n <= 9 && colors && colors[n - 1] != null ? colors[n - 1] : 0xffffff;
     return [(((c >>> 16) & 255) + 1) / 512, (((c >>> 8) & 255) + 1) / 512, ((c & 255) + 1) / 512];
+  }
+
+  // ======================================================================================
+  // Materials that receive the main light (the ground, terrain blocks), for the region walker
+  // ======================================================================================
+  // The client draws a material whose ReceiveMainLight is set with its one directional light, the
+  // main light, switched on (rendering_order::Apply calls CRenderStateMgr::EnableMainLight with the
+  // material's ReceiveMainLight: Renderer2D pleione__rendering_order.cpp), under the render state's
+  // own D3D9 fixed-function lighting (summarizeRenderState's lighting: the ground's rs_terrain and
+  // rs_terrain_gloss, the terrain blocks' rs_terrain_obj). D3D9 lights each vertex:
+  //   color = saturate(emissive + ambient x (D3DRS_AMBIENT + the light's ambient)
+  //                    + diffuse x the light's diffuse x max(0, N . toward the light)),
+  //   alpha = the diffuse's alpha,
+  // each of emissive, ambient and diffuse being the vertex color (D3DMCS_COLOR1) or the state's
+  // material color, as the state says; then each pixel runs the state's texture stages on it
+  // (litCascade). The ground's states take the vertex color as the diffuse and white as the ambient:
+  // level ground comes out texture x 4 x (the light's ambient + 0x80 x its diffuse x 0.8).
+  // There is no specular: the client reads rs_misc's Specular but never sets D3DRS_SPECULARENABLE
+  // (CRenderStateMgr::SetRenderState(render_state)), and these meshes carry no specular color, so a
+  // stage's SPECULAR is black. A stage reading the shadow target (TexCoord Shadow) reads its clear
+  // color, 0x808080 (CRendererContext and CShadowBlur clear it so; the walker casts no shadows): x2
+  // on MODULATE2X is neutral. The light: litUniforms (region3d.js regionLight fills it).
+  const LIT_COLOR_OPS = new Set(['MODULATE', 'MODULATE2X', 'MODULATE4X', 'ADD', 'ADDSIGNED', 'SELECTARG1', 'SELECTARG2',
+    'MODULATEALPHA_ADDCOLOR', 'MODULATEINVALPHA_ADDCOLOR']);
+  const LIT_ALPHA_OPS = new Set(['MODULATE', 'MODULATE2X', 'MODULATE4X', 'ADD', 'ADDSIGNED', 'SELECTARG1', 'SELECTARG2']);
+  const LIT_ARGS = new Set(['TEXTURE', 'DIFFUSE', 'CURRENT', 'SPECULAR']);
+  // The arguments an op reads.
+  const litArgs = (op, a1, a2) => (op === 'SELECTARG1' ? [a1] : op === 'SELECTARG2' ? [a2] : [a1, a2]);
+  // The stages that run (up to the first DISABLE, as D3D9 stops there) when litMaterial can draw the
+  // state: lighting on, colors from the vertex or the material, the ops above, a texture read only as
+  // the material's own on the first stage (TexCoord Vertex) or the shadow target (TexCoord Shadow).
+  // Null otherwise (gloss and sphere maps, TEMP, TFACTOR: those keep the scene's lights).
+  // modifier: the part has its material's GlossTexture to give stage 1 (readsModifier).
+  function litStages(rs, modifier) {
+    const L = rs && rs.lighting;
+    if (!L || !rs.stages) return null;
+    if ([L.diffuseSrc, L.ambientSrc, L.emissiveSrc].some((s) => s !== 'COLOR1' && s !== 'MATERIAL')) return null;
+    const end = rs.stages.findIndex((s) => s[0] === 'DISABLE');
+    const run = end < 0 ? rs.stages : rs.stages.slice(0, end);
+    const mod = !!modifier && readsModifier(rs);
+    const ok = run.length && run.every(([op, a1, a2, aop, aa1, aa2, tc], i) => LIT_COLOR_OPS.has(op) && LIT_ALPHA_OPS.has(aop) &&
+      litArgs(op, a1, a2).concat(litArgs(aop, aa1, aa2)).every((a) => LIT_ARGS.has(a) &&
+        (a !== 'TEXTURE' || tc === 'Shadow' || (i === 0 && tc === 'Vertex') || (i === 1 && tc === 'Vertex' && mod))));
+    return ok ? run : null;
+  }
+  // Whether stage 1 reads the material's GlossTexture as a plain texture at the mesh's UVs. The client
+  // binds the content texture to stage 0, then (rendering_order::SetModifierTexture, debug Renderer2D
+  // 1002d4d5) the shadow target where the state receives shadows (a TexCoord Shadow stage), else the
+  // material's GlossTexture to stage 1. rs_terrain_obj_cs does that (stage 1: MODULATE2X TEXTURE
+  // CURRENT): town walls and fountains (Dunbarton's square). Found by G13Web's check against the game.
+  function readsModifier(rs) {
+    if (!rs || !rs.gloss || !rs.stages || rs.stages.some((s) => s[6] === 'Shadow')) return false;
+    const end = rs.stages.findIndex((s) => s[0] === 'DISABLE');
+    const s = (end < 0 ? rs.stages : rs.stages.slice(0, end))[1];
+    return !!s && s[6] === 'Vertex' && litArgs(s[0], s[1], s[2]).concat(litArgs(s[3], s[4], s[5])).includes('TEXTURE');
+  }
+  // The stages as GLSL (D3D9's D3DTOP_* formulas, each stage clamped to 0..1): mwCur from mwTex (the
+  // texture), mwLit (DIFFUSE) and the previous stage (CURRENT; the diffuse on the first). alphaDiffuse:
+  // the final alpha comes from the vertex (DIFFUSE) somewhere along the way.
+  function litCascade(run) {
+    const lines = ['vec4 mwCur = mwLit;'];
+    let alphaDiffuse = true;
+    run.forEach(([op, a1, a2, aop, aa1, aa2, tc], i) => {
+      const arg = (a) => (a === 'TEXTURE' ? (tc === 'Shadow' ? 'vec4( vec3( 128.0 / 255.0 ), 1.0 )' : i === 1 ? 'mwTex1' : 'mwTex')
+        : a === 'DIFFUSE' ? 'mwLit' : a === 'SPECULAR' ? 'vec4( 0.0 )' : 'mwP' + i);
+      const f = (o, x, y, p) => {
+        const X = arg(x) + '.' + p, Y = arg(y) + '.' + p;
+        return o === 'MODULATE' ? X + ' * ' + Y : o === 'MODULATE2X' ? '2.0 * ' + X + ' * ' + Y : o === 'MODULATE4X' ? '4.0 * ' + X + ' * ' + Y
+          : o === 'ADD' ? X + ' + ' + Y : o === 'ADDSIGNED' ? X + ' + ' + Y + ' - 0.5' : o === 'SELECTARG1' ? X : o === 'SELECTARG2' ? Y
+          : o === 'MODULATEALPHA_ADDCOLOR' ? X + ' + ' + arg(x) + '.a * ' + Y : X + ' + ( 1.0 - ' + arg(x) + '.a ) * ' + Y;
+      };
+      lines.push('vec4 mwP' + i + ' = mwCur;',
+        'mwCur.rgb = clamp( ' + f(op, a1, a2, 'rgb') + ', 0.0, 1.0 );',
+        'mwCur.a = clamp( ' + f(aop, aa1, aa2, 'a') + ', 0.0, 1.0 );');
+      const used = litArgs(aop, aa1, aa2);
+      alphaDiffuse = used.includes('DIFFUSE') || (used.includes('CURRENT') && alphaDiffuse);
+    });
+    return { code: lines.join('\n'), alphaDiffuse };
+  }
+  const glslVec4 = (c) => 'vec4( ' + c.map((x) => (+x || 0).toFixed(6)).join(', ') + ' )';
+  // A lit material (rs.lighting, litStages) lit by `light` (litUniforms). The lighting runs per vertex,
+  // as D3D9's does (Gouraud), on the stored normals (no turning for back faces: the client's states
+  // cull or draw both sides with the same normal). opts.partAlpha: the part is see-through by its vertex
+  // alpha (propMaterial); opts.modifier: the material's GlossTexture, for a state whose stage 1 reads it
+  // (readsModifier), sampled at the mesh's UVs as mwTex1.
+  function litMaterial(T, rs, map, light, opts) {
+    const o = opts || {}, L = rs.lighting, mod = !!(o.modifier && readsModifier(rs)), run = litStages(rs, mod);
+    const mat = new T.MeshLambertMaterial({ map, vertexColors: true, side: T.DoubleSide });
+    // COLORVERTEX off makes every color the material's.
+    const color = (src, m) => (L.colorVertex && src === 'COLOR1' ? 'mwVc' : glslVec4(m));
+    const g = L.global;
+    const vertex = [
+      '#if defined( USE_COLOR_ALPHA )', ' vec4 mwVc = vColor;', '#elif defined( USE_COLOR ) || defined( USE_INSTANCING_COLOR )',
+      ' vec4 mwVc = vec4( vColor, 1.0 );', '#else', ' vec4 mwVc = vec4( 1.0 );', '#endif',
+      'vec3 mwN = normalize( transformedNormal );',
+      'float mwNL = max( dot( mwN, normalize( ( viewMatrix * vec4( mwLightToward, 0.0 ) ).xyz ) ), 0.0 );',
+      'vec4 mwCd = ' + color(L.diffuseSrc, L.diffuse) + ';',
+      'vec3 mwCa = ' + color(L.ambientSrc, L.ambient) + '.rgb;',
+      'vec3 mwCe = ' + color(L.emissiveSrc, L.emissive) + '.rgb;',
+      'vec3 mwGa = ' + glslVec4([((g >>> 16) & 255) / 255, ((g >>> 8) & 255) / 255, (g & 255) / 255, 0]) + '.rgb;',
+      'mwLit = vec4( clamp( mwCe + mwCa * ( mwGa + mwLightAmbient ) + mwCd.rgb * mwLightDiffuse * mwNL, 0.0, 1.0 ), mwCd.a );',
+    ].join('\n');
+    const { code, alphaDiffuse } = litCascade(run);
+    const alpha = 'diffuseColor.a = mwCur.a;' + (o.partAlpha && !alphaDiffuse ? '\n#if defined( USE_COLOR_ALPHA )\n diffuseColor.a *= vColor.a;\n#endif' : '');
+    const key = 'mwlit|' + (mod ? 'm|' : '') + vertex + '|' + code + '|' + alpha;
+    mat.customProgramCacheKey = () => key;
+    const tex1 = mod ? ' vec4 mwTex1 = texture2D( mwModifier, vMapUv );\n' : '';
+    mat.onBeforeCompile = (s) => {
+      s.uniforms.mwLightAmbient = light.ambient;
+      s.uniforms.mwLightDiffuse = light.diffuse;
+      s.uniforms.mwLightToward = light.toward;
+      if (mod) s.uniforms.mwModifier = { value: o.modifier };
+      s.vertexShader = 'uniform vec3 mwLightAmbient;\nuniform vec3 mwLightDiffuse;\nuniform vec3 mwLightToward;\nvarying vec4 mwLit;\n' +
+        s.vertexShader.replace('#include <fog_vertex>', '#include <fog_vertex>\n' + vertex);
+      s.fragmentShader = 'varying vec4 mwLit;\n' + (mod ? 'uniform sampler2D mwModifier;\n' : '') + s.fragmentShader
+        .replace('#include <map_fragment>', '#ifdef USE_MAP\n vec4 mwTex = texture2D( map, vMapUv );\n' + tex1 +
+          '#else\n vec4 mwTex = vec4( 1.0 );\n' + (mod ? ' vec4 mwTex1 = vec4( 1.0 );\n' : '') + '#endif')
+        .replace('#include <color_fragment>', code + '\n' + alpha)
+        .replace('#include <opaque_fragment>', 'outgoingLight = mwCur.rgb;\n#include <opaque_fragment>');
+    };
+    return mat;
+  }
+  // The main light's uniforms, shared by every lit material (changing them recompiles nothing):
+  // l = { ambient, diffuse: the D3DLIGHT9's colors [r, g, b], toward: toward the light in the drawn
+  // space [x, y, z] }.
+  function litUniforms(T, l) {
+    return { ambient: { value: new T.Vector3(...l.ambient) }, diffuse: { value: new T.Vector3(...l.diffuse) },
+      toward: { value: new T.Vector3(...l.toward).normalize() } };
   }
 
   // ======================================================================================
@@ -1591,6 +2604,37 @@
   }
   async function chooseFolder() {
     return useFolder(await root.showDirectoryPicker({ id: 'mabinogi', mode: 'read' }));
+  }
+  // The game folder with write access, for saving a file into it (a map download goes to data\...): asked
+  // for from a click, before anything slow, as the browser wants (requestPermission needs the click's
+  // activation). The kept folder, allowed to write; else one picked now, which must be the game folder (it
+  // has the package folder) and is kept. Null where the browser can't write to folders (the page then
+  // downloads as usual); an AbortError when the reader cancels; an Error when the folder isn't the game's.
+  async function writableGameFolder() {
+    if (!root.showDirectoryPicker) return null;
+    let handle = await idbGet('folder').catch(() => null);
+    if (handle) {
+      const ok = (await handle.queryPermission({ mode: 'readwrite' }).catch(() => 'denied')) === 'granted' ||
+        (await handle.requestPermission({ mode: 'readwrite' }).catch(() => 'denied')) === 'granted';
+      if (ok) return handle;
+    }
+    handle = await root.showDirectoryPicker({ id: 'mabinogi', mode: 'readwrite' });
+    if (!(await packFilesIn(handle).catch(() => [])).length) throw new Error('That isn\'t the Mabinogi folder: it has no package folder.');
+    await idbSet('folder', handle).catch(() => {});
+    return handle;
+  }
+  // Writes blob into folder at path ('data/gfx/gui/map_jpg/minimap_x.jpg'), making the folders on the way
+  // and replacing a file already there. Returns where it went, as the reader sees it
+  // ('MabiPro\data\gfx\gui\map_jpg\minimap_x.jpg').
+  async function writeIntoFolder(folder, path, blob) {
+    const parts = String(path).replace(/\\/g, '/').split('/').filter(Boolean), name = parts.pop();
+    let dir = folder;
+    for (const p of parts) dir = await dir.getDirectoryHandle(p, { create: true });
+    const file = await dir.getFileHandle(name, { create: true });
+    const w = await file.createWritable();
+    await w.write(blob);
+    await w.close();
+    return [folder.name, ...parts, name].join('\\');
   }
   // A folder handle the page has (picked, or kept and allowed) as the game folder: kept for later.
   async function useFolder(handle) {
@@ -1726,6 +2770,140 @@
   function hexRgb(hex) {
     const n = parseInt((hex || '#808080').slice(1), 16);
     return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
+  }
+
+  // ======================================================================================
+  // Character materials (the viewers and makeCreature)
+  // ======================================================================================
+
+  // A texture as the client samples it: linear, no mipmaps (MipFilter NONE), addressed as the
+  // render state's first sampler says (CLAMP on characters, monsters and items); gloss maps WRAP.
+  // img: decodeDds's; info: the texture's texinfo.
+  function characterTexture(T, img, info) {
+    const t = new T.DataTexture(img.px, img.w, img.h);
+    const addr = (info && info.rs && info.rs.addr) || ['WRAP', 'WRAP'];
+    const wrap = (a) => (a === 'CLAMP' ? T.ClampToEdgeWrapping : a === 'MIRROR' ? T.MirroredRepeatWrapping : T.RepeatWrapping);
+    t.wrapS = wrap(addr[0]); t.wrapT = wrap(addr[1]);
+    t.magFilter = T.LinearFilter;
+    t.minFilter = T.LinearFilter;
+    t.generateMipmaps = false;
+    t.flipY = false;    // D3D UVs: v = 0 is the first row
+    t.needsUpdate = true;
+    return t;
+  }
+
+  // Our own choice, not the game's render state: a part on an opaque state whose alpha is the
+  // texture's (not rs.vertexAlpha) and whose vertex color is all black with alpha under 255 (the HP
+  // 300 potion's bottle, alpha 0~76 around the red inside; 46 parts in all) is a "shell", drawn
+  // see-through, in its color at its vertex alpha (at least a little), so the potion shows inside
+  // its glass.
+  function isShell(m, rs) {
+    if ((rs && rs.vertexAlpha) || (rs && rs.blend && !(rs.blend[0] === 'ONE' && rs.blend[1] === 'ZERO')) || !m.col || !m.col.length) return false;
+    let rgb = 0, a = 0;
+    for (let i = 0; i < m.col.length; i += 4) { rgb = Math.max(rgb, m.col[i], m.col[i + 1], m.col[i + 2]); a = Math.max(a, m.col[i + 3]); }
+    return rgb === 0 && a < 255;
+  }
+
+  // makeCreature's GPU skinning: three.js's own skinning chunks (a mesh flagged isSkinnedMesh gets
+  // them), with bindSkin's seam bones folded into the vertices. A seam bone is its bone's matrix M
+  // after a move o, and M x (v + o) is the same place, so each influence's move rides on the vertex
+  // (mwSeamX, Y, Z: the moves' x, y and z for influences 1-4; 0 for a plain bone) and the bone
+  // texture holds only the skeleton's bones and the identity. The bind matrix is the identity.
+  const SEAM_ATTRIBUTES = 'attribute vec4 mwSeamX;\nattribute vec4 mwSeamY;\nattribute vec4 mwSeamZ;\n';
+  const SEAM_SKINNING = ['#ifdef USE_SKINNING',
+    ' vec4 skinned = boneMatX * vec4( transformed + vec3( mwSeamX.x, mwSeamY.x, mwSeamZ.x ), 1.0 ) * skinWeight.x;',
+    ' skinned += boneMatY * vec4( transformed + vec3( mwSeamX.y, mwSeamY.y, mwSeamZ.y ), 1.0 ) * skinWeight.y;',
+    ' skinned += boneMatZ * vec4( transformed + vec3( mwSeamX.z, mwSeamY.z, mwSeamZ.z ), 1.0 ) * skinWeight.z;',
+    ' skinned += boneMatW * vec4( transformed + vec3( mwSeamX.w, mwSeamY.w, mwSeamZ.w ), 1.0 ) * skinWeight.w;',
+    ' transformed = skinned.xyz;', '#endif'].join('\n');
+
+  // A character, monster or item part's material. m: the part (texture, colormap, col); rs: its
+  // texture's render state; map: its texture; textureOf(name): another texture ('gloss:' + name for
+  // a gloss map); skinned: for makeCreature (SEAM_SKINNING). The dye is the material's color,
+  // userData.slot which one it takes (slotOf).
+  function characterMaterial(T, m, rs, map, textureOf, skinned) {
+    const op = rs && rs.op in OPS ? OPS[rs.op] : 0;
+    // Reflective glass (potions: rs_useGlossMapSphereAdd, added onto what's behind): its texture
+    // is a mostly black highlight map read by the way the surface faces (a sphere map), so the
+    // glass is clear but for a faint tint of its color and the highlights.
+    const glass = !!(rs && /sphereadd/i.test(rs.rs || '') && rs.blend && rs.blend[1] === 'ONE');
+    // The vertex alpha counts only where the render state's alpha takes it (rs.vertexAlpha:
+    // effects, alpha-blend); elsewhere the alpha is the texture's alone, so parts with low vertex
+    // alpha (potion bottles and corks, tights, ghost costumes) still show. Not on shells (isShell).
+    const shell = isShell(m, rs), texAlpha = !(rs && rs.vertexAlpha) && !shell;
+    // The second stage: the material's gloss map, MODULATE4X, at Sphere coordinates (the view-space
+    // normal) or Gloss ones (the world normal against the main light). Not on glass or shells.
+    const gloss = !glass && !shell && rs && rs.op1 === 'MODULATE4X' && rs.gloss ? textureOf('gloss:' + rs.gloss) : null;
+    if (gloss) { gloss.wrapS = gloss.wrapT = T.RepeatWrapping; }
+    const glossMode = gloss ? (/sphere/i.test(rs.tc1) ? 1 : 2) : 0;
+    // The walker's creatures (skinned): the atmosphere's Global color where the material takes it.
+    const glb = !!(skinned && rs && rs.glbOvr);
+    // The walker's creatures: Gloss coordinates against its main light's direction (WALKER_TOWARD).
+    const sun = !!(skinned && glossMode === 2);
+    const mat = new T.MeshLambertMaterial({ map, vertexColors: true, side: T.DoubleSide, alphaTest: 0.5 });
+    mat.defines = { MW_OP: glass ? 6 : shell ? 7 : op };
+    if (glossMode) mat.defines.MW_GLOSS = glossMode;
+    if (glb) mat.defines.MW_GLB = 1;
+    mat.customProgramCacheKey = () => 'mw' + (glass ? 6 : shell ? 7 : op) + (texAlpha ? 't' : '') + glossMode + (skinned ? 'k' : '') + (glb ? 'g' : '') + (sun ? 's' : '');
+    // Shaded as the client shades these parts, with no lights (their materials don't receive
+    // the main light, and ambient is 0): the diffuse is the vertex color (an emissive) times the
+    // dye, (color + 1) / 512 as CRC_Mesh::ColorOverride has it; the first stage mixes in the
+    // texture; the gloss stage scales the result by 4 x the gloss map (0x80 is neutral).
+    mat.onBeforeCompile = (s) => {
+      if (gloss) s.uniforms.mwGloss = { value: gloss };
+      if (glb) s.uniforms.mwGlb = GLOBAL_TINT;
+      if (sun) s.uniforms.mwToward = WALKER_TOWARD;
+      if (skinned) s.vertexShader = SEAM_ATTRIBUTES + s.vertexShader.replace('#include <skinning_vertex>', SEAM_SKINNING);
+      s.fragmentShader = (gloss ? 'uniform sampler2D mwGloss;\n' : '') + (glb ? 'uniform vec3 mwGlb;\n' : '') + (sun ? 'uniform vec3 mwToward;\n' : '') + s.fragmentShader;
+      if (shell) {
+        s.fragmentShader = s.fragmentShader.replace('#include <color_fragment>',
+          '#if defined( USE_COLOR_ALPHA )\n diffuseColor.a *= max( vColor.a, 0.22 );\n#endif\nvec3 mwD = diffuseColor.rgb * 0.5;');
+      } else {
+        s.fragmentShader = s.fragmentShader.replace('#include <color_fragment>', [
+          '#if defined( USE_COLOR_ALPHA )', ' vec3 mwV = vColor.rgb;' + (texAlpha ? '' : ' diffuseColor.a *= vColor.a;'),
+          '#elif defined( USE_COLOR )', ' vec3 mwV = vColor;', '#else', ' vec3 mwV = vec3( 1.0 );', '#endif',
+          'vec3 mwD = mwV * ( diffuseColor.rgb * 255.0 + 1.0 ) / 512.0;'].join('\n'));
+      }
+      // The stored normals as they are, as the game (D3D fixed function, cull none) uses them:
+      // three.js turns the normal around on back faces.
+      s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>',
+        'float faceDirection = gl_FrontFacing ? 1.0 : - 1.0;\nvec3 normal = normalize( vNormal );\nvec3 nonPerturbedNormal = normal;');
+      s.fragmentShader = s.fragmentShader
+        .replace('#include <map_fragment>', '#ifdef USE_MAP\n vec4 mwTex = texture2D( map, vMapUv );\n diffuseColor.a *= mwTex.a;\n#endif')
+        .replace('#include <opaque_fragment>', [
+          'vec3 mwC = mwD;',
+          '#ifdef USE_MAP',
+          '#if MW_OP == 6', ' mwC = clamp( mwD * 0.44 + texture2D( map, normal.xy * 0.5 + 0.5 ).rgb, 0.0, 1.0 );',
+          '#elif MW_OP == 7', ' mwC = clamp( mwD, 0.0, 1.0 );',
+          '#elif MW_OP == 0', ' mwC = clamp( mwTex.rgb + mwD - 0.5, 0.0, 1.0 );',
+          '#elif MW_OP == 1', ' mwC = clamp( 2.0 * mwTex.rgb * mwD, 0.0, 1.0 );',
+          '#elif MW_OP == 2', ' mwC = mwTex.rgb * mwD;',
+          '#elif MW_OP == 3', ' mwC = mwTex.rgb;',
+          '#elif MW_OP == 4', ' mwC = clamp( 4.0 * mwTex.rgb * mwD, 0.0, 1.0 );',
+          '#else', ' mwC = clamp( mwTex.rgb + mwD, 0.0, 1.0 );',
+          '#endif', '#endif',
+          '#ifdef MW_GLOSS',
+          '#if MW_GLOSS == 1',
+          ' vec2 mwG = vec2( 0.51 + 0.49 * normal.x, 0.51 - 0.49 * normal.y );',
+          '#else',
+          ' vec3 mwN = normalize( ( vec4( normal, 0.0 ) * viewMatrix ).xyz );',
+          ' vec2 mwG = vec2( 0.0, 0.5 + 0.49 * dot( mwN, ' + (sun ? '-mwToward' : 'normalize( vec3( -0.5, -1.0, -0.559 ) )') + ' ) );',
+          '#endif',
+          ' mwC = clamp( 4.0 * texture2D( mwGloss, mwG ).rgb * mwC, 0.0, 1.0 );',
+          '#endif',
+          '#ifdef MW_GLB', ' mwC *= mwGlb;', '#endif',
+          'outgoingLight = mwC;',
+          '#include <opaque_fragment>'].join('\n'));
+    };
+    applyRS(T, mat, rs);
+    if (shell) {
+      mat.transparent = true;
+      mat.blending = T.NormalBlending;
+      mat.alphaTest = 0;
+      mat.depthWrite = false;
+    }
+    mat.userData.slot = slotOf(m.colormap);
+    return mat;
   }
 
   // ======================================================================================
@@ -2285,115 +3463,17 @@ html.mwv-lock,html.mwv-lock body{overflow:hidden!important}
       });
     }
 
-    // A texture as the client samples it: linear, no mipmaps (MipFilter NONE), addressed as the
-    // render state's first sampler says (CLAMP on characters, monsters and items); gloss maps WRAP.
+    // A texture as the client samples it (characterTexture).
     texture(name) {
-      const T = this.T, img = this.model.textures[name];
+      const img = this.model.textures[name];
       if (!img) return null;
-      if (!this.textures.has(name)) {
-        const t = new T.DataTexture(img.px, img.w, img.h);
-        const info = this.model.texinfo[name], addr = (info && info.rs && info.rs.addr) || ['WRAP', 'WRAP'];
-        const wrap = (a) => (a === 'CLAMP' ? T.ClampToEdgeWrapping : a === 'MIRROR' ? T.MirroredRepeatWrapping : T.RepeatWrapping);
-        t.wrapS = wrap(addr[0]); t.wrapT = wrap(addr[1]);
-        t.magFilter = T.LinearFilter;
-        t.minFilter = T.LinearFilter;
-        t.generateMipmaps = false;
-        t.flipY = false;    // D3D UVs: v = 0 is the first row
-        t.needsUpdate = true;
-        this.textures.set(name, t);
-      }
+      if (!this.textures.has(name)) this.textures.set(name, characterTexture(this.T, img, this.model.texinfo[name]));
       return this.textures.get(name);
     }
 
     material(m) {
-      const T = this.T;
-      const info = this.model.texinfo[m.texture], rs = info && info.rs;
-      const map = this.texture(m.texture);
-      const op = rs && rs.op in OPS ? OPS[rs.op] : 0;
-      // Reflective glass (potions: rs_useGlossMapSphereAdd, added onto what's behind): its texture
-      // is a mostly black highlight map read by the way the surface faces (a sphere map), so the
-      // glass is clear but for a faint tint of its color and the highlights.
-      const glass = !!(rs && /sphereadd/i.test(rs.rs || '') && rs.blend && rs.blend[1] === 'ONE');
-      // The vertex alpha counts only where the render state's alpha takes it (rs.vertexAlpha:
-      // effects, alpha-blend); elsewhere the alpha is the texture's alone, so parts with low vertex
-      // alpha (potion bottles and corks, tights, ghost costumes) still show.
-      let texAlpha = !(rs && rs.vertexAlpha);
-      // Our own choice, not the game's render state: a part on an opaque state whose vertex color
-      // is all black with alpha under 255 (the HP 300 potion's bottle, alpha 0~76 around the red
-      // inside; 46 parts in all) is drawn see-through, in its color at its vertex alpha (at least
-      // a little), so the potion shows inside its glass.
-      const opaqueBlend = !(rs && rs.blend && !(rs.blend[0] === 'ONE' && rs.blend[1] === 'ZERO'));
-      let shell = false;
-      if (texAlpha && opaqueBlend && m.col && m.col.length) {
-        let rgb = 0, a = 0;
-        for (let i = 0; i < m.col.length; i += 4) { rgb = Math.max(rgb, m.col[i], m.col[i + 1], m.col[i + 2]); a = Math.max(a, m.col[i + 3]); }
-        shell = rgb === 0 && a < 255;
-      }
-      if (shell) texAlpha = false;
-      // The second stage: the material's gloss map, MODULATE4X, at Sphere coordinates (the view-space
-      // normal) or Gloss ones (the world normal against the main light). Not on glass or shells.
-      const gloss = !glass && !shell && rs && rs.op1 === 'MODULATE4X' && rs.gloss ? this.texture('gloss:' + rs.gloss) : null;
-      if (gloss) { gloss.wrapS = gloss.wrapT = T.RepeatWrapping; }
-      const glossMode = gloss ? (/sphere/i.test(rs.tc1) ? 1 : 2) : 0;
-      const mat = new T.MeshLambertMaterial({ map, vertexColors: true, side: T.DoubleSide, alphaTest: 0.5 });
-      mat.defines = { MW_OP: glass ? 6 : shell ? 7 : op };
-      if (glossMode) mat.defines.MW_GLOSS = glossMode;
-      mat.customProgramCacheKey = () => 'mw' + (glass ? 6 : shell ? 7 : op) + (texAlpha ? 't' : '') + glossMode;
-      // Shaded as the client shades these parts, with no lights (their materials don't receive
-      // the main light, and ambient is 0): the diffuse is the vertex color (an emissive) times the
-      // dye, (color + 1) / 512 as CRC_Mesh::ColorOverride has it; the first stage mixes in the
-      // texture; the gloss stage scales the result by 4 x the gloss map (0x80 is neutral).
-      mat.onBeforeCompile = (s) => {
-        if (gloss) s.uniforms.mwGloss = { value: gloss };
-        s.fragmentShader = (gloss ? 'uniform sampler2D mwGloss;\n' : '') + s.fragmentShader;
-        if (shell) {
-          s.fragmentShader = s.fragmentShader.replace('#include <color_fragment>',
-            '#if defined( USE_COLOR_ALPHA )\n diffuseColor.a *= max( vColor.a, 0.22 );\n#endif\nvec3 mwD = diffuseColor.rgb * 0.5;');
-        } else {
-          s.fragmentShader = s.fragmentShader.replace('#include <color_fragment>', [
-            '#if defined( USE_COLOR_ALPHA )', ' vec3 mwV = vColor.rgb;' + (texAlpha ? '' : ' diffuseColor.a *= vColor.a;'),
-            '#elif defined( USE_COLOR )', ' vec3 mwV = vColor;', '#else', ' vec3 mwV = vec3( 1.0 );', '#endif',
-            'vec3 mwD = mwV * ( diffuseColor.rgb * 255.0 + 1.0 ) / 512.0;'].join('\n'));
-        }
-        // The stored normals as they are, as the game (D3D fixed function, cull none) uses them:
-        // three.js turns the normal around on back faces.
-        s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>',
-          'float faceDirection = gl_FrontFacing ? 1.0 : - 1.0;\nvec3 normal = normalize( vNormal );\nvec3 nonPerturbedNormal = normal;');
-        s.fragmentShader = s.fragmentShader
-          .replace('#include <map_fragment>', '#ifdef USE_MAP\n vec4 mwTex = texture2D( map, vMapUv );\n diffuseColor.a *= mwTex.a;\n#endif')
-          .replace('#include <opaque_fragment>', [
-            'vec3 mwC = mwD;',
-            '#ifdef USE_MAP',
-            '#if MW_OP == 6', ' mwC = clamp( mwD * 0.44 + texture2D( map, normal.xy * 0.5 + 0.5 ).rgb, 0.0, 1.0 );',
-            '#elif MW_OP == 7', ' mwC = clamp( mwD, 0.0, 1.0 );',
-            '#elif MW_OP == 0', ' mwC = clamp( mwTex.rgb + mwD - 0.5, 0.0, 1.0 );',
-            '#elif MW_OP == 1', ' mwC = clamp( 2.0 * mwTex.rgb * mwD, 0.0, 1.0 );',
-            '#elif MW_OP == 2', ' mwC = mwTex.rgb * mwD;',
-            '#elif MW_OP == 3', ' mwC = mwTex.rgb;',
-            '#elif MW_OP == 4', ' mwC = clamp( 4.0 * mwTex.rgb * mwD, 0.0, 1.0 );',
-            '#else', ' mwC = clamp( mwTex.rgb + mwD, 0.0, 1.0 );',
-            '#endif', '#endif',
-            '#ifdef MW_GLOSS',
-            '#if MW_GLOSS == 1',
-            ' vec2 mwG = vec2( 0.51 + 0.49 * normal.x, 0.51 - 0.49 * normal.y );',
-            '#else',
-            ' vec3 mwN = normalize( ( vec4( normal, 0.0 ) * viewMatrix ).xyz );',
-            ' vec2 mwG = vec2( 0.0, 0.5 + 0.49 * dot( mwN, normalize( vec3( -0.5, -1.0, -0.559 ) ) ) );',
-            '#endif',
-            ' mwC = clamp( 4.0 * texture2D( mwGloss, mwG ).rgb * mwC, 0.0, 1.0 );',
-            '#endif',
-            'outgoingLight = mwC;',
-            '#include <opaque_fragment>'].join('\n'));
-      };
-      applyRS(T, mat, rs);
-      if (shell) {
-        mat.transparent = true;
-        mat.blending = T.NormalBlending;
-        mat.alphaTest = 0;
-        mat.depthWrite = false;
-      }
-      mat.userData.slot = slotOf(m.colormap);
-      return mat;
+      const info = this.model.texinfo[m.texture];
+      return characterMaterial(this.T, m, info && info.rs, this.texture(m.texture), (name) => this.texture(name));
     }
 
     build(frame) {
@@ -2732,6 +3812,319 @@ html.mwv-lock,html.mwv-lock body{overflow:hidden!important}
     if (mat.transparent && mat.blendDst === T.OneFactor) mat.depthWrite = false;
   }
 
+  // ======================================================================================
+  // Creatures: many animated NPCs and monsters (region3d.js's walker)
+  // ======================================================================================
+  // makeCreature(T, packs, spec) -> Promise of { object, update(ms), dispose(), height, radius }, or
+  // of null when the race isn't in the game's files or has nothing to draw.
+  //   spec: { race (race.xml ID), equipment ([{ id, pocket, colors: [color | null x3] }]: what it
+  //   wears instead of its race's FirstCreateStript items, as an NPC is dressed; null or left out:
+  //   the script's, as a monster is), skin (a color), hair (the pocket 4 item's color 1; or { id,
+  //   color } to add the hair item too), proportions ({ height, fatness, upper, lower } as npc.xml's
+  //   <scale> writes them), face ({ item, skinIndex, eyeType, eyeColor, mouthType } as npc.xml's
+  //   <face> writes them: the face item, palette numbers and styles; the skin is skinIndex's palette
+  //   color unless skin is given), skinIndex and eyeColor (palette numbers without a face: a
+  //   monster's color option), colors ([color x3]: the body's colors), motion (the idle: an .ani
+  //   under gfx/char/, its extension left out or not, as an NPC's SetDefaultMotion names it; else
+  //   the race's own), phase (ms into the idle) }. Each may be null or left out. An item's figure is
+  //   ignored (robes show their hood down, as RaceViewer). A color: '#rrggbb', the hex npc.xml writes
+  //   ('5E3E48'; it leaves out leading zeros: '4B600', and '0' is black), or a number 0xRRGGBB; null
+  //   in an item's colors is the item's own default.
+  //   object: a THREE.Object3D in the game's own space (x, height, y: put it under a group scaled
+  //   (1, 1, -1)), standing on its origin with its front toward -y. For a creature at (x, y) on ground
+  //   of height h facing dir (radians: npc.xml's dir, the angle the server sends as its direction,
+  //   atan2 of the way it looks), set position (x, h, y) and rotation.y = -(dir + PI / 2) (the client's
+  //   turn for a facing, Renderer2 FUN_100a801c; props turn the same way). Leave its scale and its
+  //   children alone.
+  //   update(ms): advances the idle by ms (whole ms count, the rest is carried); the pose itself is
+  //   worked out when the renderer draws the creature, at most once a frame and only after the clock
+  //   moved, so hidden, culled or rarely updated creatures cost next to nothing.
+  //   height, radius: how tall it stands above its feet and how far it reaches across the ground from
+  //   its middle, in its bind pose with its proportions, game units (100 = 1 m).
+  // Creatures of one look (the same spec but for phase) share their geometry; all looks share the
+  // parsed model files, the textures and the materials (so the shader programs); each creature has
+  // only its animator and its bone texture.
+
+  // A color as a look gives it (see makeCreature) -> '#rrggbb', or null.
+  function lookColor(v) {
+    if (v == null || v === '') return null;
+    if (typeof v === 'number') return Number.isFinite(v) ? '#' + ((v >>> 0) & 0xffffff).toString(16).padStart(6, '0') : null;
+    const m = /^#?([0-9a-f]{1,8})$/i.exec(String(v).trim());
+    return m ? '#' + (parseInt(m[1], 16) & 0xffffff).toString(16).padStart(6, '0') : null;
+  }
+
+  // A look's key: specs with the same key draw the same.
+  function lookKey(s) {
+    const num = (v) => (v == null || v === '' ? null : +v), f = s.face, p = s.proportions, h = s.hair;
+    return JSON.stringify([String(s.race), s.equipment ? s.equipment.map((it) => [String(it.id), +it.pocket, [0, 1, 2].map((i) => lookColor((it.colors || [])[i]))]) : null,
+      lookColor(s.skin), h && typeof h === 'object' ? [String(h.id), lookColor(h.color)] : lookColor(h),
+      p ? [+p.height, +p.fatness, +p.upper, +p.lower, p.uniform ? 1 : 0] : null, f ? [f.item != null ? f.item : f.id, f.skinIndex, f.eyeType, f.eyeColor, f.mouthType].map(num) : null,
+      s.colors ? s.colors.map(lookColor) : null, s.motion ? String(s.motion).toLowerCase() : null, num(s.skinIndex), num(s.eyeColor)]);
+  }
+
+  // A spec as convertRace's options: the equipment replaces the script's (the face item first, the
+  // hair's color in), the face as faceLook gives it, the skin from the face's palette number (or the
+  // spec's own skinIndex: a monster's color option). A spec with only eyeColor (a monster's) gets
+  // that eye color and no eye or mouth frame.
+  async function lookOptions(packs, spec) {
+    const o = { cache: true, colors: spec.colors ? spec.colors.map(lookColor) : null, skin: lookColor(spec.skin) };
+    let items = spec.equipment ? spec.equipment.map((it) => ({ id: String(it.id), pocket: +it.pocket, colors: [0, 1, 2].map((i) => lookColor((it.colors || [])[i])) })) : null;
+    const f = spec.face || (spec.eyeColor != null ? { eyeColor: spec.eyeColor } : null), hair = spec.hair;
+    if (f) {
+      const item = String(f.item != null ? f.item : f.id != null ? f.id : '');
+      if (/^\d+$/.test(item) && +item) (items = items || []).unshift({ id: item, pocket: 3, colors: [null, null, null] });
+      o.face = await faceLook(packs, f);
+    }
+    const skinIndex = f && f.skinIndex != null ? f.skinIndex : spec.skinIndex;
+    if (!o.skin && skinIndex != null) o.skin = (await sysPalette(packs)).get(+skinIndex) || null;
+    if (hair && typeof hair === 'object') { if (hair.id != null) (items = items || []).push({ id: String(hair.id), pocket: 4, colors: [lookColor(hair.color), null, null] }); }
+    else if (lookColor(hair) && items) for (const it of items) if (it.pocket === 4) it.colors[0] = lookColor(hair);
+    if (items) { o.equipment = items; o.equipmentMode = 'replace'; }
+    if (spec.proportions) o.proportions = spec.proportions;
+    return o;
+  }
+
+  // A look without three.js: { model (convertRace's), skin (bindSkin's), clip (parseAnimation's idle,
+  // or null), clipPath, drawn (skin.parts drawn), runs, scale (the height factor), height, radius,
+  // sphere ([x, y, z, r]: holds the model in its idle, before scale) }, or null.
+  // Drawn: a pose that sends parts far off (the mini ghosts' spare bodies go thousands of units away,
+  // as in RaceViewer) leaves out those over 10 model sizes from the bind pose in the idle's first frame.
+  // Runs: the drawn parts by material ({ key: texture, dye and shell, part (the first), dye, rs, blended,
+  // parts }); opaque ones gather every part of their material, blended ones only parts in a row (they
+  // are drawn in the parts' order).
+  async function creatureLook(packs, spec) {
+    const model = await convertRace(packs, String(spec.race), null, await lookOptions(packs, spec));
+    if (!model) return null;
+    const bones = model.bones, shape = model.bodyShape;
+    const shaped = shape ? model.parts.map((p) => scaleBodyPart(p, bodyPartScale(bones, p.boneIndex, shape))) : model.parts;
+    const skin = bindSkin(shaped, bones.length, model.parts);
+    if (!skin.parts.length) return null;
+    const clipPath = await idlePath(packs, model, spec.motion);
+    const clip = clipPath ? await packs.once('clip:' + clipPath, async () => parseAnimation(await packs.read(clipPath))) : null;
+    const box = (list) => {
+      const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+      for (const a of list) for (let i = 0; i < a.length; i += 3) for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], a[i + k]); hi[k] = Math.max(hi[k], a[i + k]); }
+      return { lo, hi, c: [0, 1, 2].map((k) => (lo[k] + hi[k]) / 2), r: Math.max(1, hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) };
+    };
+    let drawn = skin.parts;
+    if (clip) {
+      const a = new ClipAnimator(bones);
+      a.play(clip, true);
+      a.evaluate();
+      const posed = skinPositions(skin, skinMatrices(skin, boneMatrices(bones, a.locals))), far = box(skin.parts.map((s) => s.position));
+      drawn = skin.parts.filter((s, i) => {
+        const q = posed[i].position, n = q.length / 3, c = [0, 0, 0];
+        for (let v = 0; v < q.length; v += 3) for (let k = 0; k < 3; k++) c[k] += q[v + k] / n;
+        return Math.hypot(c[0] - far.c[0], c[1] - far.c[1], c[2] - far.c[2]) <= far.r * 10;
+      });
+      if (!drawn.length) drawn = skin.parts;
+    }
+    const runs = [], byKey = new Map();
+    for (const s of drawn) {
+      const p = model.parts[s.partIndex], info = model.texinfo[p.texture], rs = info && info.rs;
+      const dye = partDye(model, p), shell = isShell(p, rs), blended = shell || !!(rs && rs.blend && !(rs.blend[0] === 'ONE' && rs.blend[1] === 'ZERO'));
+      const key = p.texture + '|' + dye + '|' + (shell ? 'shell' : '');
+      const last = runs[runs.length - 1];
+      let run = blended ? (last && last.key === key ? last : null) : byKey.get(key);
+      if (!run) {
+        runs.push(run = { key, part: p, dye, rs, blended, parts: [] });
+        if (!blended) byKey.set(key, run);
+      }
+      run.parts.push(s);
+    }
+    // How it stands: its height and reach (before the height factor here), and a sphere around its
+    // middle half again as big as its bind pose, for the idle's movements.
+    const b = box(drawn.map((s) => s.position)), scale = shape ? shape.height : 1;
+    let reach = 0, sphere = 0;
+    for (const s of drawn) {
+      const q = s.position;
+      for (let v = 0; v < q.length; v += 3) {
+        reach = Math.max(reach, Math.hypot(q[v], q[v + 2]));
+        sphere = Math.max(sphere, Math.hypot(q[v] - b.c[0], q[v + 1] - b.c[1], q[v + 2] - b.c[2]));
+      }
+    }
+    return { model, skin, clip, clipPath, drawn, runs, scale, height: Math.max(0, b.hi[1]) * scale, radius: reach * scale, sphere: [...b.c, sphere * 1.5] };
+  }
+
+  // A run's parts merged into one mesh's vertex arrays: position, normal (the skin's bind ones), uv
+  // (faceUv's), color (RGBA bytes), skinIndex and skinWeight (4 a vertex: the skeleton's bones, the
+  // identity at boneCount; a seam bone becomes its bone and its move goes in seamX, seamY, seamZ:
+  // SEAM_SKINNING), and index (the triangles, 32-bit past 65,535 vertices).
+  function mergeRun(look, run) {
+    const { model, skin } = look, boneCount = model.bones.length;
+    let nv = 0, ni = 0;
+    for (const s of run.parts) { nv += s.position.length / 3; ni += model.parts[s.partIndex].idx.length; }
+    const out = { position: new Float32Array(nv * 3), normal: new Float32Array(nv * 3), uv: new Float32Array(nv * 2), color: new Uint8Array(nv * 4),
+      skinIndex: new Uint16Array(nv * 4), skinWeight: new Float32Array(nv * 4), seamX: new Float32Array(nv * 4), seamY: new Float32Array(nv * 4),
+      seamZ: new Float32Array(nv * 4), index: nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni) };
+    let v0 = 0, i0 = 0;
+    for (const s of run.parts) {
+      const p = model.parts[s.partIndex], n = s.position.length / 3;
+      out.position.set(s.position, v0 * 3);
+      out.normal.set(s.normal, v0 * 3);
+      out.uv.set(faceUv(p, model.face), v0 * 2);
+      out.color.set(p.col, v0 * 4);
+      for (let k = 0; k < n * 4; k++) {
+        const b = skin.bones[s.skinIndex[k]], at = v0 * 4 + k;
+        out.skinIndex[at] = b.bone >= 0 ? b.bone : boneCount;
+        out.skinWeight[at] = s.skinWeight[k];
+        if (b.offset) { out.seamX[at] = b.offset[0]; out.seamY[at] = b.offset[1]; out.seamZ[at] = b.offset[2]; }
+      }
+      for (let k = 0; k < p.idx.length; k++) out.index[i0 + k] = p.idx[k] + v0;
+      v0 += n; i0 += p.idx.length;
+    }
+    return out;
+  }
+
+  // What the creatures of one packs share: looks by key ({ users, promise }), textures by name and
+  // materials by run key ({ users, ... }), and the identity bind matrix.
+  const CREATURES = new WeakMap();
+  function creatureShared(T, packs) {
+    let s = CREATURES.get(packs);
+    if (!s) CREATURES.set(packs, s = { looks: new Map(), textures: new Map(), materials: new Map(), identity: new T.Matrix4() });
+    return s;
+  }
+
+  // A run's material, shared by its key (characterMaterial, skinned, its dye as its color), and the
+  // textures it takes; released with releaseMaterial.
+  function runMaterial(T, shared, model, run) {
+    let e = shared.materials.get(run.key);
+    if (!e) {
+      const names = [];
+      const textureOf = (name) => {
+        const img = model.textures[name];
+        if (!img) return null;
+        let t = shared.textures.get(name);
+        if (!t) shared.textures.set(name, t = { texture: characterTexture(T, img, model.texinfo[name]), users: 0 });
+        t.users++;
+        names.push(name);
+        return t.texture;
+      };
+      const mat = characterMaterial(T, run.part, run.rs, run.part.texture ? textureOf(run.part.texture) : null, textureOf, true);
+      mat.color.setRGB(...hexRgb(run.dye));
+      shared.materials.set(run.key, e = { material: mat, users: 0, names });
+    }
+    e.users++;
+    return e.material;
+  }
+  function releaseMaterial(shared, key) {
+    const e = shared.materials.get(key);
+    if (!e || --e.users > 0) return;
+    shared.materials.delete(key);
+    e.material.dispose();
+    for (const name of e.names) {
+      const t = shared.textures.get(name);
+      if (t && --t.users <= 0) { shared.textures.delete(name); t.texture.dispose(); }
+    }
+  }
+
+  // A look on the GPU: creatureLook, a geometry and a material per run, the skeleton's inverse bind
+  // worlds; null when creatureLook has none.
+  async function gpuLook(T, packs, spec, shared) {
+    const look = await creatureLook(packs, spec);
+    if (!look) return null;
+    const bones = look.model.bones, inverse = new Float64Array(bones.length * 16);
+    bones.forEach((b, i) => inverse.set(invert4(b.world), i * 16));
+    const draws = look.runs.map((run) => {
+      const a = mergeRun(look, run), g = new T.BufferGeometry();
+      g.setAttribute('position', new T.BufferAttribute(a.position, 3));
+      g.setAttribute('normal', new T.BufferAttribute(a.normal, 3));
+      g.setAttribute('uv', new T.BufferAttribute(a.uv, 2));
+      g.setAttribute('color', new T.BufferAttribute(a.color, 4, true));
+      g.setAttribute('skinIndex', new T.BufferAttribute(a.skinIndex, 4));
+      g.setAttribute('skinWeight', new T.BufferAttribute(a.skinWeight, 4));
+      g.setAttribute('mwSeamX', new T.BufferAttribute(a.seamX, 4));
+      g.setAttribute('mwSeamY', new T.BufferAttribute(a.seamY, 4));
+      g.setAttribute('mwSeamZ', new T.BufferAttribute(a.seamZ, 4));
+      g.setIndex(new T.BufferAttribute(a.index, 1));
+      // Culled by the sphere that holds the idle (the bind pose's own bounds don't follow it).
+      g.computeBoundingSphere();
+      g.boundingSphere.center.set(look.sphere[0], look.sphere[1], look.sphere[2]);
+      g.boundingSphere.radius = look.sphere[3];
+      return { geometry: g, material: runMaterial(T, shared, look.model, run), key: run.key };
+    });
+    return { bones, inverse, clip: look.clip, draws, scale: look.scale, height: look.height, radius: look.radius };
+  }
+
+  async function makeCreature(T, packs, spec) {
+    const shared = creatureShared(T, packs), key = lookKey(spec);
+    let entry = shared.looks.get(key);
+    if (!entry) {
+      shared.looks.set(key, entry = { users: 0, promise: null });
+      entry.promise = gpuLook(T, packs, spec, shared);
+    }
+    entry.users++;
+    // The look's last creature gone: its geometries and its share of the materials go too.
+    const release = () => {
+      if (--entry.users > 0) return;
+      if (shared.looks.get(key) === entry) shared.looks.delete(key);
+      entry.promise.then((look) => {
+        if (!look) return;
+        for (const d of look.draws) { d.geometry.dispose(); releaseMaterial(shared, d.key); }
+      }, () => {});
+    };
+    let look;
+    try { look = await entry.promise; } catch (e) { release(); throw e; }
+    if (!look) { release(); return null; }
+
+    // The bone texture (three.js's layout: 4 texels a bone, rows a multiple of 4 wide): the skeleton's
+    // bones, then the identity. Without an idle, the bind pose (every skin matrix the identity).
+    const n = look.bones.length + 1, size = Math.max(4, Math.ceil(Math.sqrt(n * 4) / 4) * 4);
+    const data = new Float32Array(size * size * 4);
+    for (let b = 0; b < n; b++) data[b * 16] = data[b * 16 + 5] = data[b * 16 + 10] = data[b * 16 + 15] = 1;
+    const boneTexture = new T.DataTexture(data, size, size, 1023 /* RGBAFormat */, 1015 /* FloatType */);
+    boneTexture.needsUpdate = true;
+    const animator = look.clip ? new ClipAnimator(look.bones) : null;
+    if (animator) {
+      animator.play(look.clip, true);
+      animator.process(+spec.phase || 0);
+    }
+    const world = new Float64Array(look.bones.length * 16);
+    let dirty = !!animator, carry = 0, disposed = false;
+    // three.js poses a skinned mesh's skeleton once a frame before drawing it (WebGLObjects.update)
+    // and binds its boneTexture: the meshes below are plain meshes flagged isSkinnedMesh, all on this.
+    const skeleton = {
+      boneTexture,
+      update() {
+        if (!dirty || disposed) return;
+        dirty = false;
+        animator.evaluate();
+        writeBoneMatrices(look.bones, animator.locals, look.inverse, world, data);
+        boneTexture.needsUpdate = true;
+      },
+    };
+    const object = new T.Group(), body = new T.Group();
+    object.name = 'creature ' + spec.race;
+    body.scale.setScalar(look.scale);
+    body.updateMatrix();
+    body.matrixAutoUpdate = false;
+    object.add(body);
+    for (const d of look.draws) {
+      const mesh = new T.Mesh(d.geometry, d.material);
+      mesh.isSkinnedMesh = true;
+      mesh.skeleton = skeleton;
+      mesh.bindMatrix = mesh.bindMatrixInverse = shared.identity;
+      mesh.matrixAutoUpdate = false;
+      body.add(mesh);
+    }
+    return {
+      object, height: look.height, radius: look.radius,
+      update(ms) {
+        if (!animator || disposed || !(ms > 0)) return;
+        const total = carry + ms, whole = Math.floor(total);
+        carry = total - whole;
+        if (whole > 0) { animator.process(whole); dirty = true; }
+      },
+      dispose() {
+        if (disposed) return;
+        disposed = true;
+        object.removeFromParent();
+        boneTexture.dispose();
+        release();
+      },
+    };
+  }
+
   root.MabiWikiViewer = {
     open,
     openRace,
@@ -2745,13 +4138,21 @@ html.mwv-lock,html.mwv-lock body{overflow:hidden!important}
     // Without showDirectoryPicker (canChoose() false) the page picks the package folder with
     // <input webkitdirectory> and gives its files to useFiles().
     access: { state: accessState, kept: () => idbGet('folder').catch(() => null), useFolder, packs: () => packsPromise, allow: allowKept, choose: chooseFolder,
-      canChoose: () => !!root.showDirectoryPicker, useFiles: usePackFiles },
+      canChoose: () => !!root.showDirectoryPicker, useFiles: usePackFiles, writableGameFolder, writeIntoFolder },
     exportModels,
     frameRate, // the frame rate the 3D views draw at (region3d.js uses it too)
     zip: (prefix) => P().zipWriter(prefix), // exportModels' dir where the browser can't write to a folder
     ready: packsLib, // packs.js loaded
     core: { get Packs() { return P().Packs; }, get HostedPacks() { return packClasses().HostedPacks; }, mtLowBytes, parsePmg, parseFrm, decodeDds, convertItem, findRow, slotOf, summarizeRenderState,
       convertRace, raceRow, parseRaceScript, parseSkeleton, parseAni, poseMatrices, posePart, poseModel, loadPose, racePoses, motionIndex, findMotion,
-      convertMesh, byBase, materials, texture, applyRS, ensureThree, asText, propClasses, setSkeletons, setStatics, propModel, convertProp, propMaterial, partColor },
+      convertMesh, byBase, materials, texture, applyRS, ensureThree, asText, propClasses, setSkeletons, setStatics, propModel, convertProp, propMaterial, partColor,
+      renderState, litStages, readsModifier, litMaterial, litUniforms, setWalkerLight,
+      // Creatures (region3d.js's walker), and their pure half for the Node test.
+      makeCreature, creatureLook, mergeRun, lookColor, lookKey, lookOptions, characterMaterial, characterTexture,
+      bodyShape, bodyPartScale, scaleBodyPart, parseFaceEmotions, emotionFrame, faceOffset, faceLook, faceUv, partDye,
+      weldSets, bindSkin, boneMatrices, skinMatrices, skinPositions, parseAnimation, ClipAnimator, writeBoneMatrices,
+      sampleKey, slerpInto, quaternionMatrix, classifierMatches, gameMotionClass, idlePath,
+      // Prop animations (propModel's bones, animation and each mesh's boneIndex).
+      posedBoneWorlds, boneDeltas, staticAnimation, animationMs, setAnimation, setResources, propStates, propStateFile },
   };
 })(typeof window !== 'undefined' ? window : globalThis);

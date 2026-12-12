@@ -9,10 +9,10 @@ namespace kanan {
 		int Display(const char* label, const ImVec2 size_arg);
 
 
-		int hotkey;
+		int hotkey{};
 
 	private:
-		bool m_isKeyBindOpen;
+		bool m_isKeyBindOpen{};
 
 	};
 

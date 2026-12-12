@@ -187,6 +187,12 @@
     <ClCompile Include="ScreenshotFix.cpp" />
     <ClCompile Include="LosslessScreenshots.cpp" />
     <ClCompile Include="DisablePetPreview.cpp" />
+    <ClCompile Include="ShiftPetAttack.cpp" />
+    <ClCompile Include="SkillRange.cpp" />
+    <ClCompile Include="WeaponRange.cpp" />
+    <ClCompile Include="EffectAreas.cpp" />
+    <ClCompile Include="Hurtboxes.cpp" />
+    <ClCompile Include="GroundDrawing.cpp" />
     <ClCompile Include="SkipItemDropAnimation.cpp" />
     <ClCompile Include="ScreenshotWriter.cpp" />
     <ClCompile Include="UIScale.cpp" />
@@ -206,6 +212,10 @@
     <ClCompile Include="ScreenshotQuality.cpp" />
     <ClCompile Include="ShowCombatPower.cpp" />
     <ClCompile Include="ShowExplorationPercent.cpp" />
+    <ClCompile Include="ItemTooltip.cpp" />
+    <ClCompile Include="ItemXml.cpp" />
+    <ClCompile Include="ShowHiddenItemStats.cpp" />
+    <ClCompile Include="ShowItemEffects.cpp" />
     <ClCompile Include="ShowItemID.cpp" />
     <ClCompile Include="ShowPoisonDurability.cpp" />
     <ClCompile Include="ShowTrueDurability.cpp" />
@@ -289,6 +299,12 @@
     <ClInclude Include="ScreenshotFix.hpp" />
     <ClInclude Include="LosslessScreenshots.hpp" />
     <ClInclude Include="DisablePetPreview.hpp" />
+    <ClInclude Include="ShiftPetAttack.hpp" />
+    <ClInclude Include="SkillRange.hpp" />
+    <ClInclude Include="WeaponRange.hpp" />
+    <ClInclude Include="EffectAreas.hpp" />
+    <ClInclude Include="Hurtboxes.hpp" />
+    <ClInclude Include="GroundDrawing.hpp" />
     <ClInclude Include="SkipItemDropAnimation.hpp" />
     <ClInclude Include="ScreenshotWriter.hpp" />
     <ClInclude Include="UIScale.hpp" />
@@ -308,6 +324,10 @@
     <ClInclude Include="ScreenshotQuality.hpp" />
     <ClInclude Include="ShowCombatPower.hpp" />
     <ClInclude Include="ShowExplorationPercent.hpp" />
+    <ClInclude Include="ItemTooltip.hpp" />
+    <ClInclude Include="ItemXml.hpp" />
+    <ClInclude Include="ShowHiddenItemStats.hpp" />
+    <ClInclude Include="ShowItemEffects.hpp" />
     <ClInclude Include="ShowItemID.hpp" />
     <ClInclude Include="ShowPoisonDurability.hpp" />
     <ClInclude Include="ShowTrueDurability.hpp" />

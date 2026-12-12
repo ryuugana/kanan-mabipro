@@ -254,6 +254,12 @@ span.ln.here { font-weight: 600; color: var(--text); }
 a.pill:hover, button.pill:hover { color: var(--text); border-color: var(--line-2); text-decoration: none; }
 .pill svg.i { width: 14px; height: 14px; }
 .pill.id { font-family: var(--mono); font-size: 12px; cursor: copy; }
+/* A fact chip in a page's head (p.facts): a quiet label, then the value; a value that's a link in the link colour. */
+.pill.fact { gap: 5px; color: var(--text); font-weight: 600; }
+.pill.fact .fk { color: var(--muted); font-weight: 500; }
+.pill.fact a { color: var(--accent-text); }
+.pill.fact.go { cursor: pointer; }
+.pill.fact.go:hover { border-color: var(--accent); }
 .rk { display: inline-grid; place-items: center; min-width: 30px; height: 30px; padding: 0 6px; border-radius: var(--r-sm);
   font: 700 14px/1 var(--font); color: var(--gold-text); background: var(--gold-soft); border: 1px solid var(--gold-line);
   cursor: pointer; white-space: nowrap; }
@@ -287,27 +293,63 @@ tr.aligned > td { vertical-align: top; }
 .figmap img { display: block; max-width: 100%; max-height: 720px; height: auto; border-radius: calc(var(--r-sm) - 1px); }
 .figmap .figbox img { cursor: zoom-in; }
 .figmap figcaption { margin-top: 6px; font-size: 12px; color: var(--muted); }
-/* Above the map: the layer switches (also the legend) and Expand map (the viewer). */
-.figmap .figbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin-bottom: var(--s2); }
-.figmap .maplays { display: flex; flex-wrap: wrap; gap: 6px; }
-.figmap .maplay { display: inline-flex; align-items: center; gap: 8px; min-height: 32px; padding: 4px 11px; border: 1px solid var(--line-2);
-  border-radius: var(--r-sm); background: var(--surface); color: var(--text); font-size: 13px; cursor: pointer; }
-.figmap .maplay small { color: var(--muted); font-size: 12px; }
-.figmap .maplay:hover { background: var(--hover); }
-.figmap .maplay[aria-pressed="false"] { background: transparent; color: var(--muted); border-style: dashed; text-decoration: line-through; }
-.figmap .maplay[aria-pressed="false"] .mk { opacity: .3; }
-.figmap .figexp { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 4px 11px; border: 1px solid var(--line-2);
+/* Above the map: the Layers panel. Its top line: the name, Show all / Hide all, and the map's actions
+   (Expand: the viewer; Download). Under it the legend in groups (Characters, Places, Resources,
+   Hidden), a column each where there's room: every row a switch (check box, the marker's shape, the
+   name, how many). A group's title switches the group. Pointing at a row lights up its markers. */
+.figmap .mapkey { margin-bottom: var(--s3); padding: 6px 8px 8px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface-2); }
+.figmap .mkhead { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 0 2px 6px 6px; margin-bottom: 6px; border-bottom: 1px solid var(--line); }
+.figmap .mkt { font-size: 14px; font-weight: 650; margin-right: 4px; }
+.figmap .mkall { display: inline-flex; gap: 2px; }
+.figmap .mkbtn { min-height: 28px; padding: 2px 8px; border: 0; border-radius: var(--r-sm); background: none; color: var(--accent-text); font-size: 12.5px;
+  font-weight: 600; cursor: pointer; }
+.figmap .mkbtn:hover { background: var(--hover); }
+.figmap .mkacts { display: inline-flex; gap: 6px; margin-left: auto; }
+.figmap .figexp { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 4px 12px; border: 1px solid var(--line-2);
   border-radius: var(--r-sm); background: var(--surface); color: var(--accent-text); font-size: 13px; font-weight: 600; cursor: pointer; }
 .figmap .figexp:hover { background: var(--hover); }
 .figmap .figexp svg.i { width: 15px; height: 15px; }
+/* Balanced columns (as many of at least 190px as fit), a group never split across two. */
+.figmap .mkgroups { columns: 4 190px; column-gap: 12px; }
+.figmap .mkg { display: flex; flex-direction: column; gap: 1px; min-width: 0; padding-bottom: 6px; break-inside: avoid; }
+.figmap .mkgt { align-self: flex-start; padding: 5px 8px 3px; border: 0; border-radius: var(--r-sm); background: none; color: var(--label); font-size: 11px;
+  font-weight: 650; letter-spacing: .07em; text-transform: uppercase; cursor: pointer; }
+.figmap .mkgt:hover { background: var(--hover); color: var(--text); }
+.figmap .maplay { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 30px; padding: 3px 8px; border: 0; border-radius: var(--r-sm);
+  background: none; color: var(--text); font-size: 13.5px; text-align: left; cursor: pointer; }
+.figmap .maplay:hover { background: var(--hover); }
+.figmap .maplay .ck { flex: none; display: grid; place-items: center; width: 16px; height: 16px; border: 1.5px solid var(--line-2); border-radius: 4px;
+  transition: background .12s, border-color .12s; }
+.figmap .maplay[aria-pressed="true"] .ck { background: var(--accent); border-color: var(--accent); }
+.figmap .maplay[aria-pressed="true"] .ck::after { content: ''; width: 4px; height: 8px; margin-top: -2px; border: solid var(--on-accent); border-width: 0 2px 2px 0;
+  transform: rotate(45deg); }
+.figmap .maplay .sw { flex: none; display: grid; place-items: center; width: 18px; height: 18px; }
+.figmap .maplay .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.figmap .maplay small { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.figmap .maplay[aria-pressed="false"] .nm { color: var(--muted); }
+.figmap .maplay[aria-pressed="false"] .mk { opacity: .35; filter: grayscale(1); }
+.figmap .maplay:focus-visible, .figmap .mkgt:focus-visible, .figmap .mkbtn:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+/* A layer pointed at in the legend: its markers and spots stay, the rest fade. */
+.figmap .mark, .figmap .mapdots g { transition: opacity .12s; }
+.figmap.peeking .mark:not(.peek), .figmap.peeking .mapdots g:not(.peek) { opacity: .14; }
+/* What the download holds: under the map, after the caption, small and quiet. */
+.figmap .mapdlnote { display: block; margin-top: 2px; }
+@media (max-width: 600px) {
+  .figmap .mkgroups { columns: 2; column-gap: 4px; }
+  .figmap .maplay { gap: 6px; padding: 3px 5px; font-size: 13px; line-height: 1.25; }
+  .figmap .maplay .nm { white-space: normal; overflow-wrap: anywhere; }
+  .figmap .mkacts { flex: 1 1 100%; margin-left: 0; }
+  .figmap .mkacts .figexp { flex: 1; justify-content: center; }
+}
+@media (prefers-reduced-motion: reduce) { .figmap .mark, .figmap .mapdots g, .figmap .maplay .ck { transition: none; } }
 /* Markers: a 24px button each (a finger's target) around the shape; an NPC a blue circle, a
    spawn area a gold diamond. The map is the same picture in both themes, so their colors are fixed. */
 .figmap .mark { position: absolute; display: grid; place-items: center; width: 24px; height: 24px; margin: -12px 0 0 -12px; padding: 0;
   border: 0; border-radius: 50%; background: none; cursor: pointer; }
-.figmap .mark::before, .figmap .mk { content: ''; display: block; flex: none; width: 12px; height: 12px; background: #f2c14e;
-  border: 2px solid #000b; box-shadow: 0 0 0 1px #fffb; transition: transform .12s; }
-.figmap .mark.npc::before, .figmap .mk.npc { border-radius: 50%; background: #6fc3ff; }
-.figmap .mark.mob::before, .figmap .mk.mob { width: 11px; height: 11px; border-radius: 1px; transform: rotate(45deg); }
+.figmap .mark::before, .figmap .mk { content: ''; display: block; flex: none; width: 9px; height: 9px; background: #f2c14e;
+  border: 1.5px solid rgba(0, 0, 0, .55); box-shadow: 0 0 0 1px rgba(255, 255, 255, .5); transition: transform .12s; }
+.figmap .mark.npc::before, .figmap .mk.npc { border-radius: 50%; background: rgba(111, 195, 255, .9); }
+.figmap .mark.mob::before, .figmap .mk.mob { width: 8px; height: 8px; border-radius: 1px; transform: rotate(45deg); background: rgba(242, 193, 78, .85); }
 .figmap .mark.npc { z-index: 1; }
 .figmap .mark:hover, .figmap .mark.on, .figmap .mark.hl, .figmap .mark:focus-visible { z-index: 2; }
 .figmap .mark:hover::before, .figmap .mark.on::before, .figmap .mark.hl::before { transform: scale(1.5); }
@@ -315,6 +357,90 @@ tr.aligned > td { vertical-align: top; }
 .figmap .mark.hl::before { box-shadow: 0 0 0 2px #fff, 0 0 0 4px #000c; }
 .figmap .mark:focus-visible { box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--accent); }
 .figmap.hide-npc .mark.npc, .figmap.hide-mob .mark.mob { display: none; }
+/* Landmarks (bosses, statues, dungeons, exits): the marks meant to be found at a glance, so heavier
+   than the many small spots and drawn over them. A see-through fill in their color with a dark core
+   on the exact spot, a solid ring, and a light outline that keeps them clear on dark and busy
+   ground. A boss a larger disc, a dungeon a rounded square, an exit or door a ring. */
+.figmap .mark.boss::before, .figmap .mk.boss { width: 14px; height: 14px; border-radius: 50%; border: 2px solid #b04808; box-shadow: 0 0 0 1.5px rgba(255, 250, 240, .9);
+  background: radial-gradient(circle, #7a3204 0 2.5px, rgba(240, 140, 40, .5) 3.5px); }
+.figmap .mark.statue::before, .figmap .mk.statue { width: 13px; height: 13px; border-radius: 50%; border: 2px solid #a32020; box-shadow: 0 0 0 1.5px rgba(255, 250, 240, .9);
+  background: radial-gradient(circle, #7a1414 0 2.5px, rgba(225, 80, 80, .45) 3.5px); }
+.figmap .mark.dgn::before, .figmap .mk.dgn { width: 13px; height: 13px; border-radius: 4px; border: 2px solid #5c2e96; box-shadow: 0 0 0 1.5px rgba(255, 250, 240, .9);
+  background: radial-gradient(circle, #3d1c70 0 2.5px, rgba(150, 100, 220, .45) 3.5px); }
+.figmap .mark.gate::before, .figmap .mk.gate { width: 12px; height: 12px; border-radius: 50%; border: 2.5px solid #0c7860; box-shadow: 0 0 0 1.5px rgba(255, 250, 240, .9);
+  background: radial-gradient(circle, #08503f 0 2px, rgba(40, 180, 140, .3) 3px); }
+.figmap .mark.boss, .figmap .mark.statue, .figmap .mark.dgn, .figmap .mark.gate { z-index: 3; }
+.figmap .mark.boss:hover, .figmap .mark.statue:hover, .figmap .mark.dgn:hover, .figmap .mark.gate:hover,
+.figmap .mark.boss.on, .figmap .mark.statue.on, .figmap .mark.dgn.on, .figmap .mark.gate.on { z-index: 4; }
+/* A place to go (a crafting station, a board, a mission entrance): a small amber square, named when
+   zoomed in. More (maze chests, housing boards, training dummies): a small grey dot. */
+.figmap .mark.place::before, .figmap .mk.place { width: 9px; height: 9px; border-radius: 2px; border: 1.5px solid rgba(122, 74, 12, .8); box-shadow: 0 0 0 1px rgba(255, 250, 240, .6);
+  background: radial-gradient(circle, #7a4a0c 0 1px, rgba(235, 170, 70, .4) 2px); }
+.figmap .mark.more::before, .figmap .mk.more { width: 6px; height: 6px; border-radius: 50%; border: 1px solid rgba(60, 60, 60, .6); box-shadow: none; background: rgba(150, 150, 150, .5); }
+.mapview.labels .mark.place .mlab { color: #6a3f08; font-weight: 600; }
+/* The game's area names: text only, centred on the area, like a printed map's; in the viewer only. */
+.figmap .mark.area { cursor: default; }
+.figmap .mark.area::before { display: none; }
+.figmap .mk.area { width: 12px; height: 12px; border: 0; box-shadow: none; background: none; }
+.figmap .mk.area::after { content: 'Aa'; font: italic 600 11px/12px Georgia, serif; color: var(--muted); }
+.figmap:not(.mapview) .mark.area { display: none; }
+.mapview.figmap .mark.area .mlab { display: block; left: 50%; transform: translate(-50%, -50%); margin: 0; font: italic 600 13px/1.2 Georgia, "Times New Roman", serif;
+  color: rgba(70, 52, 34, .9); text-shadow: 0 0 2px #fff8ee, 0 0 4px #fff8ee, 0 0 6px #fff8eecc; }
+.mapview .mark.area { z-index: 0; }
+.figmap.hide-place .mark.place, .figmap.hide-more .mark.more, .figmap.hide-area .mark.area { display: none; }
+/* A hidden statue's possible spots: small rings in the statues' red, quieter than the landmarks. */
+.figmap .mark.hstatue::before, .figmap .mk.hstatue { width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid rgba(163, 32, 32, .75); box-shadow: 0 0 0 1px rgba(255, 250, 240, .6);
+  background: radial-gradient(circle, #7a1414 0 1px, rgba(225, 80, 80, .25) 2px); }
+.figmap.hide-hstatue .mark.hstatue { display: none; }
+.mapview.labels .mark.hstatue .mlab { color: #7a1616; font-weight: 600; }
+/* A fishing spot: a small cyan oval (fish-shaped), apart from the NPCs' blue circles and the exits'
+   green rings. */
+.figmap .mark.fish::before, .figmap .mk.fish { width: 11px; height: 7px; border-radius: 50%; border: 1.5px solid rgba(8, 120, 150, .85); box-shadow: 0 0 0 1px rgba(255, 255, 255, .55);
+  background: radial-gradient(ellipse, #075e75 0 1px, rgba(34, 200, 230, .4) 2px); }
+.figmap .mark.gather::before, .figmap .mk.gather { width: 7px; height: 7px; border-radius: 2px; transform: rotate(45deg); border: 1px solid rgba(60, 110, 30, .65); box-shadow: none;
+  background: radial-gradient(circle, #33601a 0 1px, rgba(120, 180, 70, .3) 2px); }
+.figmap .mark.gather:hover::before, .figmap .mark.gather.on::before, .figmap .mark.gather.hl::before { transform: rotate(45deg) scale(1.5); }
+.figmap .mark.gather { z-index: 0; }
+.figmap.hide-fish .mark.fish, .figmap.hide-gather .mark.gather { display: none; }
+/* A metallurgy spot: a small magenta diamond on its box (the box a soft shape: mapDots' zones). */
+.figmap .mark.metal::before, .figmap .mk.metal { width: 8px; height: 8px; border-radius: 2px; transform: rotate(45deg); border: 1.5px solid rgba(138, 31, 98, .8); box-shadow: 0 0 0 1px rgba(255, 250, 240, .6);
+  background: radial-gradient(circle, #8a1f62 0 1px, rgba(214, 80, 160, .35) 2px); }
+.figmap .mark.metal:hover::before, .figmap .mark.metal.on::before, .figmap .mark.metal.hl::before { transform: rotate(45deg) scale(1.5); }
+.figmap .mapdots .metal .z { fill: #d650a0; fill-opacity: .26; stroke: #8a1f62; stroke-opacity: .55; stroke-width: 1px; vector-effect: non-scaling-stroke; }
+.mapview.labels .mark.metal .mlab { color: #6e1850; }
+.figmap.hide-metal .mark.metal, .figmap.hide-metal .mapdots .metal { display: none; }
+.figmap .mark.hl.boss::before, .figmap .mark.hl.statue::before, .figmap .mark.hl.dgn::before, .figmap .mark.hl.gate::before, .figmap .mark.hl.fish::before { box-shadow: 0 0 0 2px #fff, 0 0 0 4px #000c; }
+/* Names beside the markers, in the viewer once zoomed in: dark ink with a light halo, readable on
+   the map's light and dark parts alike. */
+.figmap .mark .mlab { display: none; position: absolute; left: 100%; top: 50%; transform: translateY(-50%); margin-left: 0; white-space: nowrap; text-align: left;
+  font: 700 12.5px/1.2 system-ui, sans-serif; color: #1e1a14; pointer-events: none;
+  text-shadow: 0 0 2px #fff, 0 0 3px #fff, 0 0 5px #fffc, 0 0 7px #fff9; }
+.mapview.labels .mark .mlab { display: block; }
+.mapview.labels .mark.statue .mlab { color: #7a1616; }
+.mapview.labels .mark.dgn .mlab { color: #3d1c70; }
+.mapview.labels .mark.gate .mlab { color: #0a4d3e; }
+.mapview.labels .mark.boss .mlab { color: #6e2c04; }
+/* Spots (mapDots): an SVG the shape of the picture over it, scaling with it. Per kind a soft halo
+   (the L-Rod's reach) and a small core: chests red, hidden dungeons purple, other relics amber. */
+.figmap .mapdots { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+.mapview .mvpic .mapdots { width: 100%; height: 100%; }
+.figmap .mapdots .h { opacity: .24; }
+.figmap .mapdots .c { opacity: .85; }
+.figmap .mapdots .chest .h { fill: #e04a4a; }
+.figmap .mapdots .chest .c { fill: #8e1b1b; }
+.figmap .mapdots .ruin .h { fill: #9a63d8; }
+.figmap .mapdots .ruin .c { fill: #4b2386; }
+.figmap .mapdots .relic .h { fill: #e0a838; }
+.figmap .mapdots .relic .c { fill: #7a5a12; }
+.figmap .mk.chest, .figmap .mk.ruin, .figmap .mk.relic { width: 12px; height: 12px; border: 0; border-radius: 50%; box-shadow: none; }
+.figmap .mk.chest { background: radial-gradient(circle, #8e1b1b 0 2px, rgba(224, 74, 74, .4) 3px); }
+.figmap .mk.ruin { background: radial-gradient(circle, #4b2386 0 2px, rgba(154, 99, 216, .4) 3px); }
+.figmap .mk.relic { background: radial-gradient(circle, #7a5a12 0 2px, rgba(224, 168, 56, .4) 3px); }
+.figmap.hide-boss .mark.boss, .figmap.hide-statue .mark.statue, .figmap.hide-dgn .mark.dgn, .figmap.hide-gate .mark.gate,
+.figmap.hide-chest .mapdots .chest, .figmap.hide-ruin .mapdots .ruin, .figmap.hide-relic .mapdots .relic { display: none; }
+/* A popup's facts, one per line, each led by what it answers. */
+.figmap .mappop .ln { margin-top: 3px; }
+.figmap .mappop .ld { color: var(--muted); }
 /* A marker's popup, beside it, its notch pointing at it (--ax). */
 .figmap .mappop { position: absolute; z-index: 5; width: max-content; min-width: 150px; padding: 9px 32px 10px 12px; font-size: 13px; line-height: 1.45;
   background: var(--surface); color: var(--text); border: 1px solid var(--line-2); border-radius: var(--r); box-shadow: var(--shadow-md); }
@@ -341,6 +467,14 @@ tr.aligned > td { vertical-align: top; }
 .mapview .mvtitle { flex: 1 1 auto; min-width: 0; font: 400 19px/1.2 var(--display); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mapview .mvtools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
 .mapview .mvzoom { display: flex; align-items: center; gap: 4px; }
+/* Layers: the page's legend in a panel under its button. */
+.mapview .mvlayers { position: relative; }
+.mapview .mvbtn.mvlaybtn { display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; }
+.mapview .mvlaybtn svg.i { width: 16px; height: 16px; }
+.mapview .mvbtn.mvlaybtn[aria-expanded="true"] { background: var(--hover); }
+.mapview .mvlaypop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 7; width: min(740px, calc(100vw - 24px)); max-height: min(70vh, 560px);
+  overflow-y: auto; margin: 0; background: var(--surface); border-color: var(--line-2); box-shadow: var(--shadow-md); }
+.mapview .mvlaypop[hidden] { display: none; }
 .mapview .mvbtn { display: inline-grid; place-items: center; min-width: 36px; height: 36px; padding: 0; border: 1px solid var(--line-2);
   border-radius: var(--r-sm); background: var(--surface); color: var(--text); font-size: 20px; line-height: 1; cursor: pointer; }
 .mapview .mvbtn:hover { background: var(--hover); }
@@ -348,7 +482,7 @@ tr.aligned > td { vertical-align: top; }
 .mapview .mvbtn[aria-disabled="true"] { opacity: .4; cursor: default; background: var(--surface); }
 .mapview .mvlvl { min-width: 40px; text-align: center; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .mapview .mvx { order: 3; }
-.mapview .mvstage { position: relative; flex: 1; min-height: 0; overflow: hidden; overflow: clip; touch-action: none; user-select: none;
+.mapview .mvstage { position: relative; z-index: 1; flex: 1; min-height: 0; overflow: hidden; overflow: clip; touch-action: none; user-select: none;
   -webkit-user-select: none; background: var(--sunken); cursor: grab; border-radius: 0; }
 .mapview .mvstage:focus-visible { box-shadow: inset 0 0 0 3px color-mix(in srgb, var(--accent) 45%, transparent); }
 .mapview .mvstage.moving { cursor: grabbing; }
@@ -364,6 +498,26 @@ tr.aligned > td { vertical-align: top; }
 .mapview .mvload.err::before { display: none; }
 .mapview .mvstage.ready .mvload { display: none; }
 .mapview .mappop .mpin { max-height: min(50vh, 420px); }
+/* Find on the map: the box, its list of matches (layer marker, name, layer), and the map while it
+   searches (matches bright, the rest faded). */
+.mapview .mvfind { position: relative; }
+.mapview .mvq { width: 220px; height: 36px; padding: 0 10px; border: 1px solid var(--line-2); border-radius: var(--r-sm); background: var(--surface); color: var(--text); font-size: 14px; }
+.mapview .mvq:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.mapview .mvres { position: absolute; left: 0; top: calc(100% + 4px); z-index: 6; width: max(100%, 320px); max-height: min(60vh, 420px); overflow-y: auto; padding: 4px;
+  background: var(--surface); border: 1px solid var(--line-2); border-radius: var(--r); box-shadow: var(--shadow-md); }
+.mapview .mvhit { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 34px; padding: 4px 8px; border: 0; border-radius: var(--r-sm); background: none;
+  color: var(--text); font-size: 13px; text-align: left; cursor: pointer; }
+.mapview .mvhit span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mapview .mvhit small { color: var(--muted); font-size: 12px; white-space: nowrap; }
+.mapview .mvhit em { display: block; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-size: 12px; font-style: normal; }
+.mapview .mvhit:hover, .mapview .mvhit[aria-selected="true"] { background: var(--hover); }
+.mapview .mvmore { padding: 6px 8px; color: var(--muted); font-size: 12px; }
+.mapview.searching .mark:not(.match) { opacity: .2; }
+.mapview.searching .mapdots { opacity: .35; }
+.mapview.searching .mark.match { z-index: 5; }
+.figmap .mappop .mvlink { display: block; margin-top: 8px; font-size: 12px; }
+.figmap .mappop .mvlinkbox { display: block; width: 100%; margin-top: 8px; font-size: 12px; }
+@media (max-width: 760px) { .mapview .mvq { width: 100%; } .mapview .mvfind { flex: 1 1 100%; } }
 @keyframes mvspin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .mapview .mvload::before { animation: none; } .figmap .mark::before { transition: none; } }
 /* A phone: the title and close on top, the switches under them; the zoom buttons float over the
@@ -372,6 +526,7 @@ tr.aligned > td { vertical-align: top; }
   .mapview .mvbar { padding: 6px 10px; gap: 6px 10px; }
   .mapview .mvx { order: 1; }
   .mapview .mvtools { order: 2; flex: 1 1 100%; }
+  .mapview .mvlaypop { position: fixed; left: 10px; right: 10px; top: auto; bottom: calc(10px + env(safe-area-inset-bottom, 0px)); width: auto; max-height: 62vh; }
   .mapview .mvtitle { font-size: 17px; }
   .mapview .mvzoom { position: fixed; right: 12px; bottom: calc(14px + env(safe-area-inset-bottom, 0px)); flex-direction: column; gap: 2px; padding: 4px;
     background: var(--surface); border: 1px solid var(--line-2); border-radius: var(--r); box-shadow: var(--shadow-md); }
@@ -578,6 +733,36 @@ table.t td.id.copy:hover .idchip { color: var(--accent-text); background: var(--
    little over half the screen tall that scrolls, so one long table doesn't push the rest away. */
 .sec .tablebox .scroll { max-height: calc((100vh - var(--top) - 32px) * .5625); }
 table.t { width: 100%; border-collapse: collapse; font-size: 14px; }
+/* Stats by rank: a column per rank, a row per stat, equal neighbouring cells merged. A grid of thin
+   lines, values centred; the stat names stay put while it scrolls sideways; the header has the rank
+   groups (Novice, Rank F – A, Rank 9 – 1, Dan) over the ranks. A rule above each part (cost, effect,
+   fixed values); a dash where a rank has nothing. */
+.rstats { overflow-x: auto; max-width: 100%; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); box-shadow: var(--shadow-sm);
+  overscroll-behavior-x: contain; }
+.rstats:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.rstats + .rstats { margin-top: var(--s3); }
+.rstats table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13px; font-variant-numeric: tabular-nums; }
+.rstats th, .rstats td { padding: 7px 6px; border-bottom: 1px solid var(--line); border-left: 1px solid var(--line); text-align: center; }
+.rstats thead th { white-space: nowrap; }
+.rstats td { min-width: 28px; }
+.rstats thead th { background: var(--surface-2); color: var(--label); font-size: 12px; font-weight: 650; }
+.rstats thead tr.rg th { padding: 5px 9px; color: var(--muted); font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; }
+.rstats .rl { position: sticky; left: 0; z-index: 1; width: 160px; min-width: 160px; max-width: 160px; border-left: 0; background: var(--surface); text-align: left;
+  font-weight: 600; color: var(--text-2); white-space: normal; box-shadow: 1px 0 0 var(--line); }
+.rstats thead .rl { background: var(--surface-2); color: var(--label); }
+.rstats td.nil { color: var(--muted); }
+.rstats td.ge { border-left-color: var(--line-2); }
+.rstats tbody tr:last-child > * { border-bottom: 0; }
+.rstats tr.sep > * { border-top: 2px solid var(--line-2); }
+.rstats tbody tr:hover > td, .rstats tbody tr:hover > th { background: var(--hover); }
+/* The rank column under the pointer (app.js drawRankStats); a rank's header opens its card under Ranks. */
+.rstats [data-a].col { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.rstats tbody tr:hover > td.col { background: color-mix(in srgb, var(--accent) 20%, transparent); }
+.rstats thead tr.rc th[data-a] { cursor: pointer; }
+.rstats thead tr.rc th[data-a].col { color: var(--accent-text); }
+.rsnote { margin: 6px 2px 0; font-size: 12.5px; color: var(--muted); }
+.rnone { margin: var(--s2) 0 0; font-size: 13.5px; }
+@media (max-width: 600px) { .rstats .rl { width: 112px; min-width: 112px; max-width: 112px; } .rstats th, .rstats td { padding: 6px 7px; } }
 .t th { position: sticky; top: 0; z-index: 2; text-align: left; font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase;
   color: var(--muted); padding: 10px 12px; background: var(--surface-2); box-shadow: 0 1px 0 var(--line); white-space: nowrap; }
 .t th.s { cursor: pointer; user-select: none; }
@@ -704,6 +889,9 @@ a.gcard:hover { border-color: color-mix(in srgb, var(--accent) 55%, var(--line))
 .body { min-width: 0; }
 .lead { font-size: 17px; line-height: 1.6; color: var(--text-2); margin: 0 0 var(--s6); padding-left: var(--s4);
   border-left: 2px solid var(--gold-line); white-space: pre-line; overflow-wrap: anywhere; }
+/* A clamped description (a skill's: leadClamp): two lines, then More. */
+.lead.clamp:not(.open) .lt { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.lead .lmore { margin-top: 4px; font-size: 13.5px; }
 /* A page section is a card: one bordered unit per section, so where one ends and the next begins is
    plain at a glance. Its heading is a bar across the top that stays in view (sticky, under the top bar)
    while the card scrolls past, so a reader deep in a long table still sees which section it's in. */
