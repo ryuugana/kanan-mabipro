@@ -11,6 +11,7 @@
 #include <Patch.hpp>
 #include "MabiPacket.h"
 #include <thread>
+#include <mutex>
 
 
 namespace kanan {
@@ -20,6 +21,7 @@ namespace kanan {
 	std::vector<std::unique_ptr<MessageMod>>* mabiListeners = nullptr;
 	std::vector<MabiMessage> mabiMessagesR;
 	std::vector<MabiMessage> mabiMessagesS;
+	std::mutex g_messageQueueMutex;
 	unsigned int mintAddress = NULL;
 	unsigned int pleioneAddress = NULL;
 
@@ -91,7 +93,7 @@ namespace kanan {
 	LPVOID SavedSendPointer = NULL;
 	LONG ReadFromNetworkBufferHookContinueAddress;
 	LONG RunHookContinueAddress;
-	BOOL InsideHookHandler = FALSE;
+	thread_local BOOL InsideHookHandler = FALSE;
 
 	//
 	// Hook Handlers
@@ -229,27 +231,37 @@ namespace kanan {
 
 	VOID InjectRecvQueue()
 	{
-		if (mabiMessagesR.size() > 0)
+		std::vector<MabiMessage> local;
 		{
-			for each(MabiMessage msg in mabiMessagesR)
-			{
-				Recv(msg.buffer, msg.size);
-				delete[] msg.buffer;
+			std::lock_guard<std::mutex> lock(g_messageQueueMutex);
+			if (mabiMessagesR.empty()) {
+				return;
 			}
-			mabiMessagesR.clear();
+			local.swap(mabiMessagesR);
+		}
+
+		for (auto& msg : local)
+		{
+			Recv(msg.buffer, msg.size);
+			delete[] msg.buffer;
 		}
 	}
 
 	VOID InjectSendQueue()
 	{
-		if (mabiMessagesS.size() > 0)
+		std::vector<MabiMessage> local;
 		{
-			for each(MabiMessage msg in mabiMessagesS)
-			{
-				Send(msg.buffer, msg.size);
-				delete[] msg.buffer;
+			std::lock_guard<std::mutex> lock(g_messageQueueMutex);
+			if (mabiMessagesS.empty()) {
+				return;
 			}
-			mabiMessagesS.clear();
+			local.swap(mabiMessagesS);
+		}
+
+		for (auto& msg : local)
+		{
+			Send(msg.buffer, msg.size);
+			delete[] msg.buffer;
 		}
 	}
 
@@ -325,11 +337,13 @@ namespace kanan {
 
 	void AddToRecvQ(MabiMessage mabiMessage)
 	{
+		std::lock_guard<std::mutex> lock(g_messageQueueMutex);
 		mabiMessagesR.push_back(mabiMessage);
 	}
 
 	void AddToSendQ(MabiMessage mabiMessage)
 	{
+		std::lock_guard<std::mutex> lock(g_messageQueueMutex);
 		mabiMessagesS.push_back(mabiMessage);
 	}
 

@@ -22,6 +22,7 @@
 #include "MabiMessageHook.hpp"
 #include "MabiTrackers.hpp"
 #include "MabiWiki.hpp"
+#include "MabiCharSim.hpp"
 #include "../Kanan/metrics_gui/metrics_gui.h"
 #include "Hotkey.hpp"
 #include "HttpCore.hpp"
@@ -1059,20 +1060,28 @@ namespace kanan {
     void Kanan::drawPageButtons() {
         auto wiki = MabiWiki::instance();
         auto tracker = MabiTrackers::instance();
+        auto sim = MabiCharSim::instance();
         auto& style = ImGui::GetStyle();
-        auto half = (ImGui::GetContentRegionAvail().x - style.ItemSpacing.x) / 2;
+        auto third = (ImGui::GetContentRegionAvail().x - style.ItemSpacing.x * 2) / 3;
         std::wstring message{};
 
-        if (ImGui::Button("Mabinogi Wiki", ImVec2(half, 32))) {
+        if (ImGui::Button("Mabinogi Wiki", ImVec2(third, 32))) {
             m_pagesStatus = wiki == nullptr ? "The Mabinogi Wiki is not available."
                 : wiki->open(message) ? "Opened the Mabinogi Wiki in your browser." : narrow(message);
         }
 
         ImGui::SameLine();
 
-        if (ImGui::Button("Erinn Tracker", ImVec2(half, 32))) {
+        if (ImGui::Button("Erinn Tracker", ImVec2(third, 32))) {
             m_pagesStatus = tracker == nullptr ? "The Erinn Tracker is not available."
                 : tracker->open(message) ? "Opened the Erinn Tracker in your browser." : narrow(message);
+        }
+
+        ImGui::SameLine();
+
+        if (ImGui::Button("Char Simulator", ImVec2(third, 32))) {
+            m_pagesStatus = sim == nullptr ? "The Character Simulator is not available."
+                : sim->open(message) ? "Opened the Character Simulator in your browser." : narrow(message);
         }
 
         auto& status = m_pagesStatus;

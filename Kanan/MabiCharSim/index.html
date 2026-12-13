@@ -1,0 +1,366 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mabinogi Character Simulator</title>
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <div id="app" class="app">
+    <!-- Top Bar -->
+    <header class="topbar">
+      <div class="brand">
+        <button id="btnToggleSidebar" class="btn btn-ghost btn-sm" type="button" title="Toggle left panel">☰</button>
+        <span class="brand-dot"></span>
+        <span class="brand-title">Mabinogi Character Simulator</span>
+        <span id="charBadge" class="char-badge">New Character</span>
+      </div>
+
+      <div class="top-actions">
+        <div class="action-group action-group-live">
+          <div id="kananStatus" class="status-pill offline" title="Connection to live game client">
+            <span class="dot"></span>
+            <span id="kananStatusText">Offline</span>
+          </div>
+
+          <button id="btnLoadGame" class="btn btn-secondary" disabled title="Read your currently logged-in character's appearance, gear, and dyes">
+            Load Character from Live Game
+          </button>
+          <button id="btnApplyGame" class="btn btn-primary" disabled title="Apply your simulator appearance, equipment, and dyes to your character in-game">
+            Apply to Game
+          </button>
+          <button id="btnRevertGame" class="btn btn-danger" disabled title="Restore your character's original appearance and equipment in-game">
+            Reset Appearance to Live Character
+          </button>
+        </div>
+
+        <div class="divider"></div>
+
+        <div class="action-group action-group-templates">
+          <select id="newTemplateSelect" class="select-sm" title="Start from a fresh character template">
+            <option value="">+ New Template...</option>
+            <option value="10001">Human Female</option>
+            <option value="10002">Human Male</option>
+            <option value="9001">Elf Female</option>
+            <option value="9002">Elf Male</option>
+            <option value="8001">Giant Female</option>
+            <option value="8002">Giant Male</option>
+          </select>
+          <button id="btnQuickSave" class="btn btn-secondary" type="button" title="Save current character template (Ctrl+S)">Save</button>
+          <button id="btnTemplates" class="btn btn-ghost" type="button" title="View, load, import, or export saved character templates">Templates</button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Main Workspace -->
+    <div class="workspace">
+      <!-- Left Studio Panel -->
+      <aside class="sidebar">
+        <nav class="tabs" role="tablist">
+          <button class="tab active" data-tab="appearance">Appearance</button>
+          <button class="tab" data-tab="equipment">Equipment &amp; Dyes</button>
+          <button class="tab" data-tab="gestures">Gestures &amp; Poses</button>
+        </nav>
+
+        <!-- Global Restriction Toggle Strip -->
+        <div class="restriction-strip">
+          <label class="toggle-row" title="When ON, hides items and styles restricted to other races or genders. Turn OFF to equip any weapon or item freely.">
+            <input type="checkbox" id="chkRestrictions" checked>
+            <span>Enforce Race &amp; Gender Restrictions</span>
+          </label>
+          <span id="restrictionBadge" class="pill-small on">ON</span>
+        </div>
+
+        <!-- TAB 1: APPEARANCE -->
+        <section id="tab-appearance" class="tab-panel active">
+          <div class="section-card">
+            <div class="section-title">Race &amp; Gender</div>
+            <div id="raceGrid" class="race-grid"></div>
+          </div>
+
+          <div class="section-card">
+            <div class="section-head">
+              <span class="section-title">Age &amp; Body Proportions</span>
+              <button id="btnResetScales" class="btn-link" type="button">Reset</button>
+            </div>
+            <div class="age-presets">
+              <span class="mini-label">Age:</span>
+              <input id="inAge" type="number" class="num-input num-age" min="10" max="25" step="1" value="17" title="Character age (10–25)">
+              <button class="chip" data-age="10">10</button>
+              <button class="chip" data-age="12">12</button>
+              <button class="chip" data-age="14">14</button>
+              <button class="chip" data-age="16">16</button>
+              <button class="chip" data-age="17">17+</button>
+            </div>
+            <div class="slider-group">
+              <label><span>Height</span><input id="valHeight" type="number" class="num-input" min="0.50" max="1.60" step="0.01" value="1.00"></label>
+              <input id="slHeight" type="range" min="0.50" max="1.60" step="0.01" value="1.00">
+            </div>
+            <div class="slider-group">
+              <label><span>Weight / Fatness</span><input id="valFatness" type="number" class="num-input" min="0.60" max="1.60" step="0.01" value="1.00"></label>
+              <input id="slFatness" type="range" min="0.60" max="1.60" step="0.01" value="1.00">
+            </div>
+            <div class="slider-group">
+              <label><span>Upper Body</span><input id="valUpper" type="number" class="num-input" min="0.60" max="1.60" step="0.01" value="1.00"></label>
+              <input id="slUpper" type="range" min="0.60" max="1.60" step="0.01" value="1.00">
+            </div>
+            <div class="slider-group">
+              <label><span>Lower Body</span><input id="valLower" type="number" class="num-input" min="0.60" max="1.60" step="0.01" value="1.00"></label>
+              <input id="slLower" type="range" min="0.60" max="1.60" step="0.01" value="1.00">
+            </div>
+          </div>
+
+          <div class="section-card">
+            <div class="section-head">
+              <span class="section-title">Skin Color</span>
+              <div class="inline-hex">
+                <input id="skinColorPicker" type="color" value="#f2d4c0">
+                <input id="skinColorHex" type="text" class="hex-input" value="#f2d4c0" maxlength="7">
+              </div>
+            </div>
+            <div id="skinSwatches" class="swatch-grid"></div>
+          </div>
+
+          <div class="section-card">
+            <div class="section-head">
+              <span class="section-title">Hair Style &amp; Color</span>
+              <div class="inline-hex">
+                <input id="hairColorPicker" type="color" value="#4a3525">
+                <input id="hairColorHex" type="text" class="hex-input" value="#4a3525" maxlength="7">
+              </div>
+            </div>
+            <div id="hairColorSwatches" class="swatch-grid swatch-scroll"></div>
+            <input id="hairSearch" type="search" class="search-input" placeholder="Search hairstyles by name or ID...">
+            <div id="hairList" class="style-grid"></div>
+          </div>
+
+          <div class="section-card">
+            <div class="section-head">
+              <span class="section-title">Face</span>
+            </div>
+            <input id="faceSearch" type="search" class="search-input" placeholder="Search faces by name or ID...">
+            <div id="faceList" class="style-grid"></div>
+          </div>
+
+          <div class="section-card">
+            <div class="section-head">
+              <span class="section-title">Eyes &amp; Eye Color</span>
+              <div class="inline-hex">
+                <input id="eyeColorPicker" type="color" value="#3b6ea5">
+                <input id="eyeColorHex" type="text" class="hex-input" value="#3b6ea5" maxlength="7">
+              </div>
+            </div>
+            <div id="eyeColorSwatches" class="swatch-grid swatch-scroll"></div>
+            <input id="eyeSearch" type="search" class="search-input" placeholder="Search eye styles by name or ID...">
+            <div id="eyeList" class="style-grid"></div>
+          </div>
+
+          <div class="section-card">
+            <div class="section-head">
+              <span class="section-title">Mouth</span>
+            </div>
+            <input id="mouthSearch" type="search" class="search-input" placeholder="Search mouth styles by name or ID...">
+            <div id="mouthList" class="style-grid"></div>
+          </div>
+        </section>
+
+        <!-- TAB 2: EQUIPMENT & DYES -->
+        <section id="tab-equipment" class="tab-panel">
+          <div class="section-card">
+            <div class="section-head">
+              <span class="section-title">Equipped Slots</span>
+              <div class="head-controls">
+                <div class="wset-toggle" role="group" aria-label="Weapon Set">
+                  <button class="wset-btn active" data-wset="0" type="button" title="Edit &amp; preview Weapon Set I (Right / Left Hand)">Set I<span class="wset-dot hidden" data-wset-dot="0"></span></button>
+                  <button class="wset-btn" data-wset="1" type="button" title="Edit &amp; preview Weapon Set II (Right / Left Hand)">Set II<span class="wset-dot hidden" data-wset-dot="1"></span></button>
+                </div>
+                <button id="btnClearAllGear" class="btn-link" type="button">Unequip All</button>
+              </div>
+            </div>
+            <div id="equipRack" class="equip-rack"></div>
+          </div>
+
+          <!-- Selected Slot Dye Picker (MabiWiki style) -->
+          <div id="dyeCard" class="section-card">
+            <div class="section-head">
+              <span id="dyeCardTitle" class="section-title">Slot Dyes</span>
+              <button id="btnResetSlotDyes" class="btn-link" type="button">Item Defaults</button>
+            </div>
+            <div id="dyePanel" class="dye-panel">
+              <div class="muted-note">Select an equipped slot above to customize its Part A / B / C dyes.</div>
+            </div>
+          </div>
+
+          <!-- Item Browser -->
+          <div class="section-card browser-card">
+            <div class="section-head">
+              <span id="browserTitle" class="section-title">Item Browser</span>
+              <span id="browserCount" class="muted-count">0 items</span>
+            </div>
+            <div class="browser-controls">
+              <input id="itemSearch" type="search" class="search-input" placeholder="Search items by name or ID...">
+              <div id="slotFilterBar" class="chip-bar"></div>
+            </div>
+            <div id="itemGrid" class="item-grid"></div>
+            <button id="btnLoadMoreItems" class="btn btn-secondary full-w hidden" type="button">Load more items...</button>
+          </div>
+        </section>
+
+        <!-- TAB 3: GESTURES & POSES -->
+        <section id="tab-gestures" class="tab-panel">
+          <div class="section-card">
+            <div class="section-title">Playback</div>
+            <div class="playback-bar">
+              <button id="btnPlayPause" class="btn btn-primary btn-sm" type="button">Pause</button>
+              <label class="inline-check"><input id="chkLoop" type="checkbox" checked> Loop</label>
+              <label class="inline-speed">
+                Speed
+                <select id="selSpeed" class="select-xs">
+                  <option value="0.25">0.25x</option>
+                  <option value="0.5">0.5x</option>
+                  <option value="1" selected>1.0x</option>
+                  <option value="1.5">1.5x</option>
+                  <option value="2">2.0x</option>
+                </select>
+              </label>
+            </div>
+            <div class="scrubber-row">
+              <input id="aniScrubber" type="range" min="0" max="1000" value="0" step="1">
+              <span id="aniTimeLabel" class="time-label">0.00s / 0.00s</span>
+            </div>
+            <div id="currentAnimLabel" class="muted-note">Pose: Standing</div>
+          </div>
+
+          <div class="section-card">
+            <div class="section-head">
+              <span class="section-title">Animations &amp; Gestures</span>
+              <span id="animCount" class="muted-count">0</span>
+            </div>
+            <div id="animCategoryBar" class="chip-bar">
+              <button class="chip active" data-cat="standard">Standard &amp; Stances</button>
+              <button class="chip" data-cat="gestures">Gestures</button>
+              <button class="chip" data-cat="combat">Combat &amp; Skills</button>
+              <button class="chip" data-cat="all">All</button>
+            </div>
+            <input id="animSearch" type="search" class="search-input" placeholder="Search gestures or animations...">
+            <div id="animList" class="anim-list"></div>
+          </div>
+        </section>
+      </aside>
+
+      <!-- Center 3D Floating Character Stage -->
+      <main class="stage">
+        <div id="viewport" class="viewport"></div>
+
+        <!-- Floating Top-Left Info -->
+        <div id="stageToast" class="stage-toast hidden"></div>
+
+        <!-- MabiWiki-style 3D Navigation Pad (Top-Right) -->
+        <div class="stage-nav" role="group" aria-label="3D view controls">
+          <div class="nav-zoom">
+            <button id="btnNavZoomIn" class="nav-btn" type="button" title="Zoom in (+)">+</button>
+            <button id="btnNavZoomOut" class="nav-btn" type="button" title="Zoom out (-)">−</button>
+          </div>
+          <div class="nav-pad">
+            <button id="btnNavUp" class="nav-btn nav-up" type="button" title="Move up (E / Space)">▲</button>
+            <button id="btnNavLeft" class="nav-btn nav-left" type="button" title="Move left (A)">◄</button>
+            <button id="btnNavReset" class="nav-btn nav-home" type="button" title="Reset view (R / 0)">⌂</button>
+            <button id="btnNavRight" class="nav-btn nav-right" type="button" title="Move right (D)">►</button>
+            <button id="btnNavDown" class="nav-btn nav-down" type="button" title="Move down (Q / Ctrl)">▼</button>
+          </div>
+        </div>
+        <div class="stage-hint">Drag: rotate · Right-drag / WASD: move · E/Space: up · Q/Ctrl: down · Scroll: zoom · R: reset</div>
+
+        <!-- Floating Bottom Controls Bar -->
+        <div class="stage-bar">
+          <div class="bar-group">
+            <span class="bar-label">BG</span>
+            <input id="bgPicker" type="color" value="#1e222a" title="Solid background color">
+            <div class="bg-presets">
+              <button class="bg-dot" data-bg="#1e222a" style="background:#1e222a" title="Studio Dark"></button>
+              <button class="bg-dot" data-bg="#0f131a" style="background:#0f131a" title="Midnight"></button>
+              <button class="bg-dot" data-bg="#3a3f4b" style="background:#3a3f4b" title="Slate"></button>
+              <button class="bg-dot" data-bg="#8a909e" style="background:#8a909e" title="Neutral Gray"></button>
+              <button class="bg-dot" data-bg="#ffffff" style="background:#ffffff" title="White"></button>
+              <button class="bg-dot" data-bg="#00b140" style="background:#00b140" title="Chroma Green"></button>
+              <button class="bg-dot" data-bg="#0047bb" style="background:#0047bb" title="Chroma Blue"></button>
+            </div>
+          </div>
+
+          <div class="bar-sep"></div>
+
+          <div class="bar-group">
+            <button class="btn-bar" data-cam="front" title="3/4 Front view">Front</button>
+            <button class="btn-bar" data-cam="straight" title="Straight-on view">Center</button>
+            <button class="btn-bar" data-cam="face" title="Close-up face view">Face</button>
+            <button class="btn-bar" data-cam="back" title="Back view">Back</button>
+          </div>
+
+          <div class="bar-sep"></div>
+
+          <div class="bar-group">
+            <div class="wset-toggle wset-toggle-bar" role="group" aria-label="Preview Weapon Set">
+              <button class="wset-btn active" data-wset="0" type="button" title="Preview Weapon Set I">I<span class="wset-dot hidden" data-wset-dot="0"></span></button>
+              <button class="wset-btn" data-wset="1" type="button" title="Preview Weapon Set II">II<span class="wset-dot hidden" data-wset-dot="1"></span></button>
+            </div>
+            <label class="bar-check"><input id="chkAutoRotate" type="checkbox"> Turn</label>
+            <label class="bar-check"><input id="chkHoodUp" type="checkbox"> Hood</label>
+            <label class="bar-check" title="Show spread wings mesh when equipped"><input id="chkSpreadWings" type="checkbox" checked> Wings</label>
+            <label class="bar-check" title="Show item particle &amp; glow effects"><input id="chkEffects" type="checkbox" checked> FX</label>
+            <button id="btnScreenshot" class="btn-bar" type="button" title="Save PNG snapshot">PNG</button>
+          </div>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <!-- Setup / Loading Overlay -->
+  <div id="setupModal" class="modal-backdrop">
+    <div class="modal-card">
+      <h2>Mabinogi Character Simulator</h2>
+      <p id="setupMsg" class="modal-desc">Connecting to game files...</p>
+      <div id="setupProgress" class="progress-wrap hidden">
+        <div id="setupProgressBar" class="progress-bar"></div>
+      </div>
+      <div id="setupActions" class="modal-actions hidden">
+        <button id="btnPickFolder" class="btn btn-primary" type="button">Choose Mabinogi Folder</button>
+        <label class="btn btn-secondary file-btn">
+          Choose .pack Files
+          <input id="packFileInput" type="file" multiple accept=".pack" hidden>
+        </label>
+      </div>
+      <p id="setupHint" class="modal-hint hidden">
+        Select your Mabinogi folder (or its <code>package</code> folder). Everything stays local on your PC.
+      </p>
+    </div>
+  </div>
+
+  <!-- Templates Modal -->
+  <div id="templatesModal" class="modal-backdrop hidden">
+    <div class="modal-card modal-wide">
+      <div class="modal-header">
+        <h3>Character Templates</h3>
+        <button id="btnCloseTemplates" class="btn-icon" type="button">&times;</button>
+      </div>
+      <div class="template-save-row">
+        <input id="templateNameInput" type="text" class="search-input" placeholder="Template name (e.g. Main Outfit)...">
+        <button id="btnSaveTemplate" class="btn btn-primary" type="button">Save Current</button>
+      </div>
+      <div id="savedTemplatesList" class="template-list"></div>
+      <div class="template-io-row">
+        <button id="btnExportJson" class="btn btn-secondary" type="button">Export JSON</button>
+        <label class="btn btn-secondary file-btn">
+          Import JSON
+          <input id="importJsonInput" type="file" accept=".json,application/json" hidden>
+        </label>
+      </div>
+    </div>
+  </div>
+
+  <script src="../MabiWiki/packs.js"></script>
+  <script src="../MabiWiki/lib/three-bundle.min.js"></script>
+  <script src="sim3d.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

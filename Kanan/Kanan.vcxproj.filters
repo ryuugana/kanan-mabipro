@@ -123,6 +123,12 @@
     <ClCompile Include="EntityHP.cpp">
       <Filter>Source Files\Mods</Filter>
     </ClCompile>
+    <ClCompile Include="BuffIndicators.cpp">
+      <Filter>Source Files\Mods</Filter>
+    </ClCompile>
+    <ClCompile Include="ReturnCouponTracker.cpp">
+      <Filter>Source Files\Mods</Filter>
+    </ClCompile>
     <ClCompile Include="CrashDiagnostics.cpp">
       <Filter>Source Files\Mods</Filter>
     </ClCompile>
@@ -390,6 +396,9 @@
     <ClCompile Include="MabiWiki.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="MabiCharSim.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="AutoPlayingInstrument.cpp">
       <Filter>Source Files\MessageMods</Filter>
     </ClCompile>
@@ -465,6 +474,12 @@
       <Filter>Header Files\Mods</Filter>
     </ClInclude>
     <ClInclude Include="EntityHP.hpp">
+      <Filter>Header Files\Mods</Filter>
+    </ClInclude>
+    <ClInclude Include="BuffIndicators.hpp">
+      <Filter>Header Files\Mods</Filter>
+    </ClInclude>
+    <ClInclude Include="ReturnCouponTracker.hpp">
       <Filter>Header Files\Mods</Filter>
     </ClInclude>
     <ClInclude Include="CrashDiagnostics.hpp">
@@ -803,6 +818,9 @@
     <ClInclude Include="MabiWiki.hpp">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="MabiCharSim.hpp">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="AutoPlayingInstrument.hpp">
       <Filter>Header Files\MessageMods</Filter>
     </ClInclude>
@@ -830,5 +848,6 @@
   </ItemGroup>
   <ItemGroup>
     <CustomBuild Include="MabiWiki\make-standalone.ps1" />
+    <CustomBuild Include="MabiCharSim\make-standalone.ps1" />
   </ItemGroup>
 </Project>

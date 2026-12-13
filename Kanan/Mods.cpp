@@ -28,6 +28,7 @@
 #include "BorderlessWindow.hpp"
 #include "MaxFrameRate.hpp"
 #include "EntityHP.hpp"
+#include "BuffIndicators.hpp"
 #include "SkillHotkey.hpp"
 #include "MeditationTint.hpp"
 #include "ChainCylinderTint.hpp"
@@ -62,6 +63,7 @@
 #include "ShowHiddenItemStats.hpp"
 #include "ShowItemEffects.hpp"
 #include "ShowItemID.hpp"
+#include "ReturnCouponTracker.hpp"
 #include "ShowPoisonDurability.hpp"
 #include "ShowTrueDurability.hpp"
 #include "ShowTrueFoodQuality.hpp"
@@ -71,6 +73,7 @@
 #include "UserCommands.hpp"
 #include "MabiTrackers.hpp"
 #include "MabiWiki.hpp"
+#include "MabiCharSim.hpp"
 #include "AutoMute.hpp"
 #include "DisableFlashy.h"
 #include "FontStyle.hpp"
@@ -128,7 +131,7 @@ namespace kanan {
     void Mods::loadMods() {
         log("[Mods] Loading mods...");
 
-        // Load all .json files.
+        // Load all patch .json files.
         for (const auto& p : directory_iterator(m_filepath)) {
             auto& path = p.path();
 
@@ -136,25 +139,42 @@ namespace kanan {
                 continue;
             }
 
+            // Skip Kanan data/state JSON files that are not PatchMod definitions.
+            auto fname = path.filename().string();
+            transform(fname.begin(), fname.end(), fname.begin(), [](unsigned char c) { return (char)tolower(c); });
+            if (fname == "kananbufftimers.json" || fname == "kananbuffpotions.json" || fname == "kananflyers.json") {
+                continue;
+            }
+
             // Load patches from the patches json file.
             ifstream patchesFile{ path };
 
             if (!patchesFile) {
-                log("Failed to load patches file: %s", path.c_str());
+                log("Failed to load patches file: %s", path.string().c_str());
+                continue;
             }
 
-            json patches{};
+            try {
+                json patches{};
 
-            patchesFile >> patches;
+                patchesFile >> patches;
 
-            for (auto& patch : patches) {
-                // Create the new PatchMod
-                auto patchMod = make_unique<PatchMod>();
+                if (!patches.is_array()) {
+                    continue;
+                }
 
-                // Load it from json.
-                *patchMod = patch;
+                for (auto& patch : patches) {
+                    // Create the new PatchMod
+                    auto patchMod = make_unique<PatchMod>();
 
-                addPatchMod(patchMod->getCategory(), move(patchMod));
+                    // Load it from json.
+                    *patchMod = patch;
+
+                    addPatchMod(patchMod->getCategory(), move(patchMod));
+                }
+            }
+            catch (const exception& e) {
+                log("[Mods] Failed to parse patches JSON %s: %s", path.string().c_str(), e.what());
             }
         }
 
@@ -258,6 +278,8 @@ namespace kanan {
             "display scaling (DPI) above 100%.");
         addMod(make_unique<MaxFrameRate>(), system, "Max Frame Rate", "Limits the frame rate (FPS cap), also in the background.");
         addMod(make_unique<EntityHP>(), ui, "Entity HP", "Shows HP numbers over monsters and characters.");
+        addMod(make_unique<BuffIndicators>(), ui, "Buff Indicators",
+            "Shows active buffs, debuffs, toggles, food buffs, and potion timers in a movable, resizable icon bar.");
         addMod(make_unique<MeditationTint>(), ui, "Meditation Tint",
             "Tints characters that are meditating and shows a Meditation condition icon.");
         addMod(make_unique<ChainCylinderTint>(), ui, "Chain Cylinder Tint",
@@ -294,11 +316,15 @@ namespace kanan {
             "Adds the stats the game keeps for an item but doesn't show, like a Kite Shield's bonuses, to its description.");
         addMod(make_unique<ShowItemEffects>(), ui, "Show Item Effects",
             "Adds the animations, effects and sounds an item is tied to to its description.");
+        addMessageMod(make_unique<ReturnCouponTracker>(), ui, "Return Coupon Tracker",
+            "Displays return destinations on Return Coupons and house owner / region details on Housing Flyers.");
         addMod(make_unique<TimeAlarm>(), convenience, "Time Alarm", "Alarms at in-game times, like transformation time.");
         addMod(make_unique<MabiTrackers>(), convenience, "Erinn Tracker",
             "The weather forecast for every region, where the moon gates lead, today's shadow missions, and the schedules of Price, Rua, Fleta and Tarlach, with countdowns, opened in your browser.");
         addMod(make_unique<MabiWiki>(), convenience, "Mabinogi Wiki",
             "Opens the wiki of the game's items, enchants, skills and more (MabiWiki_Standalone.html in your Mabinogi folder) in your browser; works offline.");
+        addMod(make_unique<MabiCharSim>(), convenience, "Character Simulator",
+            "Opens the 3D character simulator in your browser with live character loading, appearance & dye customization, gestures, and live in-game apply.");
         addMod(make_unique<CpuScheduling>(), system, "CPU Scheduling",
             "Fixes freezes on Intel CPUs with performance and efficiency cores; power throttling.");
         addMod(make_unique<ThreadPriority>(), system, "Thread Priority",
