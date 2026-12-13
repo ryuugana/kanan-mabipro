@@ -11,6 +11,7 @@
 #include "UserCommands.hpp"
 #include "MabiTrackers.hpp"
 #include "MabiWiki.hpp"
+#include "MabiCharSim.hpp"
 
 using namespace std;
 
@@ -471,8 +472,23 @@ namespace kanan {
                 L".sm - today's shadow missions in Taillteann and Tara\n"
                 L".weather - the weather where you are and what comes next\n"
                 L".tracker - opens the Erinn Tracker in your browser: the weather everywhere, where the moon gates lead, and when Price, Rua, Fleta and Tarlach are where\n"
-                L".wiki - opens the Mabinogi Wiki in your browser (MabiWiki_Standalone.html in your Mabinogi folder)"
+                L".wiki - opens the Mabinogi Wiki in your browser (MabiWiki_Standalone.html in your Mabinogi folder)\n"
+                L".sim - opens the 3D Character Simulator in your browser (MabiCharSim_Standalone.html)"
             );
+        }
+        else if (command == L"sim") {
+            auto sim = MabiCharSim::instance();
+            wstring error;
+
+            if (sim == nullptr) {
+                printToChat(L"The Character Simulator is not available.");
+            }
+            else if (sim->open(error)) {
+                printToChat(L"Opened the Character Simulator in your browser.");
+            }
+            else {
+                printToChat(error);
+            }
         }
         else if (command == L"tracker") {
             auto tracker = MabiTrackers::instance();

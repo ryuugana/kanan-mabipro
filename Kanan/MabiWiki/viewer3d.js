@@ -555,6 +555,330 @@
     });
   }
 
+  // ======================================================================================
+  // Item visual effects (<meshdesc> paired XML + gfx/fx/effect/*.xml + tas_uvscroll)
+  // ======================================================================================
+
+  function fxParseVec3(str, def) {
+    if (!str) return def || [0, 0, 0];
+    const p = str.trim().split(/\s+/).map(Number);
+    return [Number.isFinite(p[0]) ? p[0] : 0, Number.isFinite(p[1]) ? p[1] : 0, Number.isFinite(p[2]) ? p[2] : 0];
+  }
+
+  function fxParseArgb(str) {
+    const s = (str || '').trim().replace(/^0x/i, '');
+    if (s.length === 8) {
+      const n = parseInt(s, 16);
+      return [((n >>> 16) & 255) / 255, ((n >>> 8) & 255) / 255, (n & 255) / 255, ((n >>> 24) & 255) / 255];
+    }
+    if (s.length === 6) {
+      const n = parseInt(s, 16);
+      return [((n >>> 16) & 255) / 255, ((n >>> 8) & 255) / 255, (n & 255) / 255, 1];
+    }
+    return [1, 1, 1, 1];
+  }
+
+  function fxAxisAngleMat3(axis, deg) {
+    const rad = (deg || 0) * Math.PI / 180;
+    const len = Math.hypot(axis[0], axis[1], axis[2]);
+    if (!rad || len < 1e-6) return [1, 0, 0, 0, 1, 0, 0, 0, 1];
+    const x = axis[0] / len, y = axis[1] / len, z = axis[2] / len;
+    const c = Math.cos(rad), s = Math.sin(rad), t = 1 - c;
+    return [
+      t * x * x + c, t * x * y - s * z, t * x * z + s * y,
+      t * x * y + s * z, t * y * y + c, t * y * z - s * x,
+      t * x * z - s * y, t * y * z + s * x, t * z * z + c,
+    ];
+  }
+
+  function parseMeshDesc(xmlText) {
+    const effects = [], uvScrolls = [];
+    if (!xmlText) return { effects, uvScrolls };
+    for (const tm of xmlText.matchAll(/<Texture\b([^>]*)\/?>/gi)) {
+      const a = attrs(tm[1]);
+      if ((a.tas_classname || '').toLowerCase().includes('uvscroll') && a.name) {
+        const uSpeed = +(a.u_speed || 0) || 0, vSpeed = +(a.v_speed || 0) || 0;
+        if (uSpeed || vSpeed) uvScrolls.push({ name: a.name.trim().toLowerCase(), uSpeed, vSpeed });
+      }
+    }
+    if (xmlText.includes('<Effect')) {
+      const add = (em) => {
+        const a = attrs(em[1]);
+        if (!a.effect_name || a.manual_start_only === 'true') return;
+        effects.push({
+          effectName: a.effect_name.trim(),
+          parent: (a.parent || 'com').trim(),
+          offset: fxParseVec3(a.offset, [0, 0, 0]),
+          rotMat: fxAxisAngleMat3(fxParseVec3(a.rot_axis, [0, 0, 0]), +(a.rot_angle || 0) || 0),
+        });
+      };
+      let grouped = false;
+      for (const gm of xmlText.matchAll(/<EffectGroup\b([^>]*)>([\s\S]*?)<\/EffectGroup>/gi)) {
+        grouped = true;
+        if (attrs(gm[1]).play === '0') continue;
+        for (const em of gm[2].matchAll(/<Effect\b([^>]*)\/?>/gi)) add(em);
+      }
+      if (!grouped) for (const em of xmlText.matchAll(/<Effect\b([^>]*)\/?>/gi)) add(em);
+    }
+    return { effects, uvScrolls };
+  }
+
+  function fxScalarCtrl(block, tag, defVal) {
+    const m = new RegExp('<' + tag + '\\b([^>]*)>([^<]*)</' + tag + '>', 'i').exec(block);
+    if (!m) return { base: defVal, min: 1, max: 1, variance: false };
+    const a = attrs(m[1]), nums = m[2].trim().split(/\s+/).map(Number).filter(Number.isFinite);
+    const base = nums.length >= 2 ? nums[1] : (nums.length === 1 ? nums[0] : defVal);
+    return { base, variance: a.variance === '1', min: Number.isFinite(+a.min) ? +a.min : 1, max: Number.isFinite(+a.max) ? +a.max : 1 };
+  }
+
+  function fxSampleCtrl(c) {
+    return !c ? 0 : !c.variance ? c.base : c.base * (c.min + Math.random() * (c.max - c.min));
+  }
+
+  function fxFloatCurve(block, tag) {
+    const m = new RegExp('<' + tag + '\\b[^>]*>([^<]*)</' + tag + '>', 'i').exec(block);
+    if (!m) return null;
+    const nums = m[1].trim().split(/\s+/).map(Number).filter(Number.isFinite), pts = [];
+    for (let i = 0; i + 1 < nums.length; i += 2) pts.push({ t: nums[i], v: nums[i + 1] });
+    pts.sort((a, b) => a.t - b.t);
+    return pts.length ? pts : null;
+  }
+
+  function fxColorCurve(block, tag) {
+    const m = new RegExp('<' + tag + '\\b[^>]*>([^<]*)</' + tag + '>', 'i').exec(block);
+    if (!m) return null;
+    const toks = m[1].trim().split(/\s+/).filter(Boolean), pts = [];
+    for (let i = 0; i + 1 < toks.length; i += 2) {
+      const t = Number(toks[i]);
+      if (!Number.isFinite(t)) continue;
+      const c = fxParseArgb(toks[i + 1]);
+      pts.push({ t, r: c[0], g: c[1], b: c[2], a: c[3] });
+    }
+    pts.sort((a, b) => a.t - b.t);
+    return pts.length ? pts : null;
+  }
+
+  function fxEvalFloat(pts, t, def) {
+    if (!pts || !pts.length) return def;
+    if (t <= pts[0].t) return pts[0].v;
+    const last = pts[pts.length - 1];
+    if (t >= last.t) return last.v;
+    for (let i = 0; i + 1 < pts.length; i++) {
+      if (t <= pts[i + 1].t) {
+        const s = pts[i + 1].t - pts[i].t;
+        return pts[i].v + (pts[i + 1].v - pts[i].v) * (s > 0 ? (t - pts[i].t) / s : 0);
+      }
+    }
+    return last.v;
+  }
+
+  function fxEvalColor(pts, t, out) {
+    if (!pts || !pts.length) { out[0] = out[1] = out[2] = out[3] = 1; return; }
+    if (t <= pts[0].t) { out[0] = pts[0].r; out[1] = pts[0].g; out[2] = pts[0].b; out[3] = pts[0].a; return; }
+    const last = pts[pts.length - 1];
+    if (t >= last.t) { out[0] = last.r; out[1] = last.g; out[2] = last.b; out[3] = last.a; return; }
+    for (let i = 0; i + 1 < pts.length; i++) {
+      if (t <= pts[i + 1].t) {
+        const a = pts[i], b = pts[i + 1], s = b.t - a.t, f = s > 0 ? (t - a.t) / s : 0;
+        out[0] = a.r + (b.r - a.r) * f; out[1] = a.g + (b.g - a.g) * f; out[2] = a.b + (b.b - a.b) * f; out[3] = a.a + (b.a - a.a) * f;
+        return;
+      }
+    }
+    out[0] = last.r; out[1] = last.g; out[2] = last.b; out[3] = last.a;
+  }
+
+  function fxParseTexture(block) {
+    const m = /<Texture\b([^>]*)\/?>/i.exec(block);
+    if (!m) return null;
+    const a = attrs(m[1]), name = (a.texture || '').trim().toLowerCase();
+    if (!name) return null;
+    const tas = (a.tas_classname || '').toLowerCase();
+    const cols = Math.max(1, +(a.column || 1) || 1), rows = Math.max(1, +(a.row || 1) || 1);
+    if (tas.includes('dynamicgrid')) {
+      const tw = Math.max(1, +(a.tex_width || 512) || 512), th = Math.max(1, +(a.tex_height || 512) || 512);
+      const rw = Math.max(1, +(a.width || tw) || tw), rh = Math.max(1, +(a.height || th) || th);
+      const cw = rw / cols, ch = rh / rows;
+      return { name, mode: 'dyn', cols, rows, u0: (+(a.x || 0) || 0) / tw, v0: (+(a.y || 0) || 0) / th, du: cw / tw, dv: ch / th,
+        aspect: Math.min(2.5, Math.max(0.4, ch / Math.max(1e-3, cw))),
+        fps: Math.max(0, +(a.ani_loop_per_sec || 0) || 0), randomFrame: +(a.ani_start_frame || 0) < 0 };
+    }
+    if (tas.includes('grid')) {
+      return { name, mode: 'grid', cols, rows, u0: (+(a.x || 0) || 0) / cols, v0: (+(a.y || 0) || 0) / rows, du: 1 / cols, dv: 1 / rows,
+        aspect: 1, fps: 0, randomFrame: false };
+    }
+    return { name, mode: 'full', cols: 1, rows: 1, u0: 0, v0: 0, du: 1, dv: 1, aspect: 1, fps: 0, randomFrame: false };
+  }
+
+  function fxParseEmitterBlock(block) {
+    const moveM = /<EmitterShapeMove\b[^>]*>([^<]*)<\/EmitterShapeMove>/i.exec(block);
+    let moveOffset = [0, 0, 0];
+    if (moveM) {
+      const nums = moveM[1].trim().split(/\s+/).map(Number).filter(Number.isFinite);
+      if (nums.length >= 4) moveOffset = [nums[1], nums[2], nums[3]];
+    }
+    const shapeM = /<EmitterShape\b([^>]*)(?:\/>|>([^<]*)<\/EmitterShape>)/i.exec(block);
+    let shape = { kind: 'point', radius: 0, rad3: [0, 0, 0], areaType: 1, width: 0, height: 0, points: null, segLens: null, totalLen: 0, pos: [0, 0, 0] };
+    if (shapeM) {
+      const sa = attrs(shapeM[1]), cls = (sa.classname || '').toLowerCase(), bodyText = (shapeM[2] || '').trim();
+      const kind = cls.includes('circle') ? 'circle' : cls.includes('line') ? 'line' : cls.includes('rect') ? 'rect'
+        : cls.includes('hemisphere') ? 'hemisphere' : cls.includes('sphere') ? 'sphere' : 'point';
+      const rNums = (sa.radius || '').trim().split(/\s+/).map(Number).filter(Number.isFinite);
+      const rad = rNums.length ? rNums[0] : 0;
+      const rad3 = rNums.length >= 3 ? [rNums[0], rNums[1], rNums[2]] : [rad, rad, rad];
+      const szNums = (sa.size || '').trim().split(/\s+/).map(Number).filter(Number.isFinite);
+      const width = szNums.length >= 1 ? szNums[0] : (+(sa.width || sa.x || 0) || 0);
+      const height = szNums.length >= 2 ? szNums[1] : (+(sa.height || sa.y || 0) || width);
+      let points = null, segLens = null, totalLen = 0;
+      if (kind === 'line' && bodyText) {
+        const pts = bodyText.split(',').map((s) => s.trim().split(/\s+/).map(Number).filter(Number.isFinite))
+          .filter((p) => p.length >= 3).map((p) => [p[0], p[1], p[2]]);
+        if (pts.length >= 2) {
+          points = pts;
+          segLens = [];
+          for (let i = 0; i + 1 < pts.length; i++) {
+            const len = Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1], pts[i + 1][2] - pts[i][2]);
+            segLens.push(len);
+            totalLen += len;
+          }
+        }
+      }
+      shape = {
+        kind, radius: rad, rad3, areaType: +(sa.area_type || 0) || 0, width, height,
+        points, segLens, totalLen, pos: fxParseVec3(sa.position, [0, 0, 0]),
+      };
+    }
+    const emRange = fxScalarCtrl(block, 'EmissionOuterRangeController', 360).base;
+    const layers = [];
+    for (const m of block.matchAll(/<EffectType\b([^>]*)>([\s\S]*?)<\/EffectType>/gi)) {
+      const ea = attrs(m[1]), cls = (ea.classname || '').toLowerCase(), body = m[2];
+      const tex = fxParseTexture(body);
+      if (!tex) continue;
+      const isParticle = cls.includes('particle');
+      const isBeam = cls.includes('beam');
+      const isBillboard = cls.includes('billboard') || cls.includes('glare');
+      if (!isParticle && !isBeam && !isBillboard && !cls.includes('disk') && !cls.includes('cylinder')) continue;
+      const pivNums = (ea.pivot || '').trim().split(/\s+/).map(Number).filter(Number.isFinite);
+      const pivot = pivNums.length >= 2 ? [pivNums[0], pivNums[1]] : [0.5, 0.5];
+      const colorCurve = fxColorCurve(body, 'Color');
+      const colorTagM = /<Color\b([^>]*)>/i.exec(body);
+      const colorRepeat = colorTagM ? attrs(colorTagM[1]).repeat === '1' : false;
+      const baseColor = colorCurve && colorCurve.length ? [colorCurve[0].r, colorCurve[0].g, colorCurve[0].b, colorCurve[0].a] : [1, 1, 1, 1];
+      const sizeCurve = fxFloatCurve(body, 'Size');
+      const sizeTagM = /<Size\b([^>]*)>/i.exec(body);
+      const sizeRepeat = sizeTagM ? attrs(sizeTagM[1]).repeat === '1' : false;
+      layers.push({
+        kind: isParticle ? 'particle' : isBeam ? 'beam' : 'billboard',
+        pivot,
+        gravityScale: +(ea.gravity_scale || 0) || 0,
+        life: fxScalarCtrl(body, 'Life', 1400),
+        rate: fxScalarCtrl(body, 'Number', 8),
+        size: fxScalarCtrl(body, 'Size', isParticle ? 10 : 28),
+        sizeCurve, sizeRepeat,
+        speed: fxScalarCtrl(body, 'Speed', 0),
+        angle: fxScalarCtrl(body, 'Angle', 0),
+        spin: fxScalarCtrl(body, 'Spin', 0),
+        baseColor, colorCurve, colorRepeat,
+        colorOverLife: fxColorCurve(body, 'ColorOverLife'),
+        sizeOverLife: fxFloatCurve(body, 'SizeOverLife'),
+        tex,
+      });
+    }
+    return { moveOffset, shape, emRange, layers };
+  }
+
+  async function resolveEffectDefs(packs, effectNames) {
+    const cache = packs.once('mwv_fx_cache', () => ({
+      defs: new Map(),
+      scanned: new Set(),
+      files: [...packs.entries.keys()].filter((n) => n.startsWith('gfx/fx/effect/') && n.endsWith('.xml')),
+    }));
+    const needed = [...new Set(effectNames.map((n) => n.toLowerCase()))];
+    const missing = () => needed.filter((n) => !cache.defs.has(n));
+    let rem = missing();
+    if (!rem.length) return cache.defs;
+    const tokens = new Set();
+    for (const n of rem) for (const tok of n.split(/[_\-\s]+/)) if (tok.length >= 3) tokens.add(tok);
+    const unscanned = cache.files.filter((f) => !cache.scanned.has(f));
+    unscanned.sort((a, b) => {
+      const score = (f) => { let s = f.endsWith('/etc.xml') ? 2 : 0; for (const t of tokens) if (f.includes(t)) s += 5; return s; };
+      return score(b) - score(a);
+    });
+    const reOpen = /<([\w\-]+)\b[^>]*\bclassname="CEmitterType[^"]*"[^>]*>/gi;
+    for (let i = 0; i < unscanned.length && rem.length; i += 20) {
+      const texts = await Promise.all(unscanned.slice(i, i + 20).map((f) => packs.text(f).then((t) => [f, t || ''])));
+      for (const [f, t] of texts) {
+        cache.scanned.add(f);
+        if (!t) continue;
+        reOpen.lastIndex = 0;
+        let m;
+        while ((m = reOpen.exec(t)) !== null) {
+          const name = (attrs(m[0]).name || '').trim().toLowerCase();
+          if (!name || cache.defs.has(name)) continue;
+          const close = '</' + m[1] + '>', end = t.indexOf(close, m.index + m[0].length);
+          if (end >= 0) cache.defs.set(name, fxParseEmitterBlock(t.slice(m.index, end + close.length)));
+        }
+      }
+      rem = missing();
+    }
+    return cache.defs;
+  }
+
+  function fxSampleShape(shape, out) {
+    out[0] = shape.pos[0]; out[1] = shape.pos[1]; out[2] = shape.pos[2];
+    if (shape.kind === 'line' && shape.points && shape.points.length >= 2) {
+      const pts = shape.points;
+      if (shape.totalLen > 1e-6) {
+        let d = Math.random() * shape.totalLen, idx = 0;
+        while (idx + 1 < shape.segLens.length && d > shape.segLens[idx]) { d -= shape.segLens[idx]; idx++; }
+        const t = shape.segLens[idx] > 1e-6 ? d / shape.segLens[idx] : 0;
+        const a = pts[idx], b = pts[idx + 1];
+        out[0] += a[0] + (b[0] - a[0]) * t; out[1] += a[1] + (b[1] - a[1]) * t; out[2] += a[2] + (b[2] - a[2]) * t;
+      } else {
+        out[0] += pts[0][0]; out[1] += pts[0][1]; out[2] += pts[0][2];
+      }
+    } else if (shape.kind === 'circle' && shape.radius > 0) {
+      const th = Math.random() * Math.PI * 2, r = (shape.areaType ? Math.sqrt(Math.random()) : 1) * shape.radius;
+      out[0] += Math.cos(th) * r; out[2] += Math.sin(th) * r;
+    } else if (shape.kind === 'sphere' && (shape.rad3[0] > 0 || shape.rad3[1] > 0 || shape.rad3[2] > 0)) {
+      const u = Math.random() * 2 - 1, th = Math.random() * Math.PI * 2, sc = shape.areaType ? Math.cbrt(Math.random()) : 1;
+      const s = Math.sqrt(1 - u * u) * sc;
+      out[0] += Math.cos(th) * s * shape.rad3[0]; out[1] += u * sc * shape.rad3[1]; out[2] += Math.sin(th) * s * shape.rad3[2];
+    } else if (shape.kind === 'hemisphere' && (shape.rad3[0] > 0 || shape.rad3[1] > 0 || shape.rad3[2] > 0)) {
+      const u = Math.random(), th = Math.random() * Math.PI * 2, sc = shape.areaType ? Math.cbrt(Math.random()) : 1;
+      const s = Math.sqrt(1 - u * u) * sc;
+      out[0] += Math.cos(th) * s * shape.rad3[0]; out[1] += u * sc * shape.rad3[1]; out[2] += Math.sin(th) * s * shape.rad3[2];
+    } else if (shape.kind === 'rect') {
+      out[0] += (Math.random() - 0.5) * (shape.width || 10); out[2] += (Math.random() - 0.5) * (shape.height || 10);
+    }
+  }
+
+  async function loadVariantEffects(packs, path, skel, out) {
+    const xmlPath = path.slice(0, -4) + '.xml';
+    if (!packs.has(xmlPath)) return { effects: [], uvScrolls: [] };
+    const xmlText = await packs.text(xmlPath);
+    const desc = parseMeshDesc(xmlText);
+    const effects = [];
+    if (desc.effects.length) {
+      const defs = await resolveEffectDefs(packs, desc.effects.map((x) => x.effectName));
+      for (const spec of desc.effects) {
+        const def = defs.get(spec.effectName.toLowerCase());
+        if (!def || !def.layers.length) continue;
+        const bKey = skel ? (boneKey(skel, spec.parent) || boneKey(skel, 'com')) : null;
+        const mat = (bKey && skel && skel.get(bKey)) || IDENTITY;
+        for (const layer of def.layers) {
+          const tn = layer.tex.name;
+          if (tn && !(tn in out.textures)) {
+            const t = await texture(packs, out.bases, out.mats, tn);
+            out.textures[tn] = t.image;
+            out.texinfo[tn] = t.info;
+          }
+        }
+        effects.push({ boneKey: bKey || boneName(spec.parent), mat, offset: spec.offset, rotMat: spec.rotMat, def });
+      }
+    }
+    return { effects, uvScrolls: desc.uvScrolls };
+  }
+
   // One model file, placed with the skeleton when worn: model = BoneWorld(bone) x minor x v; dropped
   // (no skeleton): inverse(root turn) x minor x v.
   // withSkin: each mesh also gets skin (per vertex: the skin entry's weight, or -1 without one).
@@ -627,7 +951,7 @@
         if (g && !(('gloss:' + g) in out.textures)) out.textures['gloss:' + g] = await glossTexture(packs, out.bases, g);
       }
       // A static part follows no animation after it is placed (boneKey null).
-      const mesh = { name: m.name, bone: m.bone, joint: m.joint, boneKey: posed ? null : key, stat: m.stat, part: m.part, colormap: m.colormap, texture: m.texture,
+      const mesh = { name: m.name, bone: m.bone, joint: m.joint, boneKey: posed ? null : key, worldMat: X, stat: m.stat, part: m.part, colormap: m.colormap, texture: m.texture,
         key1: m.key1, key2: m.key2, sub: m.sub, alpha: !!m.alpha, pos, nrm, uv, col, idx: Uint16Array.from(tri), verts: n, tris: tri.length / 3 };
       // Welding entries (pleione::welding, 16 bytes: u16 vertex, pad, i32 group, f32 weight,
       // i32 smooth): skin[v] is the weight (-1 for none), weld[v] 1 when it takes part (group 0),
@@ -656,7 +980,7 @@
       }
       meshes.push(mesh);
     }
-    return { file: path, meshes, hidden, skeleton: skel && skel.path || null };
+    return { file: path, meshes, hidden, skeleton: skel && skel.path || null, _skel: skel || null };
   }
 
   // The skeleton an item's worn model goes on: the body's (frm), unless its parts use bones that one
@@ -728,7 +1052,9 @@
       }
       if (!path || files.includes(path)) continue;
       files.push(path);
-      out.variants.push({ field: f.field, label: f.label, mesh: v, ...mesh });
+      const fx = await loadVariantEffects(packs, path, mesh._skel, out);
+      delete mesh._skel;
+      out.variants.push({ field: f.field, label: f.label, mesh: v, ...mesh, effects: fx.effects, uvScrolls: fx.uvScrolls });
     }
     for (let i = 0; i < 3; i++) out.dyes.push(await dyeOf(packs, i + 1, out.colors[i]));
     delete out.bases; delete out.mats;
@@ -918,17 +1244,18 @@
       if (!gearShows && !(it.pocket === 5 && !meshPath)) continue;
       const irow = await itemRow(packs, it.id);
       if (!irow) continue;
-      let mesh = '';
-      for (const f of fields) { mesh = (irow[f] || '').trim(); if (mesh) break; }
+      let mesh = '', field = '';
+      for (const f of fields) { mesh = (irow[f] || '').trim(); if (mesh) { field = f; break; } }
       if (mesh.startsWith(';')) mesh = mesh.slice(1).split('<')[0];
-      const path = mesh && findPmg(bases, mesh, { folder: /female/.test(fields[0].toLowerCase()) ? '/female/' : '/male/' });
+      const folder = field === 'File_FemaleGiantMesh' ? '/giant/female/' : field === 'File_GiantMesh' ? '/giant/' : /female/.test(field.toLowerCase()) ? '/female/' : '/male/';
+      const path = mesh && findPmg(bases, mesh, { folder });
       if (!path) continue;
       const defaults = [];
       for (let i = 0; i < 3; i++) defaults.push(it.colors[i] || (await dyeOf(packs, i + 1, irow['App_Color' + (i + 1)])).rgb || '#ffffff');
       const group = out.groups.length;
       out.groups.push({ kind: 'item', id: it.id, pocket: it.pocket, label: POCKETS[it.pocket], name: irow.Text_Name1 || irow.Text_Name0 || '',
         mesh, file: path, colors: defaults, anim: (/^\s*(tool_[\w]+)/i.exec(irow.App_AnimationType || '') || [])[1] || '',
-        wearType: irow.App_WearType || '', xml: irow.XML || '', attrType: irow.Attr_Type || '' });
+        wearType: irow.App_WearType || '', xml: irow.XML || '', attrType: irow.Attr_Type || '', category: irow.Category || '' });
       if (await addParts(path, group)) seen.add(it.pocket);
       if (it.pocket === 4) out.hair = defaults[0];
     }
@@ -975,37 +1302,57 @@
     }
     return parts.map((p) => (p.sub >= 0 ? chosen.has(p.sub) : want.has(p.key1)));
   }
-  // Pockets' priority when two shown parts sit on the same bone and slot (the "+N" of the part):
-  // the higher wins, a later group on a tie. The race's own body is lowest.
-  const PRIORITY = { 5: 1, 9: 1, 8: 2, 4: 2, 6: 2, 7: 2, 10: 2, 12: 2, 3: 3 };
-  // The size letter gloves (0) and shoes (1) take: the robe's XML glove_size / shoes_size (else l),
-  // else the clothes' App_WearType letter, else s (nothing worn).
-  function wornSize(model, which) {
-    const robe = model.groups.find((g) => g.pocket === 9), clothes = model.groups.find((g) => g.pocket === 5);
-    if (robe) {
-      const m = new RegExp((which ? 'shoes' : 'glove') + '_size\\s*[=:]\\s*"?([a-z])', 'i').exec(robe.xml || '');
+  // Pockets' priority when two shown parts sit on the same bone and slot (Pleione.dll!FUN_638e622b):
+  // Default=0, Clothes/Robe=1, Head/Gloves/Shoes=2, Face/Hair/Weapons/Shields=3.
+  const PRIORITY = { 5: 1, 9: 1, 8: 2, 6: 2, 7: 2, 3: 3, 4: 3, 10: 3, 12: 3 };
+  function isFullBodyRobe(g, parts) {
+    if (!g || g.pocket !== 9) return false;
+    const cat = (g.category || '').toLowerCase();
+    if (cat.includes('/wing/') || cat.includes('/wings/') || (g.xml || '').includes('spread_wing_mesh')) return false;
+    if (String(g.attrType || '') !== '12' && !cat.includes('/robe/') && !cat.includes('/mantle/') && !cat.includes('/cloak/')) return false;
+    return !!(parts && parts.some((p) => /^(body|chest|leg1l|leg1r|leg2l|leg2r)$/.test(p.boneKey || '')));
+  }
+  function hasBodyCoverage(parts) {
+    return !!(parts && parts.some((p) => /^(body|chest|leg1l|leg1r|leg2l|leg2r|arm1l|arm1r)$/.test(p.boneKey || '')));
+  }
+  // The size letter gloves (0) and shoes (1) take (Pleione.dll!FUN_638e6976 & FUN_638e6a72):
+  // full-body robe XML glove_size / shoes_size (else 'l'), else clothes App_WearType letter, else 's'.
+  function wornSize(model, which, fullRobe) {
+    if (fullRobe) {
+      const dec = (fullRobe.xml || '').replace(/&quot;/g, '"');
+      const m = new RegExp((which ? 'shoes' : 'glove') + '_size\\s*=\\s*"?([sml])', 'i').exec(dec);
       return m ? m[1].toLowerCase() : 'l';
     }
-    const t = clothes && (clothes.wearType || '').trim().toLowerCase();
-    return t && /[a-z]/.test(t[which] || '') ? t[which] : 's';
+    const clothes = model.groups.find((g) => g.pocket === 5);
+    let t = clothes && (clothes.wearType || '').trim().toLowerCase();
+    if (t && /^b[sml]{2}/.test(t)) t = t.slice(1);
+    const ch = t && t[which];
+    return ch && /^[sml]$/.test(ch) ? ch : 's';
   }
 
-  // The race's shown parts, by the game's rules: per worn group, its states (the hat's head row; a
-  // fist on a hand that holds something, else palm, fist for giants; tools held: r in the right
-  // hand, lr in the left for one-handed weapons; robes with the hood down) and its size (gloves and
-  // shoes: wornSize); then on each bone and slot only the highest-priority group's part.
+  // The race's shown parts, by the game's rules (Pleione.dll!FUN_638e5a21 & FUN_638e622b):
   function raceVisibility(model) {
     const G = model.groups, giant = /giant/i.test(model.framework || '');
     const holds = { r: G.some((g) => g.pocket === 10), l: G.some((g) => g.pocket === 12) };
+    const byGroup = new Map();
+    model.parts.forEach((p) => { if (!byGroup.has(p.group)) byGroup.set(p.group, []); byGroup.get(p.group).push(p); });
+    const robeIdx = G.findIndex((g) => g.pocket === 9);
+    const fullRobe = robeIdx >= 0 && isFullBodyRobe(G[robeIdx], byGroup.get(robeIdx)) ? G[robeIdx] : null;
+    const clothesIdx = G.findIndex((g) => g.pocket === 5);
+    const hasClothes = clothesIdx >= 0 && hasBodyCoverage(byGroup.get(clothesIdx));
     const hat = G.find((g) => g.pocket === 8);
     const common = [...headStates(hat ? hat.wearType : ''), 'uncover',
       (holds.l || giant ? 'fist' : 'palm') + 'l', (holds.r || giant ? 'fist' : 'palm') + 'r'];
-    const byGroup = new Map();
-    model.parts.forEach((p) => { if (!byGroup.has(p.group)) byGroup.set(p.group, []); byGroup.get(p.group).push(p); });
     for (const [gi, parts] of byGroup) {
       const g = G[gi];
+      if ((g.kind === 'race' && (hasClothes || fullRobe)) || (g.pocket === 5 && fullRobe)) {
+        parts.forEach((p) => { p.visible = false; });
+        continue;
+      }
       const states = common.concat(g.pocket === 10 ? ['r'] : g.pocket === 12 ? [String(g.attrType) === '7' ? 'lr' : 'r'] : []);
-      const size = g.pocket === 6 ? wornSize(model, 0) : g.pocket === 7 ? wornSize(model, 1) : '';
+      const isSizedWeapon = (g.pocket === 10 || g.pocket === 12) &&
+        parts.some((p) => p.sub >= 0 && (p.key2 === 's' || p.key2 === 'm' || p.key2 === 'l'));
+      const size = (g.pocket === 6 || isSizedWeapon) ? wornSize(model, 0, fullRobe) : g.pocket === 7 ? wornSize(model, 1, fullRobe) : '';
       let show = pickSubgroups(parts, states, size);
       // A group none of whose subgroups match (a monster body made only of alternatives): its first.
       if (!show.some(Boolean)) {
@@ -1017,7 +1364,8 @@
     const top = new Map();
     model.parts.forEach((p, i) => {
       if (!p.visible) return;
-      const k = p.boneKey + '#' + p.part, pr = PRIORITY[G[p.group].pocket] || 0, cur = top.get(k);
+      const g = G[p.group], isBackWing = g.pocket === 9 && !fullRobe;
+      const k = p.boneKey + '#' + p.part + (isBackWing ? '#wing' : ''), pr = isBackWing ? 2 : (PRIORITY[g.pocket] || 0), cur = top.get(k);
       if (!cur || pr >= cur.pr) top.set(k, { i, pr });
     });
     const keep = new Set([...top.values()].map((x) => x.i));
@@ -3195,6 +3543,9 @@ html.mwv-lock,html.mwv-lock body{overflow:hidden!important}
       const sun = new T.DirectionalLight(0xffffff, 1.4); sun.position.set(300, 500, 400); this.scene.add(sun);
       const back = new T.DirectionalLight(0xffffff, 0.45); back.position.set(-300, 200, -400); this.scene.add(back);
 
+      this.fxGroup = null;
+      this.fxEmitters = [];
+      this.uvScrolls = [];
       this.buildBar();
       this.addViewControls();
       this.resizeObserver = new ResizeObserver(() => this.resize());
@@ -3211,6 +3562,9 @@ html.mwv-lock,html.mwv-lock body{overflow:hidden!important}
         if (this.spin && this.spin.checked && this.root) this.root.rotation.y += 0.6 * dt;
         this.controls.update();
         this.clampTarget();
+        if ((!this.fxChk || this.fxChk.checked) && (this.fxEmitters.length || this.uvScrolls.length)) {
+          this.updateEffects(dt);
+        }
         this.renderer.render(this.scene, this.camera);
       });
     }
@@ -3386,8 +3740,13 @@ html.mwv-lock,html.mwv-lock body{overflow:hidden!important}
       this.dyeBox = el('span', { class: 'mwv-dye-box' });
       this.spin = el('input', { type: 'checkbox' });
       if (opts.spin) this.spin.checked = true;
+      this.fxChk = el('input', { type: 'checkbox', checked: true });
+      this.fxChk.onchange = () => { if (this.fxGroup) this.fxGroup.visible = this.fxChk.checked; };
+      this.fxLabel = el('label', { title: 'Show item particle & glow effects' }, this.fxChk, 'FX');
+      const hasAnyFx = (model.variants || []).some((v) => (v.effects && v.effects.length) || (v.uvScrolls && v.uvScrolls.length));
+      this.fxLabel.style.display = hasAnyFx ? '' : 'none';
       ui.bar.append(el('label', null, 'Model ', this.variantSel), this.statLabel = el('label', null, 'Pose ', this.statSel),
-        this.sizeLabel = el('label', null, 'Size ', this.sizeSel), this.dyeBox, el('label', null, this.spin, 'Turn'));
+        this.sizeLabel = el('label', null, 'Size ', this.sizeSel), this.dyeBox, el('label', null, this.spin, 'Turn'), this.fxLabel);
       if (model.variants.length < 2) this.variantSel.parentNode.style.display = 'none';
       this.fillStats(opts.stat);
     }
@@ -3456,7 +3815,7 @@ html.mwv-lock,html.mwv-lock body{overflow:hidden!important}
     applyDyes() {
       if (!this.root) return;
       this.root.traverse((o) => {
-        if (!o.isMesh) return;
+        if (!o.isMesh || !o.material || o.material.userData.slot === undefined || !o.material.color) return;
         const s = o.material.userData.slot;
         const hex = typeof s === 'number' && s > 0 ? this.dyes[s - 1] : s === 'hair' ? this.dyes[0] : FIXED[s];
         o.material.color.setRGB(...hexRgb(hex));
@@ -3508,19 +3867,302 @@ html.mwv-lock,html.mwv-lock body{overflow:hidden!important}
         tris += m.tris;
       });
       this.scene.add(root);
+      this.buildEffects(v, visible);
       this.fillDyes(visible);
       this.applyDyes();
+      const hasFx = this.fxEmitters.length > 0 || this.uvScrolls.length > 0;
+      if (this.fxLabel) this.fxLabel.style.display = hasFx ? '' : 'none';
       this.ui.info.textContent = tris ? visible.length + ' parts, ' + tris + ' triangles' + hiddenNote(v.hidden)
+        : hasFx ? 'Effect-only model (' + this.fxEmitters.length + ' emitter layers)'
         : 'Nothing to show for this model: in the game it is only an effect.';
       if (frame) this.frameCamera(root);
+    }
+
+    buildEffects(v, visible) {
+      const T = this.T;
+      this.fxEmitters = [];
+      this.uvScrolls = [];
+      this.fxGroup = new T.Group();
+      this.fxGroup.visible = !this.fxChk || this.fxChk.checked;
+      if (this.root) this.root.add(this.fxGroup);
+      if (!v) return;
+
+      if (v.uvScrolls && v.uvScrolls.length) {
+        for (const uv of v.uvScrolls) {
+          for (const [k, tex] of this.textures) {
+            if (k.toLowerCase() === uv.name) {
+              tex.wrapS = T.RepeatWrapping; tex.wrapT = T.RepeatWrapping; tex.needsUpdate = true;
+              this.uvScrolls.push({ tex, uSpeed: uv.uSpeed, vSpeed: uv.vSpeed });
+            }
+          }
+        }
+      }
+
+      if (!v.effects || !v.effects.length) return;
+      // Filter hand effects (HandtoolR / HandtoolL) to whichever hand(s) are currently visible!
+      const visBones = new Set((visible || []).map((m) => boneName(m.bone || '')));
+      const hasHandVis = visBones.has('handtoolr') || visBones.has('handtooll');
+      const activeFx = v.effects.filter((eff) => {
+        if (hasHandVis && (eff.boneKey === 'handtoolr' || eff.boneKey === 'handtooll')) {
+          return visBones.has(eff.boneKey);
+        }
+        return true;
+      });
+      if (!activeFx.length) return;
+
+      const MAX_P = 96;
+      const vs = 'attribute vec4 aColor;\nvarying vec2 vUv;\nvarying vec4 vColor;\nvoid main(){vUv=uv;vColor=aColor;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}';
+      const fsAdd = 'uniform sampler2D uMap;\nvarying vec2 vUv;\nvarying vec4 vColor;\nvoid main(){vec4 t=texture2D(uMap,vUv);gl_FragColor=vec4(t.rgb*vColor.rgb*vColor.a,1.0);}';
+      const fsAlpha = 'uniform sampler2D uMap;\nvarying vec2 vUv;\nvarying vec4 vColor;\nvoid main(){vec4 t=texture2D(uMap,vUv);gl_FragColor=vec4(t.rgb*vColor.rgb,t.a*vColor.a);}';
+
+      // Per Renderer2.dll (0x100d9b18 / 0x10123029), <meshdesc> effects attach to the matching CRC_Mesh's
+      // transform (BoneWorld * part.minor, or unturn * part.minor for dropped items), not raw BoneWorld.
+      const partMatByBone = new Map();
+      for (const m of (visible || [])) {
+        const bk = boneName(m.bone || '');
+        if (!bk || !m.worldMat) continue;
+        if (!partMatByBone.has(bk) || m.part === 0) partMatByBone.set(bk, m.worldMat);
+      }
+
+      for (const eff of activeFx) {
+        const parentMat = partMatByBone.get(eff.boneKey) || eff.mat || IDENTITY;
+        for (const layer of eff.def.layers) {
+          const tex = this.texture(layer.tex.name);
+          if (!tex) continue;
+          const info = this.model.texinfo[layer.tex.name];
+          const rsName = (info && info.rs && info.rs.rs) ? info.rs.rs.toLowerCase() : '';
+          const isSub = rsName.includes('sub') || layer.tex.name.includes('subtract');
+          const isAlpha = !isSub && (rsName.includes('alphablend') || layer.tex.name.includes('_alpha'));
+          const isNoZ = rsName.includes('noz') || layer.tex.name.includes('noz');
+          const segCount = layer.kind === 'beam' && eff.def.shape.points ? Math.max(1, eff.def.shape.points.length - 1) : 1;
+          const cap = layer.kind === 'particle' ? MAX_P : segCount;
+          const posArr = new Float32Array(cap * 12), uvArr = new Float32Array(cap * 8), colArr = new Float32Array(cap * 16);
+          const idxArr = new Uint16Array(cap * 6);
+          for (let i = 0; i < cap; i++) {
+            const o = i * 6, q = i * 4;
+            idxArr[o] = q; idxArr[o + 1] = q + 1; idxArr[o + 2] = q + 2;
+            idxArr[o + 3] = q; idxArr[o + 4] = q + 2; idxArr[o + 5] = q + 3;
+          }
+          const geom = new T.BufferGeometry();
+          const posAttr = new T.BufferAttribute(posArr, 3); posAttr.setUsage(T.DynamicDrawUsage);
+          const uvAttr = new T.BufferAttribute(uvArr, 2); uvAttr.setUsage(T.DynamicDrawUsage);
+          const colAttr = new T.BufferAttribute(colArr, 4); colAttr.setUsage(T.DynamicDrawUsage);
+          geom.setAttribute('position', posAttr); geom.setAttribute('uv', uvAttr); geom.setAttribute('aColor', colAttr);
+          geom.setIndex(new T.BufferAttribute(idxArr, 1));
+          geom.setDrawRange(0, 0);
+          const matOpts = {
+            uniforms: { uMap: { value: tex } }, vertexShader: vs, fragmentShader: isAlpha ? fsAlpha : fsAdd,
+            transparent: true, depthWrite: false, depthTest: !isNoZ, side: T.DoubleSide,
+            blending: isAlpha ? T.NormalBlending : T.CustomBlending,
+          };
+          if (!isAlpha) {
+            // Exact D3D9 rs_effect_add (ADD, ONE, ONE) & rs_effect_subtract (REVSUBTRACT, ONE, ONE)
+            // with alpha channel locked (0*srcA + 1*dstA) so neither punches canvas alpha holes!
+            matOpts.blendEquation = isSub ? T.ReverseSubtractEquation : T.AddEquation;
+            matOpts.blendSrc = T.OneFactor;
+            matOpts.blendDst = T.OneFactor;
+            matOpts.blendEquationAlpha = T.AddEquation;
+            matOpts.blendSrcAlpha = T.ZeroFactor;
+            matOpts.blendDstAlpha = T.OneFactor;
+          }
+          const mat = new T.ShaderMaterial(matOpts);
+          const mesh = new T.Mesh(geom, mat);
+          mesh.frustumCulled = false; mesh.renderOrder = isSub ? 3 : isAlpha ? 4 : 5;
+          this.fxGroup.add(mesh);
+          this.fxEmitters.push({
+            mat: parentMat, offset: eff.offset, rotMat: eff.rotMat || [1, 0, 0, 0, 1, 0, 0, 0, 1],
+            def: eff.def, layer, cap, geom, posAttr, uvAttr, colAttr, posArr, uvArr, colArr,
+            particles: [], spawnAcc: 0, bbAngle: (layer.angle.base || 0) * Math.PI / 180, elapsed: 0,
+          });
+        }
+      }
+      for (let i = 0; i < 15; i++) this.updateEffects(0.1);
+    }
+
+    updateEffects(dtSec) {
+      if (!this.root) return;
+      const dt = Math.min(0.1, Math.max(0.001, dtSec));
+      for (let i = 0; i < this.uvScrolls.length; i++) {
+        const u = this.uvScrolls[i];
+        u.tex.offset.x = (u.tex.offset.x + u.uSpeed * dt) % 1;
+        u.tex.offset.y = (u.tex.offset.y + u.vSpeed * dt) % 1;
+      }
+      if (!this.fxEmitters.length) return;
+      const me = this.camera.matrixWorld.elements, ry = this.root.rotation.y || 0;
+      const cr = Math.cos(-ry), sr = Math.sin(-ry);
+      const toLocal = (wx, wy, wz) => [wx * cr + wz * sr, wy, -(-wx * sr + wz * cr)];
+      const camR = toLocal(me[0], me[1], me[2]), camU = toLocal(me[4], me[5], me[6]);
+      const camPos = toLocal(me[12], me[13], me[14]);
+      const shapePt = [0, 0, 0], rgba = [1, 1, 1, 1];
+
+      for (let ei = 0; ei < this.fxEmitters.length; ei++) {
+        const em = this.fxEmitters[ei], W = em.mat, R = em.rotMat, layer = em.layer, tex = layer.tex;
+        const ox = em.offset[0] + em.def.moveOffset[0], oy = em.offset[1] + em.def.moveOffset[1], oz = em.offset[2] + em.def.moveOffset[2];
+        const ax = W[0] * ox + W[1] * oy + W[2] * oz + W[3];
+        const ay = W[4] * ox + W[5] * oy + W[6] * oz + W[7];
+        const az = W[8] * ox + W[9] * oy + W[10] * oz + W[11];
+        em.elapsed += dt;
+        const tMs = em.elapsed * 1000;
+
+        if (layer.kind === 'beam') {
+          const pts = (em.def.shape.points && em.def.shape.points.length >= 2) ? em.def.shape.points : [[0, 0, 0], [0, 50, 0]];
+          let sz = layer.size.base || 24;
+          if (layer.sizeCurve && layer.sizeCurve.length > 1) {
+            const dur = layer.sizeCurve[layer.sizeCurve.length - 1].t;
+            sz = fxEvalFloat(layer.sizeCurve, layer.sizeRepeat && dur > 0 ? (tMs % dur) : tMs, sz);
+          }
+          const hw = Math.max(0.5, Math.abs(sz) * 0.5);
+          if (layer.colorCurve && layer.colorCurve.length > 1) {
+            const dur = layer.colorCurve[layer.colorCurve.length - 1].t;
+            fxEvalColor(layer.colorCurve, layer.colorRepeat && dur > 0 ? (tMs % dur) : tMs, rgba);
+          } else {
+            rgba[0] = layer.baseColor[0]; rgba[1] = layer.baseColor[1]; rgba[2] = layer.baseColor[2]; rgba[3] = layer.baseColor[3];
+          }
+          let u0 = tex.u0, v0 = tex.v0, du = tex.du, dv = tex.dv;
+          if (tex.mode === 'dyn' && tex.fps > 0) {
+            const tot = tex.cols * tex.rows, fi = Math.floor(em.elapsed * tex.fps * tot) % tot;
+            u0 = tex.u0 + (fi % tex.cols) * du; v0 = tex.v0 + Math.floor(fi / tex.cols) * dv;
+          }
+          const xform = (pt) => {
+            const lx = pt[0] + em.def.shape.pos[0], ly = pt[1] + em.def.shape.pos[1], lz = pt[2] + em.def.shape.pos[2];
+            const rx0 = R[0] * lx + R[1] * ly + R[2] * lz, ry0 = R[3] * lx + R[4] * ly + R[5] * lz, rz0 = R[6] * lx + R[7] * ly + R[8] * lz;
+            return [ax + W[0] * rx0 + W[1] * ry0 + W[2] * rz0, ay + W[4] * rx0 + W[5] * ry0 + W[6] * rz0, az + W[8] * rx0 + W[9] * ry0 + W[10] * rz0];
+          };
+          const pArr = em.posArr, uArr = em.uvArr, cArr = em.colArr;
+          const nSeg = Math.min(em.cap, pts.length - 1);
+          let prev = xform(pts[0]);
+          for (let si = 0; si < nSeg; si++) {
+            const next = xform(pts[si + 1]);
+            const dx = next[0] - prev[0], dy = next[1] - prev[1], dz = next[2] - prev[2];
+            const vx = camPos[0] - 0.5 * (prev[0] + next[0]), vy = camPos[1] - 0.5 * (prev[1] + next[1]), vz = camPos[2] - 0.5 * (prev[2] + next[2]);
+            let sx = dy * vz - dz * vy, sy = dz * vx - dx * vz, sz2 = dx * vy - dy * vx;
+            const sl = Math.hypot(sx, sy, sz2);
+            if (sl > 1e-4) { const inv = hw / sl; sx *= inv; sy *= inv; sz2 *= inv; }
+            else { sx = camR[0] * hw; sy = camR[1] * hw; sz2 = camR[2] * hw; }
+            const vp = si * 12;
+            pArr[vp] = prev[0] - sx; pArr[vp + 1] = prev[1] - sy; pArr[vp + 2] = prev[2] - sz2;
+            pArr[vp + 3] = next[0] - sx; pArr[vp + 4] = next[1] - sy; pArr[vp + 5] = next[2] - sz2;
+            pArr[vp + 6] = next[0] + sx; pArr[vp + 7] = next[1] + sy; pArr[vp + 8] = next[2] + sz2;
+            pArr[vp + 9] = prev[0] + sx; pArr[vp + 10] = prev[1] + sy; pArr[vp + 11] = prev[2] + sz2;
+            const vu = si * 8;
+            uArr[vu] = u0; uArr[vu + 1] = v0 + dv; uArr[vu + 2] = u0 + du; uArr[vu + 3] = v0 + dv;
+            uArr[vu + 4] = u0 + du; uArr[vu + 5] = v0; uArr[vu + 6] = u0; uArr[vu + 7] = v0;
+            const vc = si * 16;
+            for (let k = 0; k < 4; k++) { cArr[vc + k * 4] = rgba[0]; cArr[vc + k * 4 + 1] = rgba[1]; cArr[vc + k * 4 + 2] = rgba[2]; cArr[vc + k * 4 + 3] = rgba[3]; }
+            prev = next;
+          }
+          em.geom.setDrawRange(0, nSeg * 6); em.posAttr.needsUpdate = true; em.uvAttr.needsUpdate = true; em.colAttr.needsUpdate = true;
+          continue;
+        }
+
+        if (layer.kind === 'billboard') {
+          em.bbAngle += (layer.spin.base || 0) * 0.45 * dt;
+          let sz = layer.size.base || 24;
+          if (layer.sizeCurve && layer.sizeCurve.length > 1) {
+            const dur = layer.sizeCurve[layer.sizeCurve.length - 1].t;
+            sz = fxEvalFloat(layer.sizeCurve, layer.sizeRepeat && dur > 0 ? (tMs % dur) : tMs, sz);
+          }
+          const hs = Math.max(1, Math.abs(sz) * 0.5), ca = Math.cos(em.bbAngle), sa = Math.sin(em.bbAngle);
+          const rx = (camR[0] * ca + camU[0] * sa) * hs, ry2 = (camR[1] * ca + camU[1] * sa) * hs, rz = (camR[2] * ca + camU[2] * sa) * hs;
+          const ux = (-camR[0] * sa + camU[0] * ca) * hs, uy = (-camR[1] * sa + camU[1] * ca) * hs, uz = (-camR[2] * sa + camU[2] * ca) * hs;
+          const p = em.posArr, u = em.uvArr, c = em.colArr;
+          p[0] = ax - rx - ux; p[1] = ay - ry2 - uy; p[2] = az - rz - uz;
+          p[3] = ax + rx - ux; p[4] = ay + ry2 - uy; p[5] = az + rz - uz;
+          p[6] = ax + rx + ux; p[7] = ay + ry2 + uy; p[8] = az + rz + uz;
+          p[9] = ax - rx + ux; p[10] = ay - ry2 + uy; p[11] = az - rz + uz;
+          let u0 = tex.u0, v0 = tex.v0, du = tex.du, dv = tex.dv;
+          if (tex.mode === 'dyn' && tex.fps > 0) {
+            const tot = tex.cols * tex.rows, fi = Math.floor(em.elapsed * tex.fps * tot) % tot;
+            u0 = tex.u0 + (fi % tex.cols) * du; v0 = tex.v0 + Math.floor(fi / tex.cols) * dv;
+          }
+          u[0] = u0; u[1] = v0 + dv; u[2] = u0 + du; u[3] = v0 + dv; u[4] = u0 + du; u[5] = v0; u[6] = u0; u[7] = v0;
+          if (layer.colorCurve && layer.colorCurve.length > 1) {
+            const dur = layer.colorCurve[layer.colorCurve.length - 1].t;
+            fxEvalColor(layer.colorCurve, layer.colorRepeat && dur > 0 ? (tMs % dur) : tMs, rgba);
+          } else {
+            rgba[0] = layer.baseColor[0]; rgba[1] = layer.baseColor[1]; rgba[2] = layer.baseColor[2]; rgba[3] = layer.baseColor[3];
+          }
+          for (let k = 0; k < 4; k++) { c[k * 4] = rgba[0]; c[k * 4 + 1] = rgba[1]; c[k * 4 + 2] = rgba[2]; c[k * 4 + 3] = rgba[3]; }
+          em.geom.setDrawRange(0, 6); em.posAttr.needsUpdate = true; em.uvAttr.needsUpdate = true; em.colAttr.needsUpdate = true;
+          continue;
+        }
+
+        const rate = Math.max(0.5, Math.min(60, Math.abs(layer.rate.base || 6)));
+        em.spawnAcc += rate * dt;
+        while (em.spawnAcc >= 1 && em.particles.length < em.cap) {
+          em.spawnAcc -= 1;
+          fxSampleShape(em.def.shape, shapePt);
+          const rx0 = R[0] * shapePt[0] + R[1] * shapePt[1] + R[2] * shapePt[2];
+          const ry0 = R[3] * shapePt[0] + R[4] * shapePt[1] + R[5] * shapePt[2];
+          const rz0 = R[6] * shapePt[0] + R[7] * shapePt[1] + R[8] * shapePt[2];
+          const sx = W[0] * rx0 + W[1] * ry0 + W[2] * rz0;
+          const sy = W[4] * rx0 + W[5] * ry0 + W[6] * rz0;
+          const sz = W[8] * rx0 + W[9] * ry0 + W[10] * rz0;
+          const lifeSec = Math.max(0.15, Math.min(6, Math.abs(fxSampleCtrl(layer.life) || 1200) / 1000));
+          const spd = Math.abs(fxSampleCtrl(layer.speed) || 0), phi = Math.random() * Math.PI * 2;
+          const elev = (Math.random() - 0.5) * Math.PI * Math.min(1, Math.max(0.15, (em.def.emRange || 180) / 180));
+          em.particles.push({
+            x: ax + sx, y: ay + sy, z: az + sz,
+            vx: Math.cos(phi) * Math.cos(elev) * spd, vy: Math.sin(elev) * spd, vz: Math.sin(phi) * Math.cos(elev) * spd,
+            age: 0, life: lifeSec, size: Math.max(1, Math.abs(fxSampleCtrl(layer.size) || 8)),
+            angle: (fxSampleCtrl(layer.angle) || 0) * Math.PI / 180, spin: (fxSampleCtrl(layer.spin) || 0) * 0.5,
+            frame0: tex.randomFrame ? Math.floor(Math.random() * (tex.cols * tex.rows)) : 0,
+          });
+        }
+        if (em.spawnAcc > 4) em.spawnAcc = 0;
+
+        const grav = (layer.gravityScale || 0) * -28, pArr = em.posArr, uArr = em.uvArr, cArr = em.colArr;
+        const px = layer.pivot ? layer.pivot[0] : 0.5, py = layer.pivot ? layer.pivot[1] : 0.5;
+        const asp = tex.aspect || 1;
+        let active = 0;
+        for (let pi = em.particles.length - 1; pi >= 0; pi--) {
+          const pt = em.particles[pi];
+          pt.age += dt;
+          if (pt.age >= pt.life) { em.particles.splice(pi, 1); continue; }
+          pt.vy += grav * dt; pt.x += pt.vx * dt; pt.y += pt.vy * dt; pt.z += pt.vz * dt; pt.angle += pt.spin * dt;
+          const tN = pt.age / pt.life, wSz = Math.max(0.8, pt.size * Math.max(0.05, fxEvalFloat(layer.sizeOverLife, tN, 1)));
+          const hSz = wSz * asp;
+          if (layer.colorOverLife) {
+            fxEvalColor(layer.colorOverLife, tN, rgba);
+            rgba[0] *= layer.baseColor[0]; rgba[1] *= layer.baseColor[1]; rgba[2] *= layer.baseColor[2]; rgba[3] *= layer.baseColor[3];
+          } else {
+            const fade = tN < 0.15 ? tN / 0.15 : tN > 0.75 ? (1 - tN) / 0.25 : 1;
+            rgba[0] = layer.baseColor[0]; rgba[1] = layer.baseColor[1]; rgba[2] = layer.baseColor[2]; rgba[3] = layer.baseColor[3] * fade;
+          }
+          const ca = Math.cos(pt.angle), sa = Math.sin(pt.angle);
+          const rx = camR[0] * ca + camU[0] * sa, ry2 = camR[1] * ca + camU[1] * sa, rz = camR[2] * ca + camU[2] * sa;
+          const ux = -camR[0] * sa + camU[0] * ca, uy = -camR[1] * sa + camU[1] * ca, uz = -camR[2] * sa + camU[2] * ca;
+          const x0 = -px * wSz, x1 = (1 - px) * wSz, y0 = -py * hSz, y1 = (1 - py) * hSz;
+          const vp = active * 12;
+          pArr[vp] = pt.x + rx * x0 + ux * y0; pArr[vp + 1] = pt.y + ry2 * x0 + uy * y0; pArr[vp + 2] = pt.z + rz * x0 + uz * y0;
+          pArr[vp + 3] = pt.x + rx * x1 + ux * y0; pArr[vp + 4] = pt.y + ry2 * x1 + uy * y0; pArr[vp + 5] = pt.z + rz * x1 + uz * y0;
+          pArr[vp + 6] = pt.x + rx * x1 + ux * y1; pArr[vp + 7] = pt.y + ry2 * x1 + uy * y1; pArr[vp + 8] = pt.z + rz * x1 + uz * y1;
+          pArr[vp + 9] = pt.x + rx * x0 + ux * y1; pArr[vp + 10] = pt.y + ry2 * x0 + uy * y1; pArr[vp + 11] = pt.z + rz * x0 + uz * y1;
+          let u0 = tex.u0, v0 = tex.v0, du = tex.du, dv = tex.dv;
+          if (tex.mode === 'dyn') {
+            const tot = tex.cols * tex.rows, fi = tex.fps > 0 ? (pt.frame0 + Math.floor(pt.age * tex.fps * tot)) % tot : (pt.frame0 % tot);
+            u0 = tex.u0 + (fi % tex.cols) * du; v0 = tex.v0 + Math.floor(fi / tex.cols) * dv;
+          }
+          const vu = active * 8;
+          uArr[vu] = u0; uArr[vu + 1] = v0 + dv; uArr[vu + 2] = u0 + du; uArr[vu + 3] = v0 + dv;
+          uArr[vu + 4] = u0 + du; uArr[vu + 5] = v0; uArr[vu + 6] = u0; uArr[vu + 7] = v0;
+          const vc = active * 16;
+          for (let k = 0; k < 4; k++) { cArr[vc + k * 4] = rgba[0]; cArr[vc + k * 4 + 1] = rgba[1]; cArr[vc + k * 4 + 2] = rgba[2]; cArr[vc + k * 4 + 3] = rgba[3]; }
+          active++;
+        }
+        em.geom.setDrawRange(0, active * 6); em.posAttr.needsUpdate = true; em.uvAttr.needsUpdate = true; em.colAttr.needsUpdate = true;
+      }
     }
 
     // Points the camera at the model: yaw/pitch from the options, the model fitting the view.
     frameCamera(root) {
       const T = this.T;
+      const prevFx = this.fxGroup ? this.fxGroup.visible : false;
+      if (this.fxGroup) this.fxGroup.visible = false;
       root.updateMatrixWorld(true);
       const o = this.opts, cam = this.camera;
       const box3 = new T.Box3().setFromObject(root), size = box3.getSize(new T.Vector3()), c = box3.getCenter(new T.Vector3());
+      if (this.fxGroup) this.fxGroup.visible = prevFx;
       const r = Math.max(size.x, size.y, size.z) || 50;
       const yaw = (o.yaw != null ? +o.yaw : 35) * Math.PI / 180, pitch = (o.pitch != null ? +o.pitch : 15) * Math.PI / 180;
       const dist = (o.zoom ? +o.zoom : 1) * r / Math.tan(cam.fov * Math.PI / 360) * 0.75;

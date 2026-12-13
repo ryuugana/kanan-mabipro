@@ -174,6 +174,8 @@
     <ClCompile Include="FieldOfView.cpp" />
     <ClCompile Include="FreezeTimeOfDay.cpp" />
     <ClCompile Include="EntityHP.cpp" />
+    <ClCompile Include="BuffIndicators.cpp" />
+    <ClCompile Include="ReturnCouponTracker.cpp" />
     <ClCompile Include="CrashDiagnostics.cpp" />
     <ClCompile Include="SkillHotkey.cpp" />
     <ClCompile Include="CharacterHook.cpp" />
@@ -226,6 +228,7 @@
     <ClCompile Include="TimeAlarm.cpp" />
     <ClCompile Include="MabiTrackers.cpp" />
     <ClCompile Include="MabiWiki.cpp" />
+    <ClCompile Include="MabiCharSim.cpp" />
     <ClCompile Include="UserCommands.cpp" />
     <ClCompile Include="Game.cpp" />
     <ClCompile Include="Kanan.cpp" />
@@ -286,6 +289,8 @@
     <ClInclude Include="FieldOfView.hpp" />
     <ClInclude Include="FreezeTimeOfDay.hpp" />
     <ClInclude Include="EntityHP.hpp" />
+    <ClInclude Include="BuffIndicators.hpp" />
+    <ClInclude Include="ReturnCouponTracker.hpp" />
     <ClInclude Include="CrashDiagnostics.hpp" />
     <ClInclude Include="SkillHotkey.hpp" />
     <ClInclude Include="CharacterHook.hpp" />
@@ -338,6 +343,7 @@
     <ClInclude Include="TimeAlarm.hpp" />
     <ClInclude Include="MabiTrackers.hpp" />
     <ClInclude Include="MabiWiki.hpp" />
+    <ClInclude Include="MabiCharSim.hpp" />
     <ClInclude Include="UserCommands.hpp" />
     <ClInclude Include="UIScaleFilter.h" />
     <ClInclude Include="UIScaleXbr.h" />
@@ -399,6 +405,14 @@
       <Message>Making MabiWiki_Standalone.html</Message>
       <AdditionalInputs>MabiWiki\hostable.html;MabiWiki\app.css;MabiWiki\app.js;MabiWiki\datasource.js;MabiWiki\sources.js;MabiWiki\viewer3d.js;MabiWiki\region3d.js;MabiWiki\packs.js;MabiWiki\images.js;MabiWiki\sinks.js;MabiWiki\prepare.js;MabiWiki\boot.js;MabiWiki\lib\three-bundle.min.js;MabiWiki\lib\three-LICENSE.txt</AdditionalInputs>
       <Outputs>$(OutDir)MabiWiki_Standalone.html</Outputs>
+      <LinkObjects>false</LinkObjects>
+    </CustomBuild>
+    <CustomBuild Include="MabiCharSim\make-standalone.ps1">
+      <FileType>Document</FileType>
+      <Command>powershell -NoProfile -ExecutionPolicy Bypass -File "%(FullPath)" -Out "$(OutDir)MabiCharSim_Standalone.html"</Command>
+      <Message>Making MabiCharSim_Standalone.html</Message>
+      <AdditionalInputs>MabiCharSim\index.html;MabiCharSim\app.css;MabiCharSim\sim3d.js;MabiCharSim\app.js;MabiWiki\packs.js;MabiWiki\lib\three-bundle.min.js</AdditionalInputs>
+      <Outputs>$(OutDir)MabiCharSim_Standalone.html</Outputs>
       <LinkObjects>false</LinkObjects>
     </CustomBuild>
   </ItemGroup>
