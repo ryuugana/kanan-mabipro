@@ -2,8 +2,8 @@
 // browser (game-data.js, the icon and image maps and the pictures under data/), and it can come from
 // three places, tried in this order:
 //
-//   1. files next to the page: the plain <script src="data/..."> tags above this one (index.html;
-//      MabiWiki/data/... in the single-file page) already ran, so window.GAME_DATA is set;
+//   1. files next to the page: the plain <script src="data/..."> tags above this one (index.html; the
+//      single-file page's script writes MabiWiki/data/... tags) already ran, so window.GAME_DATA is set;
 //   2. this browser's copy (IndexedDB, MabiWikiSinks.idbLoad, sinks.js): its scripts go in as blob:
 //      URLs and window.MABIWIKI_URL turns a data path into its picture's blob: URL;
 //   3. neither: the setup screen. The reader picks the game's folder (or its .pack files), says
@@ -16,10 +16,14 @@
 // fetches file:// listings), and the setup screen says so. A folder picked in a browser with
 // showDirectoryPicker is kept (IndexedDB MabiWiki3D/kv 'folder', where the 3D viewer keeps it too).
 //
-// datasource.js and app.js are <script type="text/plain" data-run> blocks: they read the globals
-// once when they start, so they run (runApp) only once the data is in place. Then a freshness check
-// compares the packs the data came from (window.MABIWIKI_BUILD, data/build-info.js) with the game's
-// and offers an update. #/setup (app.js) shows the setup screen inside the wiki.
+// datasource.js and app.js are [data-run] blocks (type="text/plain" scripts in index.html, <textarea>s
+// in the single-file page): they read the globals once when they start, so they run (runApp) only
+// once the data is in place. Then a freshness check compares the packs the data came from
+// (window.MABIWIKI_BUILD, data/build-info.js) with the game's and offers an update. #/setup (app.js)
+// shows the setup screen inside the wiki.
+//
+// A GitHub HTML preview (htmlpreview.github.io) has no files next to the page and runs the page's
+// scripts again after loading it: there, the setup keeps the data in the browser only.
 //
 // window.MabiWikiLib(name, fallback) gives a library's URL: the page's inline copy
 // (<script type="text/plain" id="lib-NAME">) as a blob: URL, else the fallback path.
@@ -32,6 +36,8 @@
   const PAGE_FORMAT = (root.MabiWikiPrepare && root.MabiWikiPrepare.FORMAT) || 1;
   const BASE = root.MABIWIKI_BASE || '';
   const DATA_SCRIPTS = ['data/build-info.js', 'data/game-data.js', 'data/item-icons.js', 'data/skill-icons.js', 'data/npc-images.js', 'data/maps.js'];
+  // The single-file page opened in HTML preview: no files next to the page, data only in the browser.
+  const HTML_PREVIEW = location.hostname === 'htmlpreview.github.io';
   const ZIP_NAME = 'MabiWiki-data.zip';
 
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -88,7 +94,7 @@
     // The single-file page has the code inline (it runs as it's put in); index.html names the files
     // next to it, which run in order, and the last one's load says the wiki is up.
     let last = null;
-    for (const el of document.querySelectorAll('script[data-run]')) {
+    for (const el of document.querySelectorAll('[data-run]')) {
       const s = document.createElement('script');
       if (el.textContent.trim()) s.text = el.textContent;
       else { s.src = el.getAttribute('src'); s.async = false; last = s; }
@@ -235,10 +241,12 @@
     const shadowed = Boot.source === 'files';  // files next to the page win over this browser's copy
     // The copy for hosting keeps its data in its own folder (or a zip of it); the standalone page
     // also in this browser.
+    // An HTML preview has no folder beside the page to write into: the browser's copy only (or a zip,
+    // when this browser can't keep it).
     const where = [];
-    if (has.folderPick) where.push('folder');
+    if (!HTML_PREVIEW && has.folderPick) where.push('folder');
     if (!HOSTABLE && has.idb && root.MabiWikiSinks && root.MabiWikiSinks.idb && !shadowed) where.push('browser');
-    where.push('zip');
+    if (!HTML_PREVIEW || !where.length) where.push('zip');
     const folderText = pageFolderText(), inFolder = folderText ? ` (<b>${esc(folderText)}</b>)` : '';
     const whereText = HOSTABLE ? {
       folder: ['Into this folder', `The data folder goes next to this page${inFolder}, and the folder is then ready to upload to your web host as it is. Your browser asks you to choose the folder.`],
@@ -703,7 +711,7 @@
   async function sourceOn(made) {
     root.GAME_DATA = made.get('data/game-data.js');
     for (const [path, text] of made) if (path !== 'data/game-data.js') new Function(text)(); // the list scripts set their globals
-    const el = document.querySelector('script[data-run][src$="datasource.js"], script[data-run]#src-datasource');
+    const el = document.querySelector('[data-run][src$="datasource.js"], [data-run]#src-datasource');
     if (!el) throw new Error('This page has no datasource.js.');
     if (el.textContent.trim()) { const s = document.createElement('script'); s.text = el.textContent; document.body.appendChild(s); }
     else if (!await loadScript(el.getAttribute('src') + '?v=' + Date.now())) throw new Error('datasource.js couldn\'t be loaded.');
