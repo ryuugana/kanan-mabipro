@@ -205,7 +205,10 @@ namespace kanan {
                 auto name = g_stringContent((const void*)(desc + 8));
 
                 if (name != nullptr) {
-                    sprintf_s(a.table, "%S", name);
+                    if (WideCharToMultiByte(CP_UTF8, 0, name, -1, a.table, (int)sizeof(a.table), nullptr, nullptr) <= 0) {
+                        strcpy_s(a.table, "-");
+                    }
+                    a.table[sizeof(a.table) - 1] = '\0';
                 }
             }
         }
@@ -464,14 +467,21 @@ namespace kanan {
         }
 
         auto group = regionGroupOf(mgr, region);
-        json live{ { "region", region }, { "group", group }, { "table", tableFor(group) }, { "time", unixMilliseconds() } };
+        string text;
+        try {
+            json live{ { "region", region }, { "group", group }, { "table", tableFor(group) }, { "time", unixMilliseconds() } };
 
-        // The game's clock at the same moment, so the page keeps its offset from the computer's
-        // clock up to date (it uses the last one it got when the game isn't running).
-        if (g_getGlobalTime != nullptr) {
-            live["game"] = g_getGlobalTime();
+            // The game's clock at the same moment, so the page keeps its offset from the computer's
+            // clock up to date (it uses the last one it got when the game isn't running).
+            if (g_getGlobalTime != nullptr) {
+                live["game"] = g_getGlobalTime();
+            }
+            text = "kananLive(" + live.dump(-1, ' ', false, json::error_handler_t::replace) + ");\n";
         }
-        auto text = "kananLive(" + live.dump() + ");\n";
+        catch (const exception& e) {
+            log("[MabiTrackers] Live tracker JSON error: %s", e.what());
+            return;
+        }
 
         FILE* f{};
 
@@ -744,7 +754,14 @@ namespace kanan {
             return false;
         }
 
-        page.replace(at, strlen(PAGE_PLACEHOLDER), data.dump());
+        try {
+            page.replace(at, strlen(PAGE_PLACEHOLDER), data.dump(-1, ' ', false, json::error_handler_t::replace));
+        }
+        catch (const exception& e) {
+            log("[MabiTrackers] Tracker JSON error: %s", e.what());
+            error = L"Couldn't serialize tracker data.";
+            return false;
+        }
 
         auto path = gameFolder() + L"MabiTrackers.html";
 

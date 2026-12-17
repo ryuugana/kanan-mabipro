@@ -1,0 +1,40 @@
+MabiPro Damage Skin — Artist Starter Templates & Accepted Formats
+=================================================================
+
+ACCEPTED FORMATS (in Kanan & Damage Skin Studio):
+  • Images  : Transparent .png (recommended, 100% lossless) OR classic .dds
+              (A8R8G8B8, DXT1, DXT3, DXT5 — do NOT save as newer BC7 / DX10 .dds).
+  • Layouts : 1) Horizontal strip (normal.png / normal.dds with digits 0-9 in one row;
+                 optional extra glyphs: , . K M for commas & compact numbers).
+              2) Loose digit files (0.png through 9.png, plus optional comma.png,
+                 dot.png, K.png, M.png — no measuring needed!).
+              3) Mabi 512x512 multi-row sheet (10x 48x56 cells per row, up to 9 rows,
+                 with or without DamageSkinDesc.xml).
+              4) Any custom .ttf or .otf font file (no image drawing required).
+  • Optional: crit.png, pet.png, incoming.png, mana_shield.png, dot.png, crit_burst.png,
+              front_deco.png (left icon), back_deco.png (right icon), skin.json.
+  • Packaging: Place EITHER a flat .zip (max 64 MB) OR an unzipped subfolder directly
+               inside KananDamageSkins\ (never put a .zip inside a subfolder).
+  • Important: Always export with a TRANSPARENT background (hide guide layers first!).
+
+HOW TO DRAW USING THESE TEMPLATES:
+1) PHOTOSHOP / PROCREATE / CLIP STUDIO / KRITA / GIMP / PHOTOPEA (Recommended):
+   - Open Template_Strip_2Layer_64x76.psd (or Template_MabiSheet_2Layer_512x512.psd)
+   - Draw your digits on the top 'DRAW HERE' layer
+   - Hide (turn off the eye icon on) the 'GUIDES (Hide Before Saving)' layer
+   - Export as a transparent .png (e.g. normal.png) or A8R8G8B8 .dds
+
+2) PAINT.NET / ASEPRITE / QUICK EDITS (Flat .png):
+   - Open Template_Strip_0-9_KM_64x76.png, create a new layer on top to draw,
+     hide the guide layer, and save as a transparent .png.
+   - Or draw one digit per file inside Loose_0-9_Starter/ (0.png through 9.png).
+
+3) SIDE ORNAMENTS (Optional):
+   - Use Template_SideIcon_64x64.png to draw a left (front_deco.png) or right (back_deco.png) icon.
+
+4) IMPORT INTO MABIPRO:
+   - Easiest (1-click while MabiPro is open): Drop your finished art into
+     MabiDamageSkinStudio_Standalone.html -> preview & tweak -> click 'Import Into MabiPro'
+     (saves straight into KananDamageSkins\ and equips live in-game!).
+   - Offline / Manual: Save the .zip (or place your subfolder) directly into
+     KananDamageSkins\, or use Kanan -> Interface -> Damage Skins -> Import...

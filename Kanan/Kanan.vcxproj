@@ -60,7 +60,7 @@
       <FunctionLevelLinking>true</FunctionLevelLinking>
       <IntrinsicFunctions>true</IntrinsicFunctions>
       <SDLCheck>true</SDLCheck>
-      <AdditionalIncludeDirectories>$(SolutionDir)Core;$(SolutionDir)Dependencies/ImGui;$(SolutionDir)Dependencies/Json;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(SolutionDir)Core;$(SolutionDir)Dependencies/ImGui;$(SolutionDir)Dependencies/Json;$(SolutionDir)Dependencies/stb;$(SolutionDir)Dependencies/FreeType;$(SolutionDir)Dependencies/miniz;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <LanguageStandard>stdcpp17</LanguageStandard>
       <PreprocessorDefinitions>NOMINMAX;%(PreprocessorDefinitions);_SILENCE_STDEXT_ARR_ITERS_DEPRECATION_WARNING</PreprocessorDefinitions>
       <RuntimeTypeInfo>
@@ -101,7 +101,7 @@
       <FunctionLevelLinking>true</FunctionLevelLinking>
       <IntrinsicFunctions>true</IntrinsicFunctions>
       <SDLCheck>true</SDLCheck>
-      <AdditionalIncludeDirectories>$(SolutionDir)Core;$(SolutionDir)Dependencies/ImGui;$(SolutionDir)Dependencies/Json;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(SolutionDir)Core;$(SolutionDir)Dependencies/ImGui;$(SolutionDir)Dependencies/Json;$(SolutionDir)Dependencies/stb;$(SolutionDir)Dependencies/FreeType;$(SolutionDir)Dependencies/miniz;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <LanguageStandard>stdcpp17</LanguageStandard>
       <PreprocessorDefinitions>NOMINMAX;%(PreprocessorDefinitions);TEST</PreprocessorDefinitions>
       <RuntimeTypeInfo>
@@ -174,6 +174,8 @@
     <ClCompile Include="FieldOfView.cpp" />
     <ClCompile Include="FreezeTimeOfDay.cpp" />
     <ClCompile Include="EntityHP.cpp" />
+    <ClCompile Include="DamageSkins.cpp" />
+    <ClCompile Include="FireballEffect.cpp" />
     <ClCompile Include="BuffIndicators.cpp" />
     <ClCompile Include="ReturnCouponTracker.cpp" />
     <ClCompile Include="CrashDiagnostics.cpp" />
@@ -224,6 +226,7 @@
     <ClCompile Include="BiggerLRodLights.cpp" />
     <ClCompile Include="ShowTrueFoodQuality.cpp" />
     <ClCompile Include="ShowTrueHP.cpp" />
+    <ClCompile Include="HailstormCharges.cpp" />
     <ClCompile Include="TargetProps.cpp" />
     <ClCompile Include="TimeAlarm.cpp" />
     <ClCompile Include="MabiTrackers.cpp" />
@@ -289,6 +292,8 @@
     <ClInclude Include="FieldOfView.hpp" />
     <ClInclude Include="FreezeTimeOfDay.hpp" />
     <ClInclude Include="EntityHP.hpp" />
+    <ClInclude Include="DamageSkins.hpp" />
+    <ClInclude Include="FireballEffect.hpp" />
     <ClInclude Include="BuffIndicators.hpp" />
     <ClInclude Include="ReturnCouponTracker.hpp" />
     <ClInclude Include="CrashDiagnostics.hpp" />
@@ -339,6 +344,7 @@
     <ClInclude Include="BiggerLRodLights.hpp" />
     <ClInclude Include="ShowTrueFoodQuality.hpp" />
     <ClInclude Include="ShowTrueHP.hpp" />
+    <ClInclude Include="HailstormCharges.hpp" />
     <ClInclude Include="TargetProps.hpp" />
     <ClInclude Include="TimeAlarm.hpp" />
     <ClInclude Include="MabiTrackers.hpp" />

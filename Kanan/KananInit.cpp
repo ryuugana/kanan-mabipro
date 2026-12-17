@@ -23,6 +23,37 @@ static string gameFolder() {
     return path.substr(0, path.find_last_of("\\/"));
 }
 
+// Only initialize when the file is named Kanan.asi so renamed backups kept in system\mss\
+// (e.g. Kanan_old.asi, Kanan (1).asi) are skipped when Miles loads every *.asi in that folder.
+static bool isExpectedDllName(HMODULE hModule) {
+    wchar_t path[MAX_PATH]{};
+    if (GetModuleFileNameW(hModule, path, MAX_PATH) == 0) {
+        return true; // Fail open if the path can't be queried.
+    }
+    auto name = wcsrchr(path, L'\\');
+    return _wcsicmp(name != nullptr ? name + 1 : path, L"Kanan.asi") == 0;
+}
+
+// Single-instance guard so two copies of Kanan.asi loaded into the same Client.exe
+// (e.g. system\mss\Kanan.asi + an accidental second copy or legacy Loader injection)
+// never double-hook D3D9/MinHook or corrupt kananLog.txt.
+static HANDLE g_singleInstanceEvent{ nullptr };
+
+static bool acquireSingleInstanceGuard() {
+    wchar_t name[96]{};
+    swprintf_s(name, L"Local\\KananMabiPro_Loaded_%lu", GetCurrentProcessId());
+    HANDLE ev = CreateEventW(nullptr, TRUE, FALSE, name);
+    if (ev == nullptr) {
+        return true; // Fail open if CreateEventW somehow fails.
+    }
+    if (GetLastError() == ERROR_ALREADY_EXISTS) {
+        CloseHandle(ev);
+        return false;
+    }
+    g_singleInstanceEvent = ev;
+    return true;
+}
+
 //
 // This is the entrypoint for kanan. It's only responsible for setting up the global
 // log file and creating the global kanan object.
@@ -34,6 +65,11 @@ DWORD WINAPI kananInit(LPVOID params) {
     startLog(path + "/kananLog.txt");
 
     log("Welcome to Kanan for Mabinogi.");
+
+    wchar_t selfPath[MAX_PATH]{};
+    if (GetModuleFileNameW(mHinstDLL, selfPath, MAX_PATH) != 0) {
+        log("[Kanan] Loaded from: %s", narrow(selfPath).c_str());
+    }
 
     // Before anything else can crash.
     CrashDiagnostics::installAtStartup(path, mHinstDLL);
@@ -58,6 +94,13 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul_reason_for_call, LPVOID lpReserv
     if (ul_reason_for_call == DLL_PROCESS_ATTACH) {
         // Loaded by Crash Diagnostics' watcher (rundll32), only for WatchGame: Kanan doesn't start.
         if (CrashDiagnostics::isWatcherProcess()) {
+            DisableThreadLibraryCalls(hModule);
+            return TRUE;
+        }
+
+        // Skip renamed backups (e.g. Kanan_old.asi) and any second Kanan.asi loaded in the same
+        // Client.exe without pinning, so Miles or the injector can cleanly skip/unload it.
+        if (!isExpectedDllName(hModule) || !acquireSingleInstanceGuard()) {
             DisableThreadLibraryCalls(hModule);
             return TRUE;
         }

@@ -123,6 +123,12 @@
     <ClCompile Include="EntityHP.cpp">
       <Filter>Source Files\Mods</Filter>
     </ClCompile>
+    <ClCompile Include="DamageSkins.cpp">
+      <Filter>Source Files\Mods</Filter>
+    </ClCompile>
+    <ClCompile Include="FireballEffect.cpp">
+      <Filter>Source Files\MessageMods</Filter>
+    </ClCompile>
     <ClCompile Include="BuffIndicators.cpp">
       <Filter>Source Files\Mods</Filter>
     </ClCompile>
@@ -271,6 +277,9 @@
       <Filter>Source Files\Mods</Filter>
     </ClCompile>
     <ClCompile Include="ShowTrueHP.cpp">
+      <Filter>Source Files\Mods</Filter>
+    </ClCompile>
+    <ClCompile Include="HailstormCharges.cpp">
       <Filter>Source Files\Mods</Filter>
     </ClCompile>
     <ClCompile Include="TargetProps.cpp">
@@ -476,6 +485,12 @@
     <ClInclude Include="EntityHP.hpp">
       <Filter>Header Files\Mods</Filter>
     </ClInclude>
+    <ClInclude Include="DamageSkins.hpp">
+      <Filter>Header Files\Mods</Filter>
+    </ClInclude>
+    <ClInclude Include="FireballEffect.hpp">
+      <Filter>Header Files\MessageMods</Filter>
+    </ClInclude>
     <ClInclude Include="BuffIndicators.hpp">
       <Filter>Header Files\Mods</Filter>
     </ClInclude>
@@ -624,6 +639,9 @@
       <Filter>Header Files\Mods</Filter>
     </ClInclude>
     <ClInclude Include="ShowTrueHP.hpp">
+      <Filter>Header Files\Mods</Filter>
+    </ClInclude>
+    <ClInclude Include="HailstormCharges.hpp">
       <Filter>Header Files\Mods</Filter>
     </ClInclude>
     <ClInclude Include="TargetProps.hpp">

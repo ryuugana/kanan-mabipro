@@ -28,6 +28,13 @@ namespace kanan {
         // Where a character's model stands (its feet, on the ground).
         bool feetPosition(void* character, float& x, float& y, float& z);
 
+        // The main 3D scene camera's view-projection matrix (row-major 4x4 as Direct3D uses it).
+        bool viewProjectionMatrix(float (&out)[16]);
+        // Projects a 3D world point into screen pixels (width x height, or the active D3D9 viewport
+        // when width/height are <= 0). False if behind the camera or if the camera is unavailable.
+        bool worldToScreen(float wx, float wy, float wz, float& sx, float& sy,
+            float width = 0.0f, float height = 0.0f, float* outDepth = nullptr);
+
         // A character's attack size: its race's attack range times its body scale (156 for most
         // humans), as core::stdapi_GetMeleeAttackRange works it out. 0 if it can't be had.
         float attackSize(void* character);
