@@ -68,6 +68,7 @@
     home: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M10 21v-6h4v6"/>',
     search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
     bag: '<path d="M5 8h14l-1 13H6L5 8z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/>',
+    swap: '<path d="M4 8h15l-4-4"/><path d="M20 16H5l4 4"/>',
     sword: '<path d="M14.5 17.5 3 6V3h3l11.5 11.5"/><path d="m13 19 6-6"/><path d="m16 16 4 4"/><path d="m19 21 2-2"/>',
     hammer: '<path d="m14 10-9.5 9.5a2.1 2.1 0 0 1-3-3L11 7"/><path d="M12.5 5.5 15 3l6 6-2.5 2.5z"/><path d="m11 7 3 3"/>',
     shop: '<path d="M3 9 4.5 4h15L21 9"/><path d="M3 9h18v1.5a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-6 0V9z"/><path d="M5 13.5V21h14v-7.5"/><path d="M10 21v-4h4v4"/>',
@@ -121,6 +122,7 @@
     arrow: '<path d="M5 12h14M13 6l6 6-6 6"/>',
     sliders: '<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>',
     expand: '<path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/>',
+    download: '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>',
     lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7.5a4 4 0 0 1 8 0V11"/>',
   };
   const ALIAS = {
@@ -218,9 +220,20 @@
       S.searchP = SRC.search().catch(() => []).then(rows => {
         // A row's effects (r[7]: an enchant's) are shown beside it and searched with its tags.
         S.search = rows.map(r => ({
-          t: r[0], id: String(r[1]), name: r[2] || '', alt: r[3] || '', icon: r[4] || null, sub: r[5] || '', tags: r[6] || '', fx: r[7] || '',
+          t: r[0], id: String(r[1]), name: r[2] || '', alt: r[3] || '', icon: r[4] || null, sub: r[5] || '', tags: r[6] || '', fx: r[7] || '', w: +r[8] || 0,
           n: (r[2] || '').toLowerCase(), a: (r[3] || '').toLowerCase(), g: ((r[6] || '') + ' ' + (r[5] || '') + ' ' + (r[7] || '')).toLowerCase(),
         }));
+        // The lists and their sidebar categories are found too ("shadow missions"): each links where the
+        // sidebar does, its place (the list, the categories above it) and its count beside it.
+        const listRow = (t, name, h, sub, path) => ({ t, id: '', cat: true, h, name, alt: '', icon: null, sub, tags: '', fx: '', n: name.toLowerCase(), a: '', g: path.toLowerCase() });
+        for (const [t, d] of Object.entries(S.meta.types || {})) {
+          S.search.push(listRow(t, d.title, listHref(t), `All ${fmtNum(d.count || 0)}`, d.title));
+          for (const c of Object.values(S.catT[t] || {})) {
+            if (c.page || !c.title) continue;
+            const above = ancestors(t, c.key).slice(0, -1).map(x => x.title);
+            S.search.push(listRow(t, c.title, catHref(t, c), [d.title, ...above].join(' › ') + ` · ${fmtNum(c.count || 0)}`, [d.title, ...above].join(' ')));
+          }
+        }
         return S.search;
       });
     }
@@ -397,6 +410,8 @@
     if (typeof v === 'object') {
       // A cell that folds: {fold: summary text, body: value}, shut at first.
       if ('fold' in v) return `<details class="vfold"><summary>${esc(v.fold)}</summary><div class="vfoldbody">${val(v.body)}</div></details>`;
+      // Steps in order, numbered and spaced apart, then any lines under them: {steps: [a, b], after: value}.
+      if (Array.isArray(v.steps)) return `<ol class="vsteps">${v.steps.map(s => `<li>${val(s)}</li>`).join('')}</ol>${v.after != null ? val(v.after) : ''}`;
       // One entry per line, an array's values joined by `sep`: {lines: [[a, b], c], sep: ' + '};
       // rule: a line between them (choices rather than notes).
       if (Array.isArray(v.lines)) {
@@ -405,21 +420,25 @@
         // sets them apart. stack: each choice's items one under another (materials, one per line).
         const line = l => (!Array.isArray(l) ? val(l) : v.rule ? `<span class="llist${v.stack ? ' stack' : ''}">${l.filter(x => x !== '' && x != null).map(x => `<span>${val(x)}</span>`).join('')}</span>`
           : joinVals(l.filter(x => x !== '' && x != null), v.sep != null ? v.sep : ', '));
-        return v.lines.map(l => `<div class="vline${v.rule ? ' rule' : ''}${v.divide ? ' divide' : ''}">${line(l)}</div>`).join('');
+        // gap: a little space between the lines (a cooking recipe's ingredients, then its optional extras).
+        return v.lines.map(l => `<div class="vline${v.rule ? ' rule' : ''}${v.divide ? ' divide' : ''}${v.gap ? ' gap' : ''}">${line(l)}</div>`).join('');
       }
       if ('text' in v) {
         const t = esc(v.text).replace(/\n/g, '<br>');
-        return (v.tone ? `<span class="tone-${esc(v.tone)}">${t}</span>` : t) + (v.tag ? `<span class="vtag">${esc(v.tag)}</span>` : '');
+        return (v.tone ? `<span class="tone-${esc(v.tone)}">${t}</span>` : t) + (v.tag ? vtag(v.tag) : '');
       }
       return esc(JSON.stringify(v));
     }
     return esc(v).replace(/\n/g, '<br>');
   }
+  // A small tag after a value ("Hidden", "Secret").
+  const vtag = tag => `<span class="vtag">${esc(tag)}</span>`;
   function plain(v) {
     if (v === null || v === undefined) return '';
     if (Array.isArray(v)) return v.map(plain).join(', ');
     if (isLink(v) || isGo(v)) return String(v.label != null ? v.label : (v.id != null ? v.id : ''));
     if (typeof v === 'object') {
+      if (Array.isArray(v.steps)) return v.steps.map(plain).join('; ') + (v.after != null ? '; ' + plain(v.after) : '');
       if (Array.isArray(v.lines)) return v.lines.map(l => (Array.isArray(l) ? l.map(plain).join(v.sep != null ? v.sep : ', ') : plain(l))).join('; ');
       if ('fold' in v) return String(v.fold);
       return v.text != null ? String(v.text) : '';
@@ -446,7 +465,7 @@
   function shell() {
     document.getElementById('app').innerHTML = `
       <header class="top">
-        <button class="iconbtn menubtn" id="menubtn" aria-label="Menu">${svg('menu')}</button>
+        <button class="iconbtn menubtn" id="menubtn" aria-label="Show or hide the sidebar" title="Show or hide the sidebar">${svg('menu')}</button>
         <a class="brand" href="#/"><span class="bt">${esc(wikiName())}</span><small>${esc((S.meta && S.meta.badge) || 'local')}</small></a>
         <button class="searchbtn" id="searchbtn">${svg('search')}<span>Search items, monsters, skills…</span><kbd>Ctrl K</kbd></button>
         <span class="spacer"></span>
@@ -456,7 +475,18 @@
       <nav class="side" id="side"></nav>
       <div class="scrim" id="scrim"></div>
       <main class="main"><div class="wrap" id="view"></div></main>`;
-    $('#menubtn').onclick = () => document.body.classList.toggle('nav-open');
+    // The menu button: on a phone it slides the sidebar over the page; on a wide screen it hides or shows
+    // it (side-closed, kept in the browser) and the page takes the room.
+    const narrow = matchMedia('(max-width: 760px)');
+    document.body.classList.toggle('side-closed', !!store.get('side-closed', false));
+    $('#menubtn').onclick = () => {
+      if (narrow.matches) { document.body.classList.toggle('nav-open'); return; }
+      store.set('side-closed', document.body.classList.toggle('side-closed'));
+      relayout();
+    };
+    // Once the page has its new width, what fits itself to the width (the split recipe cells, rank rows) does it again.
+    const relayout = () => { const b = $('#lres'); if (b) alignSplits(b); dispatchEvent(new Event('resize')); };
+    $('.main').addEventListener('transitionend', e => { if (e.target.classList.contains('main') && e.propertyName === 'margin-left') relayout(); });
     $('#scrim').onclick = () => document.body.classList.remove('nav-open');
     $('#searchbtn').onclick = () => palette.open();
     $('#searchicon').onclick = () => palette.open();
@@ -701,43 +731,127 @@
   }
 
   const FACET_NONE = '__none';
+  // A list page's state, read from its address (and written back to it with the same names):
+  // query (q) is what's in the filter box; keywords (k, "|"-separated) are the ones kept by
+  // pressing Enter there, each narrowing the list further; page (p) counts from 1; sortKey (s) is
+  // the column sorted by ('' for the list's own order) and sortDesc (d=1) whether it runs highest
+  // or Z first; layout (v) is 'table' or 'grid'; facetValues (f_<filter>) holds each filter's choice.
+  function readListState(q, t, d, facets) {
+    const state = { query: q.get('q') || '', keywords: (q.get('k') || '').split('|').map(s => s.trim()).filter(Boolean), page: +(q.get('p') || 1),
+      sortKey: q.get('s') || '', sortDesc: q.get('d') === '1', layout: q.get('v') || store.get('view-' + t, d.view || 'table'), facetValues: {} };
+    // A filter's choice comes from the address, else what was last picked
+    // for this list (kept in the browser), so it stays on across categories.
+    for (const fc of facets) {
+      const v = q.has('f_' + fc.key) ? q.get('f_' + fc.key) : store.get('facet-' + t + '-' + fc.key, '');
+      if (v) state.facetValues[fc.key] = v;
+    }
+    return state;
+  }
+  // The address of a list page in this state. The layout is only written when the page was opened
+  // with one in its address; otherwise the one kept in the browser goes on applying.
+  function listStateHref(t, cat, q, state) {
+    const p = {};
+    if (cat) p.cat = cat;
+    if (state.keywords.length) p.k = state.keywords.join('|');
+    if (state.query) p.q = state.query;
+    if (state.page > 1) p.p = state.page;
+    if (state.sortKey) { p.s = state.sortKey; if (state.sortDesc) p.d = 1; }
+    for (const k in state.facetValues) if (state.facetValues[k]) p['f_' + k] = state.facetValues[k];
+    if (q.get('v')) p.v = state.layout;
+    return listHref(t, p);
+  }
+  // A click on a column's header steps through three sorts: the first click sorts by the column in
+  // its natural direction (descFirst: highest first for ranged and ranked columns, else lowest or
+  // A to Z first), the second reverses it, and the third takes the sort off (the list's own order).
+  function cycleSort(state, key, descFirst) {
+    if (state.sortKey !== key) { state.sortKey = key; state.sortDesc = descFirst; }
+    else if (state.sortDesc === descFirst) state.sortDesc = !descFirst;
+    else { state.sortKey = ''; state.sortDesc = false; }
+  }
+  // The tabs over a list: the category's own children; a category without any shows its siblings
+  // instead, with itself marked (on).
+  function listTabs(t, cat) {
+    const kidsOf = k => (S.catKids[t] || {})[k] || [];
+    let tabs = kidsOf(cat), on = '';
+    if (cat && !tabs.length) {
+      const c = (S.catT[t] || {})[cat];
+      tabs = kidsOf(c && c.parent && (S.catT[t] || {})[c.parent] ? c.parent : '');
+      on = cat;
+    }
+    return { tabs, on };
+  }
+  // The rows with every word typed or kept somewhere in their search text, and matching every
+  // filter's choice: at least its number for a minimum, else that value (or, for a list value, one
+  // of them), or no value at all for "none".
+  function filterListRows(base, state, facets) {
+    const words = state.keywords.concat(state.query).join(' ').toLowerCase().split(/\s+/).filter(Boolean);
+    let rows = words.length ? base.filter(r => words.every(k => r._h.includes(k))) : base;
+    for (const fc of facets) {
+      const k = fc.key, v = state.facetValues[k];
+      if (!v) continue;
+      if (fc.kind === 'min') {
+        const n = parseFloat(v);
+        if (Number.isFinite(n)) rows = rows.filter(r => { const x = sortVal(r[k]); return typeof x === 'number' && x >= n; });
+      } else rows = rows.filter(r => v === FACET_NONE ? (r[k] == null || r[k] === '' || (Array.isArray(r[k]) && !r[k].length))
+        : Array.isArray(r[k]) ? r[k].map(String).includes(v) : String(r[k]) === v);
+    }
+    return rows;
+  }
+  // The rows in the sort's order, by name, ID (as a number when it is one), category title, a
+  // column's own sort value, a meter's step on its scale, or the value; rows without one go last
+  // either way. Unsorted, they stay in the list's own order.
+  function sortListRows(rows, state, cols, t) {
+    if (!state.sortKey) return rows;
+    const k = state.sortKey, dir = state.sortDesc ? -1 : 1, c = cols.find(x => x.key === k);
+    const key = k === 'name' ? r => (r.name || '').toLowerCase()
+      : k === 'id' ? r => (isNaN(+r.id) ? r.id : +r.id)
+      : k === 'cat' ? r => catTitle(t, r._c[0] || '').toLowerCase()
+      : c && c.sort ? r => sortVal(r[c.sort])
+      : c && Array.isArray(c.meter) ? r => { const i = c.meter.indexOf(plain(r[k])); return i < 0 ? '' : i; }
+      : r => sortVal(r[k]);
+    const blank = v => v === '' || v === null || v === undefined;
+    return rows.map(r => [key(r), r]).sort((a, b) => (blank(a[0]) - blank(b[0])) || cmp(a[0], b[0]) * dir || 0).map(x => x[1]);
+  }
+  // A filter dropdown's choices, each [value, rows with it, label]: the declared options keep their
+  // order and labels; other values in the list follow, most rows first; then "none" if it has one.
+  function facetOptions(fc, base) {
+    const n = new Map();
+    let none = 0;
+    // A list value (an enchant's effects) counts under each of its values.
+    for (const r of base) {
+      const v = r[fc.key];
+      if (v == null || v === '' || (Array.isArray(v) && !v.length)) none++;
+      else for (const x of Array.isArray(v) ? v : [v]) n.set(String(x), (n.get(String(x)) || 0) + 1);
+    }
+    const opts = (fc.options || []).map(([v, label]) => [v, n.get(v) || 0, label]);
+    for (const [v, c] of [...n.entries()].sort((a, b) => b[1] - a[1])) if (!opts.some(o => o[0] === v)) opts.push([v, c, v]);
+    if (fc.none) opts.push([FACET_NONE, none, fc.none]);
+    return opts;
+  }
+  // A type's list (or one of its categories): the tabs, the filter box and filters, the table or
+  // grid of rows, and the pager. Every change is kept in the address, so a reload or a shared link
+  // opens the same list.
   function listPage(view, t, q) {
     const d = S.meta.types[t];
     const cat = q.get('cat') || '';
     const cols = perCat(t, cat, d.catColumns, d.columns).filter(c => c && c.key);
     const facets = perCat(t, cat, d.catFilters, d.filters).filter(f => f && f.key);
-    // q: what's in the filter box; keys: keywords kept by pressing Enter there (k, "|"-separated),
-    // each narrowing the list further.
-    const st = { q: q.get('q') || '', keys: (q.get('k') || '').split('|').map(s => s.trim()).filter(Boolean), p: +(q.get('p') || 1), s: q.get('s') || '', d: q.get('d') === '1',
-      v: q.get('v') || store.get('view-' + t, d.view || 'table'), f: {} };
-    // A filter's choice comes from the address, else what was last picked
-    // for this list (kept in the browser), so it stays on across categories.
-    for (const fc of facets) {
-      const v = q.has('f_' + fc.key) ? q.get('f_' + fc.key) : store.get('facet-' + t + '-' + fc.key, '');
-      if (v) st.f[fc.key] = v;
-    }
+    const state = readListState(q, t, d, facets);
     setTitle(cat ? catTitle(t, cat) : d.title);
     const anc = ancestors(t, cat);
-    const kidsOf = k => (S.catKids[t] || {})[k] || [];
-    // The category's own children; a category without any shows its siblings instead.
-    let tabs = kidsOf(cat), tabOn = '';
-    if (cat && !tabs.length) {
-      const c = (S.catT[t] || {})[cat];
-      tabs = kidsOf(c && c.parent && (S.catT[t] || {})[c.parent] ? c.parent : '');
-      tabOn = cat;
-    }
+    const { tabs, on: tabOn } = listTabs(t, cat);
     const minF = facets.filter(fc => fc.kind === 'min'), selF = facets.filter(fc => fc.kind !== 'min');
     view.innerHTML = `
       ${crumbs([[d.title, cat ? listHref(t) : null], ...anc.map((c, i) => [c.title, i < anc.length - 1 ? listHref(t, { cat: c.key }) : null])])}
       <div class="lhead"><div class="t"><h1>${esc(cat ? catTitle(t, cat) : d.title)}</h1><p id="lcount">Loading…</p></div></div>
       ${tabs.length > 1 || (tabs.length && !tabOn) ? `<div class="subcats">${tabs.slice(0, 60).map(c => `<a class="${c.key === tabOn ? 'on' : ''}" href="${catHref(t, c)}"${c.key === tabOn ? ' aria-current="page"' : ''}>${esc(c.title)}<span class="n">${fmtNum(c.count)}</span></a>`).join('')}</div>` : ''}
       <div class="toolbar">
-        <label class="filter">${svg('search')}<input id="lq" type="search" placeholder="${st.keys.length ? 'Narrow down…' : `Filter ${esc((cat ? catTitle(t, cat) : d.title).toLowerCase())}…`}" value="${esc(st.q)}" autocomplete="off" aria-label="Filter" title="Press Enter to keep a keyword and narrow down with another"></label>
+        <label class="filter">${svg('search')}<input id="lq" type="search" placeholder="${state.keywords.length ? 'Narrow down…' : `Filter ${esc((cat ? catTitle(t, cat) : d.title).toLowerCase())}…`}" value="${esc(state.query)}" autocomplete="off" aria-label="Filter" title="Press Enter to keep a keyword and narrow down with another"></label>
         ${selF.map(fc => `<label class="facet" data-fk="${esc(fc.key)}"${fc.hint ? ` title="${esc(fc.hint)}"` : ''}><span>${esc(fc.title)}</span><b class="fv">${esc(fc.any || 'Any')}</b>${svg('down')}<select class="fsel" data-fk="${esc(fc.key)}" aria-label="${esc(fc.title)}"><option value="">${esc(fc.any || 'Any')}</option></select></label>`).join('')}
-        ${minF.map(fc => `<label class="facet min" data-fk="${esc(fc.key)}"><span>${esc(fc.title)} ≥</span><input class="fmin" data-fk="${esc(fc.key)}" type="number" inputmode="decimal" placeholder="0" value="${esc(st.f[fc.key] || '')}" aria-label="${esc(fc.title)} at least"></label>`).join('')}
+        ${minF.map(fc => `<label class="facet min" data-fk="${esc(fc.key)}"><span>${esc(fc.title)} ≥</span><input class="fmin" data-fk="${esc(fc.key)}" type="number" inputmode="decimal" placeholder="0" value="${esc(state.facetValues[fc.key] || '')}" aria-label="${esc(fc.title)} at least"></label>`).join('')}
         <div class="seg" role="group" aria-label="View">
-          <button data-v="table" class="${st.v === 'table' ? 'on' : ''}">${svg('list')}<span class="hide-sm">Table</span></button>
-          <button data-v="grid" class="${st.v === 'grid' ? 'on' : ''}">${svg('grid')}<span class="hide-sm">Grid</span></button>
+          <button data-v="table" class="${state.layout === 'table' ? 'on' : ''}">${svg('list')}<span class="hide-sm">Table</span></button>
+          <button data-v="grid" class="${state.layout === 'grid' ? 'on' : ''}">${svg('grid')}<span class="hide-sm">Grid</span></button>
         </div>
       </div>
       ${selF.filter(fc => fc.hint).map(fc => `<p class="facet-hint">${svg('info')}<span>${esc(fc.hint)}</span></p>`).join('')}
@@ -746,19 +860,10 @@
     // The box's hint: "Narrow down…" once there are keywords.
     const keyHint = () => {
       const i = $('#lq');
-      if (i) i.placeholder = st.keys.length ? 'Narrow down…' : `Filter ${(cat ? catTitle(t, cat) : d.title).toLowerCase()}…`;
+      if (i) i.placeholder = state.keywords.length ? 'Narrow down…' : `Filter ${(cat ? catTitle(t, cat) : d.title).toLowerCase()}…`;
     };
-    const sync = () => {
-      const p = {};
-      if (cat) p.cat = cat;
-      if (st.keys.length) p.k = st.keys.join('|');
-      if (st.q) p.q = st.q;
-      if (st.p > 1) p.p = st.p;
-      if (st.s) { p.s = st.s; if (st.d) p.d = 1; }
-      for (const k in st.f) if (st.f[k]) p['f_' + k] = st.f[k];
-      if (q.get('v')) p.v = st.v;
-      history.replaceState(null, '', listHref(t, p));
-    };
+    // The address follows every change, without a new history entry each time.
+    const sync = () => history.replaceState(null, '', listStateHref(t, cat, q, state));
     const colOf = k => cols.find(c => c.key === k);
     // Numeric-looking columns sort highest first on the first click.
     const descFirst = k => { const c = colOf(k); return !!(c && (c.sort || c.bar || c.meter)); };
@@ -767,31 +872,12 @@
     loadIndex(t).then(rows => {
       if (!view.isConnected || !$('#lres')) return;
       const cs = catSet(t, cat);
+      // The category's rows, before the words and filters narrow them.
       const base = cs ? rows.filter(r => r._c.some(c => cs.has(c))) : rows;
       let filtered = base;
+      // Filters and sorts the rows again, then redraws the count, the filters in use and the rows.
       const run = () => {
-        const toks = st.keys.concat(st.q).join(' ').toLowerCase().split(/\s+/).filter(Boolean);
-        filtered = toks.length ? base.filter(r => toks.every(k => r._h.includes(k))) : base;
-        for (const fc of facets) {
-          const k = fc.key, v = st.f[k];
-          if (!v) continue;
-          if (fc.kind === 'min') {
-            const n = parseFloat(v);
-            if (Number.isFinite(n)) filtered = filtered.filter(r => { const x = sortVal(r[k]); return typeof x === 'number' && x >= n; });
-          } else filtered = filtered.filter(r => v === FACET_NONE ? (r[k] == null || r[k] === '' || (Array.isArray(r[k]) && !r[k].length))
-            : Array.isArray(r[k]) ? r[k].map(String).includes(v) : String(r[k]) === v);
-        }
-        if (st.s) {
-          const k = st.s, dir = st.d ? -1 : 1, c = colOf(k);
-          const key = k === 'name' ? r => (r.name || '').toLowerCase()
-            : k === 'id' ? r => (isNaN(+r.id) ? r.id : +r.id)
-            : k === 'cat' ? r => catTitle(t, r._c[0] || '').toLowerCase()
-            : c && c.sort ? r => sortVal(r[c.sort])
-            : c && Array.isArray(c.meter) ? r => { const i = c.meter.indexOf(plain(r[k])); return i < 0 ? '' : i; }
-            : r => sortVal(r[k]);
-          const blank = v => v === '' || v === null || v === undefined;
-          filtered = filtered.map(r => [key(r), r]).sort((a, b) => (blank(a[0]) - blank(b[0])) || cmp(a[0], b[0]) * dir || 0).map(x => x[1]);
-        }
+        filtered = sortListRows(filterListRows(base, state, facets), state, cols, t);
         $('#lcount').textContent = `${filtered.length !== base.length ? fmtNum(filtered.length) + ' of ' : ''}${fmtNum(base.length)} ${base.length === 1 ? 'entry' : 'entries'}`;
         drawActive();
         draw();
@@ -801,9 +887,9 @@
         const box = $('#lact');
         if (!box) return;
         const parts = [];
-        st.keys.forEach((k, i) => parts.push(`<button type="button" class="x" data-clear="k:${i}" aria-label="Remove ${esc(k)}">“${esc(k)}”${svg('x')}</button>`));
+        state.keywords.forEach((k, i) => parts.push(`<button type="button" class="x" data-clear="k:${i}" aria-label="Remove ${esc(k)}">“${esc(k)}”${svg('x')}</button>`));
         for (const fc of facets) {
-          const v = st.f[fc.key];
+          const v = state.facetValues[fc.key];
           if (!v) continue;
           let lab;
           if (fc.kind === 'min') lab = `${fc.title} ≥ ${v}`;
@@ -813,23 +899,24 @@
           }
           parts.push(`<button type="button" class="x" data-clear="${esc(fc.key)}" aria-label="Remove ${esc(lab)}">${esc(lab)}${svg('x')}</button>`);
         }
-        const srt = st.s ? `<span class="srt">Sorted by ${esc(String(sortTitle(st.s)).toLowerCase())}, ${isNumSort(st.s) ? (st.d ? 'highest first' : 'lowest first') : (st.d ? 'Z to A' : 'A to Z')}</span>` : '';
+        const srt = state.sortKey ? `<span class="srt">Sorted by ${esc(String(sortTitle(state.sortKey)).toLowerCase())}, ${isNumSort(state.sortKey) ? (state.sortDesc ? 'highest first' : 'lowest first') : (state.sortDesc ? 'Z to A' : 'A to Z')}</span>` : '';
         box.hidden = !parts.length && !srt;
         box.innerHTML = parts.join('') + srt + (parts.length || srt ? '<button type="button" class="clr">Clear all</button>' : '');
         for (const b of $$('[data-clear]', box)) b.onclick = () => {
           const k = b.dataset.clear;
-          if (k === 'q') { st.q = ''; $('#lq').value = ''; } else if (k.startsWith('k:')) { st.keys.splice(+k.slice(2), 1); keyHint(); } else setFacet(k, '');
-          st.p = 1; sync(); run();
+          if (k === 'q') { state.query = ''; $('#lq').value = ''; } else if (k.startsWith('k:')) { state.keywords.splice(+k.slice(2), 1); keyHint(); } else setFacet(k, '');
+          state.page = 1; sync(); run();
         };
         const clr = $('.clr', box);
         if (clr) clr.onclick = () => {
-          st.q = ''; $('#lq').value = ''; st.keys = []; keyHint();
+          state.query = ''; $('#lq').value = ''; state.keywords = []; keyHint();
           for (const fc of facets) setFacet(fc.key, '');
-          st.s = ''; st.d = false; st.p = 1; sync(); run();
+          state.sortKey = ''; state.sortDesc = false; state.page = 1; sync(); run();
         };
       };
+      // Sets a filter's choice, keeps it in the browser for this list, and shows it on its control.
       const setFacet = (k, v) => {
-        st.f[k] = v;
+        state.facetValues[k] = v;
         store.set('facet-' + t + '-' + k, v);
         const sel = $(`select.fsel[data-fk="${CSS.escape(k)}"]`, view), inp = $(`input.fmin[data-fk="${CSS.escape(k)}"]`, view);
         if (sel) { sel.value = v; showFacet(sel); }
@@ -844,21 +931,22 @@
         const v = sel.value, o = (fc.options || []).find(x => x[0] === v);
         fv.textContent = !v ? (fc.any || 'Any') : v === FACET_NONE ? (fc.none || 'None') : (o ? o[1] : v);
       };
+      // Draws the current page of rows (100 a page in the table, 120 in the grid) and the pager.
       const draw = () => {
-        const per = st.v === 'grid' ? 120 : 100;
+        const per = state.layout === 'grid' ? 120 : 100;
         const pages = Math.max(1, Math.ceil(filtered.length / per));
-        if (st.p > pages) st.p = pages;
-        const slice = filtered.slice((st.p - 1) * per, st.p * per);
+        if (state.page > pages) state.page = pages;
+        const slice = filtered.slice((state.page - 1) * per, state.page * per);
         const box = $('#lres');
-        if (!filtered.length) box.innerHTML = emptyState({ title: `Nothing matches${st.q ? ` “${st.q}”` : ''}.`, text: 'Try fewer words, or clear the filters.' });
-        else box.innerHTML = (st.v === 'grid' ? gridView(t, slice, cols) : tableView(t, cols, slice, st)) + pager(st.p, pages);
+        if (!filtered.length) box.innerHTML = emptyState({ title: `Nothing matches${state.query ? ` “${state.query}”` : ''}.`, text: 'Try fewer words, or clear the filters.' });
+        else box.innerHTML = (state.layout === 'grid' ? gridView(t, slice, cols) : tableView(t, cols, slice, state)) + pager(state.page, pages);
+        alignSplits(box);
         for (const th of $$('th.s', box)) th.onclick = () => {
-          const k = th.dataset.k, first = descFirst(k);
-          if (st.s === k) { if (st.d === first) st.d = !first; else { st.s = ''; st.d = false; } } else { st.s = k; st.d = first; }
-          st.p = 1; sync(); run();
+          cycleSort(state, th.dataset.k, descFirst(th.dataset.k));
+          state.page = 1; sync(); run();
         };
         for (const b of $$('.pager button[data-p]', box)) b.onclick = () => {
-          st.p = +b.dataset.p; sync(); draw();
+          state.page = +b.dataset.p; sync(); draw();
           $('.toolbar').scrollIntoView({ block: 'start' }); window.scrollBy(0, -70);
         };
         fitAll(box);
@@ -866,33 +954,24 @@
       // Facet dropdowns: the values in this list (with counts), plus "none".
       for (const sel of $$('select.fsel', view)) {
         const fc = facets.find(x => x.key === sel.dataset.fk);
-        const n = new Map();
-        let none = 0;
-        // A list value (an enchant's effects) counts under each of its values.
-        for (const r of base) {
-          const v = r[fc.key];
-          if (v == null || v === '' || (Array.isArray(v) && !v.length)) none++;
-          else for (const x of Array.isArray(v) ? v : [v]) n.set(String(x), (n.get(String(x)) || 0) + 1);
-        }
-        // Declared options keep their order and labels; other values follow.
-        const opts = (fc.options || []).map(([v, label]) => [v, n.get(v) || 0, label]);
-        for (const [v, c] of [...n.entries()].sort((a, b) => b[1] - a[1])) if (!opts.some(o => o[0] === v)) opts.push([v, c, v]);
-        if (fc.none) opts.push([FACET_NONE, none, fc.none]);
+        const opts = facetOptions(fc, base);
         sel.innerHTML = `<option value="">${esc(fc.any || 'Any')} (${fmtNum(base.length)})</option>` +
           opts.map(([v, c, label]) => `<option value="${esc(v)}"${c ? '' : ' disabled'}>${esc(label)} (${fmtNum(c)})</option>`).join('');
-        if (st.f[fc.key] && !opts.some(o => o[0] === st.f[fc.key])) st.f[fc.key] = '';
-        sel.value = st.f[fc.key] || '';
+        // A choice kept from before that this list doesn't have is dropped.
+        if (state.facetValues[fc.key] && !opts.some(o => o[0] === state.facetValues[fc.key])) state.facetValues[fc.key] = '';
+        sel.value = state.facetValues[fc.key] || '';
         sel.closest('.facet').classList.toggle('on', !!sel.value);
         showFacet(sel);
-        sel.onchange = () => { setFacet(fc.key, sel.value); st.p = 1; sync(); run(); };
+        sel.onchange = () => { setFacet(fc.key, sel.value); state.page = 1; sync(); run(); };
       }
+      // Minimum filters apply as they're typed.
       for (const inp of $$('input.fmin', view)) {
         const k = inp.dataset.fk;
-        inp.closest('.facet').classList.toggle('on', !!st.f[k]);
-        inp.oninput = debounce(() => { setFacet(k, inp.value.trim()); st.p = 1; sync(); run(); }, 200);
+        inp.closest('.facet').classList.toggle('on', !!state.facetValues[k]);
+        inp.oninput = debounce(() => { setFacet(k, inp.value.trim()); state.page = 1; sync(); run(); }, 200);
       }
       const inp = $('#lq');
-      const typed = debounce(() => { st.q = inp.value.trim(); st.p = 1; sync(); run(); }, 140);
+      const typed = debounce(() => { state.query = inp.value.trim(); state.page = 1; sync(); run(); }, 140);
       inp.oninput = typed;
       // Enter keeps what's typed as a keyword and empties the box for the next one, which narrows
       // the list within it; Backspace in an empty box takes the last keyword back.
@@ -901,15 +980,16 @@
           e.preventDefault();
           const v = inp.value.trim();
           if (!v) return;
-          if (!st.keys.some(k => k.toLowerCase() === v.toLowerCase())) st.keys.push(v);
-          inp.value = ''; st.q = ''; st.p = 1; keyHint(); sync(); run();
-        } else if (e.key === 'Backspace' && !inp.value && st.keys.length) {
+          if (!state.keywords.some(k => k.toLowerCase() === v.toLowerCase())) state.keywords.push(v);
+          inp.value = ''; state.query = ''; state.page = 1; keyHint(); sync(); run();
+        } else if (e.key === 'Backspace' && !inp.value && state.keywords.length) {
           e.preventDefault();
-          inp.value = st.keys.pop(); st.q = inp.value; st.p = 1; keyHint(); sync(); run();
+          inp.value = state.keywords.pop(); state.query = inp.value; state.page = 1; keyHint(); sync(); run();
         }
       };
+      // Table or grid, kept in the browser for this list.
       for (const b of $$('.seg button', view)) b.onclick = () => {
-        st.v = b.dataset.v; store.set('view-' + t, st.v);
+        state.layout = b.dataset.v; store.set('view-' + t, state.layout);
         for (const x of $$('.seg button', view)) x.classList.toggle('on', x === b);
         draw();
       };
@@ -935,10 +1015,30 @@
     if (c.lines && Array.isArray(v)) return v.map(x => `<div class="vline">${tonesHtml(String(x))}</div>`).join('');
     return val(v);
   }
-  function tableView(t, cols, rows, st) {
+  // Cells of one row split into the same number of entries (a craftable's recipes: Materials beside
+  // To finish, one entry each) line up: the row sits at the top, and each entry is as tall as its tallest
+  // counterpart. Redone when the window's width changes, since the entries wrap.
+  function alignSplits(box) {
+    for (const tr of $$('tbody tr', box)) {
+      const cells = [...tr.children].map(td => [...td.children].filter(e => e.classList.contains('divide'))).filter(l => l.length > 1);
+      if (cells.length < 2 || cells.some(l => l.length !== cells[0].length)) continue;
+      tr.classList.add('aligned');
+      for (const l of cells) for (const e of l) e.style.minHeight = '';
+      for (let i = 0; i < cells[0].length; i++) {
+        const h = Math.max(...cells.map(l => l[i].getBoundingClientRect().height));
+        for (const l of cells) l[i].style.minHeight = h + 'px';
+      }
+    }
+    if (alignSplits.on) return;
+    alignSplits.on = true;
+    let w = innerWidth;
+    addEventListener('resize', () => { if (innerWidth === w) return; w = innerWidth; const b = $('#lres'); if (b) alignSplits(b); });
+  }
+  function tableView(t, cols, rows, state) {
     // The Info column only when it says something the rows don't all share, and isn't just each
     // row's category again (a quest's "Normal" next to Category "Normal").
-    const hasCat = new Set(rows.map(r => r._c[0] || '')).size > 1;
+    // Category shows when the rows' categories differ, counting every category a row is in.
+    const hasCat = new Set(rows.flatMap(r => (r._c.length ? r._c : ['']))).size > 1;
     // Columns no row on this page fills aren't shown.
     cols = (cols || []).filter(c => rows.some(r => r[c.key] != null && r[c.key] !== ''));
     // Nor is Info when, in every row, it only repeats the category or another column (a dungeon's altar).
@@ -951,23 +1051,28 @@
     // Text ids (tircho_alby_dungeon) aren't numbers: left-aligned, and they wrap.
     const textIds = rows.some(r => !/^\d+$/.test(String(r.id)));
     const idCls = textIds ? 'idt hide-sm' : 'num hide-sm';
-    const th = (k, label, cls) => `<th class="s${cls ? ' ' + cls : ''}${st.s === k ? ' on' : ''}" data-k="${esc(k)}"${st.s === k ? ` aria-sort="${st.d ? 'descending' : 'ascending'}"` : ''}>${esc(label)}${st.s === k ? `<span class="ar">${st.d ? '▼' : '▲'}</span>` : ''}</th>`;
+    const th = (k, label, cls) => `<th class="s${cls ? ' ' + cls : ''}${state.sortKey === k ? ' on' : ''}" data-k="${esc(k)}"${state.sortKey === k ? ` aria-sort="${state.sortDesc ? 'descending' : 'ascending'}"` : ''}>${esc(label)}${state.sortKey === k ? `<span class="ar">${state.sortDesc ? '▼' : '▲'}</span>` : ''}</th>`;
     const tops = {};
     for (const c of cols) if (c.bar) tops[c.key] = rows.reduce((m, r) => Math.max(m, +r[c.key + 'Max'] || 0), 0);
     // noId: a type whose ids are only slugs (questlines) shows no ID column.
     const showId = !td.noId;
-    let h = `<div class="tablebox"><div class="scroll"><table class="t"><thead><tr>${showId ? th('id', 'ID', idCls) : ''}${hasCat && catFirst ? th('cat', 'Category', 'hide-sm') : ''}${th('name', 'Name', 'nmh')}`;
-    for (const c of cols) h += th(c.key, c.title || c.key, c.num || c.bar ? 'num' : '');
+    // nameWidth: a narrow Name column whose names wrap (the Manuals list, for its materials' room).
+    const nmFix = td.nameWidth ? ' nmfix' : '';
+    let h = `<div class="tablebox"><div class="scroll"><table class="t"><thead><tr>${showId ? th('id', 'ID', idCls) : ''}${hasCat && catFirst ? th('cat', 'Category', 'hide-sm') : ''}${th('name', 'Name', 'nmh' + nmFix)}`;
+    // A column with wide: true (an enchant's effects) gets room first: a minimum width, the others wrap.
+    for (const c of cols) h += th(c.key, c.title || c.key, (c.num || c.bar ? 'num' : '') + (c.wide ? ' cwide' : ''));
     if (hasSub) h += th('sub', 'Info');
     if (hasCat && !catFirst) h += th('cat', 'Category', 'hide-sm');
     h += '</tr></thead><tbody>';
-    const on = k => (st.s === k ? ' on' : '');
-    const catTd = r => `<td class="hide-sm${on('cat')}">${r._c[0] ? `<a href="${listHref(t, { cat: r._c[0] })}">${esc(catTitle(t, r._c[0]))}</a>` : ''}</td>`;
+    const on = k => (state.sortKey === k ? ' on' : '');
+    // Every category a row is in (a craftable made by several skills), one a line, each linking to its
+    // list; keys that aren't a category of the list are left out.
+    const catTd = r => `<td class="hide-sm${on('cat')}">${r._c.filter(c => (S.catT[t] || {})[c]).map(c => `<div class="vline"><a href="${listHref(t, { cat: c })}">${esc(catTitle(t, c))}</a></div>`).join('')}</td>`;
     for (const r of rows) {
       h += '<tr>' + (showId ? `<td class="${idCls} id copy${on('id')}" ${copyAttr(r.id)}><span class="idchip">${textIds ? esc(r.id).replace(/_/g, '_<wbr>') : esc(r.id)}</span></td>` : '');
       if (hasCat && catFirst) h += catTd(r);
-      h += `<td class="nm${on('name')}"><span class="nmw">${hasIcon ? ibox(r.icon, 32, t) : ''}<span class="nmt"><a href="${href(td.linkAs || t, r.id)}">${esc(r.name || r.id)}</a>${r.alt && r.alt !== r.name ? `<small>${esc(r.alt)}</small>` : ''}</span></span></td>`;
-      for (const c of cols) h += `<td class="${c.num || c.bar ? 'num' : ''}${c.bar || c.meter ? ' nw' : ''}${on(c.key)}">${r[c.key] == null || r[c.key] === '' ? '' : cell(c, r, tops[c.key])}</td>`;
+      h += `<td class="nm${nmFix}${on('name')}"><span class="nmw">${hasIcon ? ibox(r.icon, 32, t) : ''}<span class="nmt"><a href="${href(td.linkAs || t, r.id)}">${esc(r.name || r.id)}</a>${r.alt && r.alt !== r.name ? `<small>${esc(r.alt)}</small>` : ''}</span></span></td>`;
+      for (const c of cols) h += `<td class="${c.num || c.bar ? 'num' : ''}${c.bar || c.meter ? ' nw' : ''}${c.wide ? ' cwide' : ''}${on(c.key)}">${r[c.key] == null || r[c.key] === '' ? '' : cell(c, r, tops[c.key])}</td>`;
       if (hasSub) h += `<td class="${on('sub').trim()}">${r.sub ? val(r.sub) : ''}</td>`;
       if (hasCat && !catFirst) h += catTd(r);
       h += '</tr>';
@@ -1047,16 +1152,32 @@
     // Each section has an id from its heading ("How it's made" → sec-how-its-made), so a link can point at
     // it (#/item/40006?sec=how-its-made); the link button beside the heading copies that address.
     const secKeys = secs.map(s => secSlug(s.heading)).map((k, i, all) => (all.indexOf(k) < i ? `${k}-${i}` : k));
-    const secHtml = (s, i) => `<section class="sec${s.wide ? ' wide' : ''}" id="sec-${secKeys[i]}"><h2><span class="orn-d"></span>${esc(s.heading || '')}` +
-      `<a class="slink" href="${esc(href(t, id) + '?sec=' + secKeys[i])}" data-sec="${esc(secKeys[i])}" title="Link to this section" aria-label="Link to ${esc(s.heading || '')}">${svg('hash')}</a></h2>` +
-      `${(s.blocks || []).map(b => block(b, blocks)).join('')}${s.empty ? `<div class="blk">${emptyState(s.empty)}</div>` : ''}</section>`;
+    // tip: a short note on the section as a whole, behind an (i) after its heading: shown on hover, and on
+    // tap or keyboard focus (phones have no hover).
+    const htip = s => (s.tip ? `<span class="htip" tabindex="0" role="note" aria-label="${esc(s.tip)}" data-tip="${esc(s.tip)}">${svg('info')}</span>` : '');
+    const slink = (s, i) => `<a class="slink" href="${esc(href(t, id) + '?sec=' + secKeys[i])}" data-sec="${esc(secKeys[i])}" title="Link to this section" aria-label="Link to ${esc(s.heading || '')}">${svg('hash')}</a>`;
+    // The section is a card: its heading a bar that stays in view while the card scrolls past, its
+    // blocks in the body below (a fold on its own there is a row of the card).
+    const secHtml = (s, i) => `<section class="sec${s.wide ? ' wide' : ''}" id="sec-${secKeys[i]}"><h2><span class="orn-d"></span>${esc(s.heading || '')}${htip(s)}${slink(s, i)}</h2>` +
+      `<div class="secbody">${(s.blocks || []).map(b => block(b, blocks)).join('')}${s.empty ? `<div class="blk">${emptyState(s.empty)}</div>` : ''}</div></section>`;
     const sectionsHtml = secs.map((s, i) => (s.wide ? '' : secHtml(s, i))).join('');
+    // The 3D model leads the sections, right under the description, the item's numbers (stat bar) after it.
+    const i3d = secs.findIndex(s => !s.wide && s.heading === '3D model');
+    const firstHtml = i3d >= 0 ? secHtml(secs[i3d], i3d) : '', restHtml = secs.map((s, i) => (s.wide || i === i3d ? '' : secHtml(s, i))).join('');
     const wideHtml = secs.map((s, i) => (s.wide ? secHtml(s, i) : '')).join('');
     const info = p.infobox || [];
     const kind = iconKind(p.icon);
     const headIcon = p.icon && kind === 'skill' ? `<span class="ibox skill hic">${img(p.icon, 64, '')}</span>` : '';
     const meta = [`<span class="typ">${esc(p.kind || oneOf(t))}</span>`, `<button type="button" class="pill id copy" ${copyAttr(id)}>${svg('hash')}${esc(id)}</button>`]
-      .concat((deep ? [deep] : []).concat(cats.filter(c => c !== deep).slice(0, 4)).map(c => `<a class="pill" href="${listHref(t, { cat: c })}">${esc(catTitle(t, c))}</a>`));
+      // noCatPills: the category shows in the type and the trail already (a skill's page).
+      .concat(p.noCatPills ? [] : (deep ? [deep] : []).concat(cats.filter(c => c !== deep).slice(0, 4)).map(c => `<a class="pill" href="${listHref(t, { cat: c })}">${esc(catTitle(t, c))}</a>`))
+      // p.facts ([label, value, section]): the page's facts as chips in its head, a quiet label then the value
+      // (a link where it is one: a skill's master title, its craftables); with a section key the chip jumps to
+      // that section (a skill's Ranks).
+      .concat((Array.isArray(p.facts) ? p.facts : []).filter(f => Array.isArray(f) && f.length >= 2)
+        .map(([k, v, sec]) => (sec
+          ? `<a class="pill fact go" href="${esc(href(t, id) + '?sec=' + sec)}" data-sec="${esc(sec)}" title="Go to ${esc(plain(k))}"><span class="fk">${esc(plain(k))}</span>${esc(plain(v))}</a>`
+          : `<span class="pill fact"><span class="fk">${esc(plain(k))}</span>${valRow(k, v)}</span>`)));
     let art = '';
     if (p.icon) {
       if (kind === 'item') art = `<div class="art item">${img(p.icon, 220, p.title, true)}<span class="sz"></span></div>`;
@@ -1064,7 +1185,11 @@
       else art = `<div class="art paint">${img(p.icon, /\/icons\/npcs\//.test(p.icon) ? 320 : 260, p.title)}</div>`;
     }
     const more = isObj(p.more) && target(p.more) ? `<a class="more" href="${esc(target(p.more))}">${esc(p.more.label || 'More')} →</a>` : '';
-    const aside = (info.length || art) ? `<div class="infobox">${art}${info.length ? `<dl>${info.map(r => `<div><dt>${esc(plain(r[0]))}</dt><dd${isGold(r[1]) ? ' class="gold"' : ''}>${valRow(r[0], r[1])}</dd></div>`).join('')}</dl>` : ''}${more}</div>` : '';
+    // A long value (a sentence, several lines) goes under its label, left-aligned across the box, rather
+    // than wrapping in a narrow column against the right edge: shorter, and easier to read.
+    const ibStack = v => plain(v).length > 26 || (isObj(v) && Array.isArray(v.lines) && v.lines.length > 1 && plain(v).length > 20);
+    // noBox: a page whose facts are chips in its head (p.facts: a skill's) has no box.
+    const aside = !p.noBox && (info.length || art) ? `<div class="infobox">${art}${info.length ? `<dl>${info.map(r => `<div${ibStack(r[1]) ? ' class="stack"' : ''}><dt>${esc(plain(r[0]))}</dt><dd${isGold(r[1]) ? ' class="gold"' : ''}>${valRow(r[0], r[1])}</dd></div>`).join('')}</dl>` : ''}${more}</div>` : '';
     const stats = (Array.isArray(p.stats) ? p.stats : []).filter(s => Array.isArray(s) && s.length >= 2);
     // Tags under the title (an item's Category tags: {href, label}), each a link to its list.
     const tagList = (Array.isArray(p.tags) ? p.tags : []).filter(x => isObj(x) && x.label);
@@ -1076,11 +1201,12 @@
     const jumps = secs.length >= 4 ? `<nav class="jumps" aria-label="On this page">${order.map(i => `<a href="${esc(href(t, id) + '?sec=' + secKeys[i])}" data-sec="${esc(secKeys[i])}">${esc(secs[i].heading || '')}</a>`).join('')}</nav>` : '';
     view.innerHTML = `${crumbs(cr)}
       <div class="phead">${headIcon}<div class="t"><h1>${esc(p.title)}</h1>${p.subtitle && p.subtitle !== p.title ? `<div class="sub">${esc(p.subtitle)}</div>` : ''}${p.noMeta ? '' : `<div class="meta">${meta.join('')}</div>`}${ptags}</div></div>
-      ${statbar}${jumps}
+      ${jumps}
+      ${p.summary ? `<div class="lead${p.leadClamp ? ' clamp' : ''}"><div class="lt">${esc(p.summary)}</div></div>` : ''}
       <div class="article${aside ? '' : ' solo'}${p.capTables ? ' capt' : ''}">
         <div class="body">
-          ${p.summary ? `<div class="lead">${esc(p.summary)}</div>` : ''}
-          ${sectionsHtml || wideHtml || (p.summary ? '' : emptyState(p._entryOnly ? { title: 'This entry has no page of its own.', text: 'What the list knows about it is in the box.' } : 'Nothing more is known about this yet.'))}
+          ${firstHtml}${statbar}${sectionsHtml ? restHtml : ''}
+          ${sectionsHtml ? '' : wideHtml || (p.summary ? '' : emptyState(p._entryOnly ? { title: 'This entry has no page of its own.', text: 'What the list knows about it is in the box.' } : 'Nothing more is known about this yet.'))}
         </div>
         ${aside ? `<aside class="aside">${aside}</aside>` : ''}
       </div>
@@ -1103,8 +1229,23 @@
         goSection(a.dataset.sec);
       };
     }
+    // A heading's tip shows its own note: no heading tooltip over it, and a click on it does nothing else
+    // (no link copied, no section opened or shut).
+    for (const t of $$('.htip', view)) {
+      t.title = '';
+      t.onclick = e => { e.preventDefault(); e.stopPropagation(); t.focus(); };
+    }
     // A jump link: its section's address in the bar, and the page scrolls there (no re-render).
-    for (const a of $$('.jumps a', view)) a.onclick = e => { e.preventDefault(); history.replaceState(null, '', a.getAttribute('href')); goSection(a.dataset.sec); };
+    for (const a of $$('.jumps a, .phead .pill.go', view)) a.onclick = e => { e.preventDefault(); history.replaceState(null, '', a.getAttribute('href')); goSection(a.dataset.sec); };
+    // A clamped description (leadClamp): More, only when there's more than the two lines it shows.
+    for (const l of $$('.lead.clamp', view)) {
+      const tx = $('.lt', l);
+      if (tx.scrollHeight <= tx.clientHeight + 2) { l.classList.remove('clamp'); continue; }
+      const more = document.createElement('button');
+      more.type = 'button'; more.className = 'linkbtn lmore'; more.textContent = 'More'; more.setAttribute('aria-expanded', 'false');
+      more.onclick = () => { const open = l.classList.toggle('open'); more.textContent = open ? 'Less' : 'More'; more.setAttribute('aria-expanded', String(open)); };
+      l.append(more);
+    }
     // Opened at a section (?sec=): scroll to it once it's laid out.
     const want = parseHash().q.get('sec');
     if (want) requestAnimationFrame(() => goSection(want));
@@ -1175,42 +1316,80 @@
       if (measureCtx.measureText(t).width > s.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 18) s.insertAdjacentHTML('afterend', `<small class="bsub bfull">${esc(t)}</small>`);
     }
   }
+  // Stats by rank: the most rank columns in one band; past it, the Dan ranks get a band of their own.
+  const RS_BAND = 16;
+  // A Stats by rank value: a short one keeps a number with its unit ("1.25 s") but may break after a range's
+  // dash ("10,000–13,000"), before a bracket ("5 m (500 units)") or after a slash ("50% / 40%"); a long one
+  // (a sentence) wraps.
+  const rsCell = v => {
+    if (v == null || typeof v === 'object') return val(v);
+    const t = String(v);
+    return t.length > 18 ? esc(t) : esc(t).replace(/ /g, '\u00a0').replace(/–/g, '–<wbr>').replace(/\u00a0\(/g, ' (').replace(/\u00a0\/\u00a0/g, '\u00a0/ ');
+  };
   function block(b, reg, ctx) {
     if (!isObj(b)) return '';
     const title = b.title ? `<h3>${esc(b.title)}</h3>` : '';
     const k = b.kind;
     let body = '';
-    if (k === 'text') {
+    if (k === 'text' && b.value !== undefined) {
+      // A value on its own, without a label (a set effect's one threshold: its effect and details).
+      body = `<div class="txt fxval">${val(b.value)}</div>`;
+    } else if (k === 'text' && Array.isArray(b.parts)) {
+      // A line of words and links ({parts: ['How gifts work: ', {t: 'guide', ...}]}), quiet with tone: 'muted'.
+      body = `<div class="txt${b.tone ? ' tone-' + esc(b.tone) : ''}"><p>${b.parts.map(val).join('')}</p></div>`;
+    } else if (k === 'text') {
       const txt = String(b.text || '').trim();
       // tones: signed amounts in color (a skill rank's effect).
       const tx = b.tones ? tonesHtml : esc;
-      // Inside a rank, the rank's effect is always set in the effect style, whatever its length, so it
-      // doesn't change from rank to rank (its lines kept); another one-line text there too.
-      if (ctx === 'rank' && txt && (b.title === 'Effect' || (txt.length <= 40 && !/\n/.test(txt)))) body = `<div class="effect">${txt.split(/\r?\n/).map(l => tx(l.trim())).join('<br>')}</div>`;
-      else body = `<div class="txt">${txt.split(/\n\s*\n/).map(p => `<p>${tx(p.trim())}</p>`).join('')}</div>`;
+      // A rank's description and effect are set alike, in the page's text style (its lines kept).
+      // {tone: 'muted'}: a quiet line (a key under a list).
+      body = `<div class="txt${b.tone ? ' tone-' + esc(b.tone) : ''}">${txt.split(/\n\s*\n/).map(p => `<p>${tx(p.trim())}</p>`).join('')}</div>`;
     } else if (k === 'kv') {
       const rows = (b.rows || []).filter(r => Array.isArray(r));
       const long = rows.some(r => plain(r[1]).length > 34 || plain(r[0]).length > 28);
-      body = `<dl class="kv${long ? ' one' : ''}">${rows.map(r => `<div><dt>${val(r[0])}</dt><dd${isGold(r[1]) ? ' class="gold"' : ''}>${valRow(r[0], r[1])}</dd></div>`).join('')}</dl>`;
+      // A value that reads as a sentence goes under its label, left-aligned like text, rather than
+      // pushed against the right edge; in a list that has one, so does every value longer than a word
+      // or a number, so the list reads one way. {stack: true} puts every value under its label.
+      const anyProse = rows.some(r => plain(r[1]).length > 60);
+      const prose = r => b.stack || (anyProse && plain(r[1]).length > 24);
+      body = `<dl class="kv${long ? ' one' : ''}">${rows.map(r => `<div${prose(r) ? ' class="prose"' : ''}><dt>${val(r[0])}</dt><dd${isGold(r[1]) ? ' class="gold"' : ''}>${valRow(r[0], r[1])}</dd></div>`).join('')}</dl>`;
     } else if (k === 'formula') {
       // A formula or a short algorithm, as written: {text}.
       body = `<pre class="formula"><code>${esc(b.text || '')}</code></pre>`;
     } else if (k === 'details') {
       // A one-line summary that opens to the rest: {summary, blocks, open (open at first)}.
-      body = `<details class="more"${b.open ? ' open' : ''}><summary>${esc(b.summary || 'More')}</summary><div class="morebody">${(b.blocks || []).map(x => block(x, reg)).join('')}</div></details>`;
+      // A count at the end of the summary ("Ways to learn it (23)") is a badge at the row's right.
+      const cm = /^(.*?)\s*\((\d[\d,]*)\)$/.exec(String(b.summary || ''));
+      const sum = cm ? `<span>${esc(cm[1])}</span><span class="cnt">${esc(cm[2])}</span>` : esc(b.summary || 'More');
+      body = `<details class="more"${b.open ? ' open' : ''}><summary>${sum}</summary><div class="morebody">${(b.blocks || []).map(x => block(x, reg)).join('')}</div></details>`;
     } else if (k === 'table') {
       const i = reg.push({ kind: 'table', b, sort: b.sort == null ? -1 : b.sort, dir: 1, all: false }) - 1;
       body = `<div class="tablebox" data-bid="${i}"></div>`;
+    } else if (k === 'formulas') {
+      // Calculations, one card each: {items: [{name, expr, tag}]}: what is worked out as a small heading,
+      // the working below it.
+      body = `<div class="fmls">${(b.items || []).map(f => `<div class="fml">${f.name ? `<div class="fn">${esc(f.name)}</div>` : ''}<div class="fx">${esc(f.expr || '')}${f.tag ? vtag(f.tag) : ''}</div></div>`).join('')}</div>`;
+    } else if (k === 'sum') {
+      // A sum to read at a glance: tiles joined by + and =, {terms: [{label, value, note}], result:
+      // {label, value, note}, foot}. Each tile: what the part is, its range big, how it varies small.
+      // op: what joins the tiles ('→' for steps in order; no result then).
+      const tile = (t, cls) => `<div class="sumt${cls}"><span class="sl">${esc(t.label || '')}</span><b>${val(t.value)}</b>${t.note ? `<small>${val(t.note)}</small>` : ''}</div>`;
+      const terms = (b.terms || []).map(t => tile(t, '')).join(`<span class="op" aria-hidden="true">${esc(b.op || '+')}</span>`);
+      body = `<div class="sumrow">${terms}${b.result ? `<span class="op" aria-hidden="true">=</span>${tile(b.result, ' res')}` : ''}</div>` +
+        (b.foot ? `<p class="sumfoot">${val(b.foot)}</p>` : '');
     } else if (k === 'list') {
       const items = b.items || [];
+      // An item can lead with a few words in bold: {lead, text}.
+      const li = x => (isObj(x) && x.lead ? `<b>${esc(x.lead)}</b> ${val(x.text)}` : val(x));
       // Short facts as pills: a gold diamond each, or b.icon ('check', 'x') when the source says
-      // which way the list reads.
+      // which way the list reads; longer ones with an icon as a checklist.
       const mk = b.icon === 'check' || b.icon === 'x' ? svg(b.icon) : '<i class="dia"></i>';
       // ordered: numbered steps (a how-to), never the short-pill form.
-      body = b.ordered ? `<ol class="lst steps">${items.map(x => `<li>${val(x)}</li>`).join('')}</ol>`
+      body = b.ordered ? `<ol class="lst steps">${items.map(x => `<li>${li(x)}</li>`).join('')}</ol>`
         : isShortList(items)
-        ? `<ul class="ticks${b.icon === 'x' ? ' no' : ''}">${items.map(x => `<li>${mk}<span>${val(x)}</span></li>`).join('')}</ul>`
-        : `<ul class="lst">${items.map(x => `<li>${val(x)}</li>`).join('')}</ul>`;
+        ? `<ul class="ticks${b.icon === 'x' ? ' no' : ''}">${items.map(x => `<li>${mk}<span>${li(x)}</span></li>`).join('')}</ul>`
+        : b.icon ? `<ul class="checks${b.icon === 'x' ? ' no' : ''}">${items.map(x => `<li>${mk}<span>${li(x)}</span></li>`).join('')}</ul>`
+        : `<ul class="lst">${items.map(x => `<li>${li(x)}</li>`).join('')}</ul>`;
     } else if (k === 'links') {
       const items = b.items || [];
       const i = reg.push({ kind: 'links', b, all: !b.oneRow && items.length <= MAX_CHIPS }) - 1;
@@ -1220,6 +1399,48 @@
       body = `<div class="grid sm">${items.map(x => isLink(x)
         ? (x.x ? `<div class="gcard x">` : `<a class="gcard" href="${href(x.t, x.id)}">`) + `${ibox(x.icon, 60, x.t, true)}<b>${esc(x.label != null ? x.label : x.id)}</b>${x.sub ? `<small>${esc(x.sub)}</small>` : ''}` + (x.x ? `</div>` : `</a>`)
         : `<div class="gcard"><b>${val(x)}</b></div>`).join('')}</div>`;
+    } else if (k === 'rankstats') {
+      // Stats by rank: {columns: [rank], groups: [[label, first, last]] (Novice, Rank F – A, Rank 9 – 1,
+      // Dan), rows: [{label, cells: [value per rank], sep}]}. A row per stat, a column per rank; equal
+      // neighbouring cells merge into one, so where a value changes stands out. The row names stay put
+      // while the table scrolls sideways; sep: a rule above (cost, effect and fixed values each start one).
+      // A table with Dan ranks and more ranks than fit across the page goes in two bands, one above the other:
+      // Novice to rank 1, then the Dan ranks, each with the same rows (a row with nothing in a band is left out
+      // of it), so neither scrolls sideways on a computer and every value sits centred in its cell.
+      const cols = b.columns || [], groups = b.groups || [];
+      const dan = groups.find(g => /^Dan/.test(g[0]));
+      const bands = dan && dan[1] > 0 && cols.length > RS_BAND ? [[0, dan[1] - 1], [dan[1], cols.length - 1]] : [[0, cols.length - 1]];
+      const table = ([lo, hi]) => {
+        const n = hi - lo + 1, bcols = cols.slice(lo, hi + 1);
+        const bgroups = groups.filter(g => g[2] >= lo && g[1] <= hi).map(([label, a, z]) => [label, Math.max(a, lo) - lo, Math.min(z, hi) - lo]);
+        const gh = bgroups.length ? `<tr class="rg"><th scope="col" class="rl"></th>${bgroups.map(([label, a, z]) =>
+          (z > a || bgroups.length === 1 ? `<th scope="colgroup" colspan="${z - a + 1}">${esc(label)}</th>` : '<th></th>')).join('')}</tr>` : '';
+        const ch = `<tr class="rc"><th scope="col" class="rl">Rank</th>${bcols.map((c, i) => `<th scope="col" data-a="${i}" data-z="${i}" data-rank="${esc(c)}" title="Open ${esc(/^(Novice|Dan)/.test(c) ? c : 'rank ' + c)} under Ranks">${esc(c)}</th>`).join('')}</tr>`;
+        // Group edges, so a merged cell that crosses one is still told apart from the ranks around it.
+        const edge = new Set(bgroups.slice(1).map(g => g[1]));
+        let sepNext = false;
+        const tr = row => {
+          const cells = (row.cells || []).slice(lo, hi + 1);
+          // A row empty in this band: left out (its rule, if it had one, goes to the next row shown).
+          if (cells.every(c => plain(c) === '—')) { sepNext = sepNext || !!row.sep; return ''; }
+          const sep = row.sep || sepNext;
+          sepNext = false;
+          let h = '', j = 0;
+          while (j < n) {
+            const key = plain(cells[j]);
+            let e = j + 1;
+            while (e < n && plain(cells[e]) === key) e++;
+            const cls = [key === '—' ? 'nil' : '', e - j > 1 ? 'm' : '', edge.has(j) ? 'ge' : ''].filter(Boolean).join(' ');
+            h += `<td data-a="${j}" data-z="${e - 1}"${e - j > 1 ? ` colspan="${e - j}"` : ''}${cls ? ` class="${cls}"` : ''}>${rsCell(cells[j])}</td>`;
+            j = e;
+          }
+          return `<tr${sep ? ' class="sep"' : ''}><th scope="row" class="rl">${esc(row.label)}</th>${h}</tr>`;
+        };
+        return `<div class="rstats" role="region" aria-label="Stats by rank${bands.length > 1 ? (lo ? ', Dan ranks' : ', Novice to rank 1') : ''}" tabindex="0">` +
+          `<table><thead>${gh}${ch}</thead><tbody>${(b.rows || []).map(tr).join('')}</tbody></table></div>`;
+      };
+      const ri = reg.push({ kind: 'rankstats', b }) - 1;
+      body = `<div class="rsbands" data-bid="${ri}">${bands.map(table).join('')}</div>` + (b.note ? `<p class="rsnote">${esc(b.note)}</p>` : '');
     } else if (k === 'ranks') {
       const rows = b.rows || [];
       const n = Math.max(rows.length, (b.blocks || []).length);
@@ -1249,20 +1470,21 @@
       // picture), label, kind: 'npc' | 'mob', t, id, items: [{label, t, id}]}]}. Markers are
       // buttons (an NPC a circle, a spawn area a diamond) with their name on hover; a tap or click
       // opens a popup naming it, or listing the spawn's monsters, linking to their pages (drawMap).
-      // Above the map: a switch per layer, which is also the legend, and Expand map: the viewer
-      // (mapView), over the whole screen, zooming and panning. A tap on the map opens it too.
+      // Above the map: the Layers panel (mapKeyGroups: the legend, grouped, which is also the
+      // switches), with Expand (the viewer, mapView: over the whole screen, zooming and panning; a tap
+      // on the map opens it too) and Download.
       const marks = (b.markers || []).filter(m => m.x >= 0 && m.x <= 100 && m.y >= 0 && m.y <= 100);
+      const dots = (b.dots || []).filter(d => d.pts && d.pts.length);
       const img = `<img src="${esc(b.src)}" alt="${esc(b.alt || '')}" loading="lazy" decoding="async">`;
-      const figcap = b.caption ? `<figcaption>${esc(b.caption)}</figcaption>` : '';
-      if (!marks.length) body = `<figure class="figmap"><div class="figbox"><a href="${esc(b.src)}" target="_blank" rel="noopener">${img}</a></div>${figcap}</figure>`;
+      if (!marks.length && !dots.length) body = `<figure class="figmap"><div class="figbox"><a href="${esc(b.src)}" target="_blank" rel="noopener">${img}</a></div>${b.caption ? `<figcaption>${esc(b.caption)}</figcaption>` : ''}</figure>`;
       else {
         const i = reg.push({ kind: 'image', b, marks }) - 1;
-        const lays = [['npc', 'NPCs'], ['mob', 'Monsters']].map(([kd, name]) => {
-          const n = marks.filter(m => m.kind === kd).length;
-          return n ? `<button type="button" class="maplay" data-layer="${kd}" aria-pressed="true"><i class="mk ${kd}" aria-hidden="true"></i>${name} <small>${fmtNum(n)}</small></button>` : '';
-        }).join('');
-        body = `<figure class="figmap" data-bid="${i}"><div class="figbar"><div class="maplays" role="group" aria-label="Show on the map">${lays}</div>` +
-          `<button type="button" class="figexp" aria-haspopup="dialog">${svg('expand')}Expand map</button></div><div class="figbox">${img}${mapPins(marks, true)}</div>${figcap}</figure>`;
+        const off = [...MAP_LAYERS_OFF].filter(kd => dots.some(d => d.kind === kd) || marks.some(m => m.kind === kd)).map(kd => ' hide-' + kd).join('');
+        // Under the map: the caption, then what the download holds (mapDownload draws the layers that are on).
+        const cap = [b.caption ? esc(b.caption) : '', b.file ? `<span class="mapdlnote">Download saves the map into your Mabinogi folder, at ${esc(['data'].concat(String(b.file).split('/').slice(0, -1)).join('\\'))} (made if it isn't there yet), with only the layers that are on. Monsters, bosses and hidden objects are marked where they can appear, not where they are right now.</span>` : '']
+          .filter(Boolean).join('');
+        body = `<figure class="figmap${off}" data-bid="${i}"><div class="mapkey">${mapKeyHead(true, b.file)}<div class="mkgroups">${mapKeyGroups(marks, dots)}</div></div>` +
+          `<div class="figbox">${img}${mapDots(b)}${mapPins(marks, true)}</div>${cap ? `<figcaption>${cap}</figcaption>` : ''}</figure>`;
       }
     } else if (k === 'note') {
       const warn = b.tone === 'warn';
@@ -1284,6 +1506,7 @@
       else if (r.kind === 'builder') drawBuilder(el, r);
       else if (r.kind === 'embed' && SRC.embed) SRC.embed(r.b.name, el, r.b.args || {});
       else if (r.kind === 'image') drawMap(el, r);
+      else if (r.kind === 'rankstats') drawRankStats(el);
     }
   }
   // A map block's behaviour: its layer switches, a popup per marker (one open at a time on the
@@ -1305,21 +1528,138 @@
   // stands for, so a table row linking one can light it up. Inline they're placed by percent of
   // the picture; in the viewer, in screen space by its paint().
   function mapPins(marks, inline) {
+    const stacks = bossStacks(marks);
     return marks.map((m, j) => {
       const to = [m].concat(m.items || []).filter(x => x.t).map(x => href(x.t, x.id)).join(' ');
-      const what = m.kind === 'npc' ? 'NPC: ' : m.kind === 'mob' ? 'Monsters: ' : '';
+      const what = MAP_MARK_WHAT[m.kind] || '';
+      // Names written beside the marker (shown in the viewer once zoomed in), like a printed map's;
+      // field bosses on one spot, one under the other on its first marker.
+      const st = stacks.get(j), names = st ? st : MAP_LABELLED.has(m.kind) || m.lab || m.kind === 'area' ? [m.label || ''] : [];
+      const lab = names.length ? `<span class="mlab" aria-hidden="true">${names.map(esc).join('<br>')}</span>` : '';
       return `<button type="button" class="mark ${esc(m.kind || 'pin')}" data-m="${j}" data-to="${esc(to)}"${inline ? ` style="left:${+m.x}%;top:${+m.y}%"` : ''} ` +
-        `title="${esc(m.label || '')}" aria-label="${esc(what + (m.label || ''))}" aria-expanded="false"></button>`;
+        `title="${esc(m.label || '')}" aria-label="${esc(what + (m.label || ''))}" aria-expanded="false">${lab}</button>`;
     }).join('');
   }
-  // One marker: an NPC's name and a link to its page, or a spawn's monsters. Several: the NPCs,
-  // then the monsters, as lists of links.
+  // Field bosses that share a spot (several spawns on one point, or one spawn of several bosses: "Goblin,
+  // Rat Man") are named together: marker index -> names, each boss once, in order, for a spot's first
+  // marker, and [] (no name) for the others there. Their names go one under the other, beside the spot.
+  function bossStacks(marks) {
+    const at = new Map(), out = new Map();
+    marks.forEach((m, j) => {
+      if (m.kind !== 'boss') return;
+      const k = (+m.x).toFixed(2) + ',' + (+m.y).toFixed(2);
+      if (at.has(k)) out.set(j, []); else { at.set(k, []); out.set(j, at.get(k)); }
+      const names = at.get(k);
+      for (const n of (m.items || []).length ? m.items.map(x => x.label) : [m.label]) if (n && !names.includes(n)) names.push(n);
+    });
+    return out;
+  }
+  // A map's layers, in the order of their switches: [kind, name]. Markers (buttons) are npc, mob,
+  // boss, statue (statues and named sights), hstatue (a hidden one's possible spots), dgn, gate, place
+  // (crafting stations, boards, mission entrances), area (the game's area names, text only), fish,
+  // gather, metal (metallurgy spots: a marker each, their boxes drawn by mapDots as b.zones), more (maze
+  // chests, housing boards, training dummies); dots (spots drawn by mapDots, not buttons) are chest, ruin, relic.
+  const MAP_LAYERS = [['npc', 'NPCs'], ['mob', 'Monsters'], ['boss', 'Field bosses'], ['statue', 'Landmarks'], ['hstatue', 'Hidden statues'], ['dgn', 'Dungeons'], ['gate', 'Exits and doors'],
+    ['place', 'Places'], ['area', 'Place names'], ['fish', 'Fishing'], ['gather', 'Gathering and props'], ['metal', 'Metallurgy'], ['more', 'More'], ['chest', 'Treasure chests'], ['ruin', 'Hidden dungeons'], ['relic', 'Other relics']];
+  // Shown only once switched on (there are a lot of them).
+  const MAP_LAYERS_OFF = new Set(['relic', 'more']);
+  // The legend's groups, in order: [title, layers]. Every layer of MAP_LAYERS is in one.
+  const MAP_GROUPS = [['Characters', ['npc', 'mob', 'boss']], ['Places', ['statue', 'dgn', 'gate', 'place', 'area', 'more']],
+    ['Resources', ['gather', 'fish', 'metal']], ['Hidden', ['hstatue', 'chest', 'ruin', 'relic']]];
+  // The legend, which is also the layer switches: a group per MAP_GROUPS entry with the layers this map
+  // has, each a row (a check box, the marker's shape, the name, how many). A group's title switches
+  // its layers all on, or all off when they all are on (bindMapKey).
+  function mapKeyGroups(marks, dots) {
+    const name = Object.fromEntries(MAP_LAYERS);
+    const count = kd => marks.filter(m => m.kind === kd).length + dots.filter(d => d.kind === kd).reduce((t, d) => t + d.pts.length / 2, 0);
+    return MAP_GROUPS.map(([title, kinds]) => {
+      const rows = kinds.map(kd => [kd, count(kd)]).filter(x => x[1]).map(([kd, n]) =>
+        `<button type="button" class="maplay" data-layer="${kd}" aria-pressed="${!MAP_LAYERS_OFF.has(kd)}"><span class="ck" aria-hidden="true"></span>` +
+        `<span class="sw" aria-hidden="true"><i class="mk ${kd}"></i></span><span class="nm">${esc(name[kd])}</span><small>${fmtNum(n)}</small></button>`).join('');
+      return rows ? `<div class="mkg" role="group" aria-label="${esc(title)}"><button type="button" class="mkgt" title="Show or hide every layer in ${esc(title)}">${esc(title)}</button>${rows}</div>` : '';
+    }).join('');
+  }
+  const MAP_DL_TITLE = 'Saves the map at full size, with the layers that are on, into your Mabinogi folder\'s data folder, where the game reads it';
+  // The legend's top line: its name, Show all / Hide all, and (on the page) the map's actions:
+  // Expand (the viewer) and Download (mapDownload, when the map has a game file name).
+  function mapKeyHead(actions, file) {
+    return `<div class="mkhead"><span class="mkt">Layers</span><span class="mkall"><button type="button" class="mkbtn" data-all="1">Show all</button>` +
+      `<button type="button" class="mkbtn" data-all="0">Hide all</button></span>` + (actions ? `<span class="mkacts">` +
+      `<button type="button" class="figexp" aria-haspopup="dialog" title="Open the map full screen to zoom in and search it">${svg('expand')}Expand</button>` +
+      (file ? `<button type="button" class="figexp figdl" title="${esc(MAP_DL_TITLE)}">${svg('download')}Download</button>` : '') +
+      `</span>` : '') + `</div>`;
+  }
+  // A legend's switches (root: the page's map or the viewer's Layers panel) acting on map r; fig: the
+  // map whose markers a hovered or focused layer lights up (peekLayer).
+  function bindMapKey(root, r, fig) {
+    for (const t of $$('.maplay', root)) {
+      const kd = t.dataset.layer;
+      t.onclick = () => { setMapLayer(r, kd, t.getAttribute('aria-pressed') !== 'true'); peekLayer(fig, kd); };
+      t.onmouseenter = t.onfocus = () => peekLayer(fig, kd);
+      t.onmouseleave = t.onblur = () => peekLayer(fig, null);
+    }
+    for (const g of $$('.mkgt', root)) g.onclick = () => {
+      const ts = $$('.maplay', g.parentElement), on = ts.some(t => t.getAttribute('aria-pressed') !== 'true');
+      for (const t of ts) setMapLayer(r, t.dataset.layer, on);
+    };
+    for (const a of $$('[data-all]', root)) a.onclick = () => { for (const t of $$('.maplay', root)) setMapLayer(r, t.dataset.layer, a.dataset.all === '1'); };
+  }
+  // A layer's markers and spots stay as they are while the rest fade (kd null: all back).
+  function peekLayer(fig, kd) {
+    const on = !!kd && !fig.classList.contains('hide-' + kd);
+    for (const x of $$('.peek', fig)) x.classList.remove('peek');
+    fig.classList.toggle('peeking', on);
+    if (on) for (const x of $$(`.mark.${kd}, .mapdots g.${kd}`, fig)) x.classList.add('peek');
+  }
+  const MAP_MARK_WHAT = { npc: 'NPC: ', mob: 'Monsters: ', boss: 'Field boss: ', statue: 'Statue: ', hstatue: 'Hidden statue spot: ', dgn: '', gate: '', fish: '', gather: '', metal: '', place: '', more: '', area: 'Area: ' };
+  // Landmarks: named beside them and drawn heavier. (A hidden statue's spots aren't; one per group is
+  // named: m.lab.)
+  const MAP_LABELLED = new Set(['boss', 'statue', 'dgn', 'gate']);
+  // Spots as soft dots: per kind, one path of halos (each the L-Rod's reach: b.reach, percent of
+  // the width) and one of small cores, in a picture-shaped box (b.aspect = height / width) over the
+  // map, so they scale with it. Halos are one shape, so where they overlap they don't get darker.
+  // Zones (b.zones: [{kind, pts: corners x, y in percent}], metallurgy boxes) are soft shapes under them.
+  function mapDots(b) {
+    const ds = (b.dots || []).filter(d => d.pts && d.pts.length), zs = (b.zones || []).filter(z => z.pts && z.pts.length >= 6);
+    if (!ds.length && !zs.length) return '';
+    const a = b.aspect || 1, R = +Math.max(0.12, +b.reach || 0.25).toFixed(3), r = +(R * 0.26).toFixed(3);
+    const ring = (x, y, rr) => `M${(x - rr).toFixed(3)} ${y.toFixed(3)}a${rr} ${rr} 0 1 0 ${2 * rr} 0a${rr} ${rr} 0 1 0 ${-2 * rr} 0`;
+    const byZone = new Map();
+    for (const z of zs) { if (!byZone.has(z.kind)) byZone.set(z.kind, ''); byZone.set(z.kind, byZone.get(z.kind) + 'M' + z.pts.map((v, i) => (i % 2 ? v * a : v).toFixed(3)).join(' ') + 'Z'); }
+    const zg = [...byZone].map(([kd, d]) => `<g class="${esc(kd)}"><path class="z" d="${d}"/></g>`).join('');
+    const byKind = new Map();
+    for (const d of ds) { if (!byKind.has(d.kind)) byKind.set(d.kind, []); byKind.get(d.kind).push(d.pts); }
+    const g = [...byKind].map(([kd, lists]) => {
+      let h = '', c = '';
+      for (const p of lists) for (let i = 0; i < p.length; i += 2) { const x = p[i], y = p[i + 1] * a; h += ring(x, y, R); c += ring(x, y, r); }
+      return `<g class="${esc(kd)}"><path class="h" d="${h}"/><path class="c" d="${c}"/></g>`;
+    }).join('');
+    return `<svg class="mapdots" viewBox="0 0 100 ${(100 * a).toFixed(3)}" preserveAspectRatio="none" aria-hidden="true" focusable="false">${zg}${g}</svg>`;
+  }
+  // An image block's map (its picture, markers and spots) drawn into el as the page draws it inline,
+  // without the switches or popups (the layers that start off stay off): for views over the page,
+  // such as region3d.js's map panel. A marker keeps its name on hover.
+  window.MabiWikiMap = {
+    draw(el, b) {
+      const marks = (b.markers || []).filter(m => m.x >= 0 && m.x <= 100 && m.y >= 0 && m.y <= 100);
+      const off = [...MAP_LAYERS_OFF].map(kd => ' hide-' + kd).join('');
+      el.innerHTML = `<div class="figmap${off}"><div class="figbox"><img src="${esc(b.src)}" alt="" draggable="false">${mapDots(b)}${mapPins(marks, true)}</div></div>`;
+    },
+  };
+  // One marker: an NPC's name and a link to its page, a spawn's monsters, or a boss's, a statue's or a
+  // way in or out's details, a fact per line. Several: those with details each in full, then the
+  // NPCs, then the monsters, as lists of links.
   function mapPopHtml(ms) {
     const link = x => (x.t ? `<a href="${esc(href(x.t, x.id))}">${esc(x.label || '')}</a>` : esc(x.label || ''));
     const ul = (head, xs) => `<div class="mp"><b>${head}</b><ul>${xs.map(x => `<li>${link(x)}</li>`).join('')}</ul></div>`;
-    const one = ms.length === 1 && ms[0], spawn = ms.filter(m => (m.items || []).length), who = ms.filter(m => !(m.items || []).length);
+    const ln = (lead, body) => `<div class="ln">${lead ? `<span class="ld">${esc(lead)}</span> ` : ''}${body}</div>`;
+    const detail = m => `<div class="mp"><b>${m.kind === 'boss' ? 'Field boss' : link(m)}</b>` +
+      (m.kind === 'boss' ? `<ul>${(m.items || []).map(x => `<li>${link(x)}</li>`).join('')}</ul>` : '') +
+      (m.lines || []).map(([lead, text]) => ln(lead, esc(text))).join('') + (m.links || []).map(l => ln(l.pre, link(l))).join('') + '</div>';
+    const rich = ms.filter(m => m.lines || m.links), plain = ms.filter(m => !(m.lines || m.links));
+    const one = ms.length === 1 && plain.length === 1 && plain[0], spawn = plain.filter(m => (m.items || []).length), who = plain.filter(m => !(m.items || []).length);
     if (one && who.length) return `<div class="mp"><b>${esc(one.label || '')}</b>${one.t ? `<a class="go" href="${esc(href(one.t, one.id))}">Open page →</a>` : ''}</div>`;
-    return (who.length ? ul('NPCs here', who) : '') + (spawn.length ? ul('Monsters here', [].concat(...spawn.map(m => m.items))) : '');
+    return rich.map(detail).join('') + (who.length ? ul('NPCs here', who) : '') + (spawn.length ? ul('Monsters here', [].concat(...spawn.map(m => m.items))) : '');
   }
   // A marker's popup (or none, when it was the one open: a second click closes it). It shows the
   // markers on screen with it too: under the finger for a tap, overlapping its shape for a mouse
@@ -1339,13 +1679,25 @@
     pop.id = 'mappop' + ++mapPop.n;
     pop.setAttribute('role', 'group');
     pop.setAttribute('aria-label', near.length > 1 ? `${near.length} markers here` : m.label || 'Marker');
-    pop.innerHTML = `<button type="button" class="x" aria-label="Close">×</button><div class="mpin">${mapPopHtml(near.map(x => r.marks[+x.dataset.m]))}</div>${near.length > 1 && more ? more : ''}`;
+    pop.innerHTML = `<button type="button" class="x" aria-label="Close">×</button><div class="mpin">${mapPopHtml(near.map(x => r.marks[+x.dataset.m]))}</div>${near.length > 1 && more ? more : ''}` +
+      `<button type="button" class="linkbtn mvlink">Copy a link to this spot</button>`;
     btn.after(pop);
     btn.setAttribute('aria-expanded', 'true');
     btn.setAttribute('aria-controls', pop.id);
     btn.classList.add('on');
     mapPop.pop = pop; mapPop.btn = btn;
     $('.x', pop).onclick = () => closeMapPop(true);
+    // A link to this spot (this page, ?map=x,y,zoom): it opens the map there with this popup.
+    $('.mvlink', pop).onclick = () => {
+      const z = mv && mv.r === r ? Math.max(MAP_LINK_ZOOM, Math.round(mv.s / mv.f0)) : MAP_LINK_ZOOM;
+      const url = location.href.split('#')[0] + '#/' + parseHash().parts.map(encodeURIComponent).join('/') + `?map=${(+m.x).toFixed(2)},${(+m.y).toFixed(2)},${z}`;
+      const l = $('.mvlink', pop), done = t => { l.textContent = t; };
+      (navigator.clipboard ? navigator.clipboard.writeText(url) : Promise.reject()).then(() => done('Link copied'), () => {
+        // No clipboard here: the link in a box, selected, to copy by hand.
+        const i = Object.assign(document.createElement('input'), { value: url, readOnly: true, className: 'mvlinkbox' });
+        l.replaceWith(i); i.focus(); i.select();
+      });
+    };
     const inner = $('.mpin', pop);
     mapPop.place = () => {
       const W = box.clientWidth, H = box.clientHeight, [cx, cy] = pos(btn);
@@ -1377,7 +1729,7 @@
   }
   function drawMap(el, r) {
     const box = $('.figbox', el), exp = $('.figexp', el);
-    for (const t of $$('.maplay', el)) t.onclick = () => setMapLayer(r, t.dataset.layer, t.getAttribute('aria-pressed') !== 'true');
+    bindMapKey($('.mapkey', el) || el, r, el);
     const pos = x => [x.offsetLeft + x.offsetWidth / 2, x.offsetTop + x.offsetHeight / 2];
     for (const btn of $$('.mark', box)) btn.onclick = e => {
       // Markers piled on one spot: the viewer, zoomed in on it, sets them apart.
@@ -1390,6 +1742,180 @@
     box.addEventListener('pointerdown', () => { hadPop = !!mapPop.pop; });
     $('img', box).onclick = () => { if (!hadPop) mapView.open(r, exp); };
     exp.onclick = () => mapView.open(r, exp);
+    const dl = $('.figdl', el);
+    if (dl) dl.onclick = () => mapDownload(r, dl);
+    // This page opened from a link to a map spot (?map=x,y,zoom): the first map opens there.
+    const sp = (parseHash().q.get('map') || '').split(',').map(Number);
+    if (sp.length >= 2 && sp.every(n => isFinite(n)) && el === $('.figmap[data-bid]')) mapView.open(r, exp, null, { x: sp[0], y: sp[1], z: sp[2] || 0 });
+  }
+  // Download map: the picture at its own size with the layers that are on drawn into it, subtly (a
+  // small dark core and a faint halo per marker, the spots' L-Rod rings, small names for statues,
+  // bosses (those on one spot one under the other), dungeons and exits, none over another), saved as a JPEG named as the game names it
+  // (b.file, e.g. gfx/gui/map_jpg/minimap_iria_rano_eng.jpg), to drop into the data folder.
+  // Colors: [core, halo] per kind.
+  const MAP_INK = { npc: ['#1d5f9e', 'rgba(80,170,255,.32)'], mob: ['#7a5c00', 'rgba(240,190,60,.34)'], boss: ['#8a3a06', 'rgba(240,140,40,.36)'],
+    statue: ['#8e1b1b', 'rgba(225,80,80,.32)'], hstatue: ['#8e1b1b', 'rgba(225,80,80,.3)'], dgn: ['#4b2386', 'rgba(150,100,220,.34)'], gate: ['#0b5e4b', 'rgba(40,180,140,.3)'],
+    fish: ['#075e75', 'rgba(34,200,230,.4)'], place: ['#7a4a0c', 'rgba(235,170,70,.38)'], more: ['#4d4d4d', 'rgba(150,150,150,.3)'], area: ['#5a4632', 'rgba(0,0,0,0)'], gather: ['#33601a', 'rgba(120,180,70,.3)'], metal: ['#8a1f62', 'rgba(214,80,160,.3)'],
+    chest: ['#8e1b1b', 'rgba(224,74,74,.28)'], ruin: ['#4b2386', 'rgba(154,99,216,.28)'], relic: ['#7a5a12', 'rgba(224,168,56,.28)'] };
+  // The picture as something a canvas can be saved from: the page's own copy when the browser allows
+  // it (a hosted copy), else the original read from the game's packs (the 3D views' folder access).
+  async function mapPicture(r) {
+    const img = $('img', r.el);
+    try {
+      await img.decode();
+      const c = document.createElement('canvas'); c.width = c.height = 1;
+      c.getContext('2d').drawImage(img, 0, 0, 1, 1); c.toDataURL();
+      return img;
+    } catch (e) { if (!(e && e.name === 'SecurityError')) throw e; }
+    if (!window.MabiWikiViewer && SRC.viewer) await SRC.viewer().catch(() => {});
+    const V = window.MabiWikiViewer, A = V && V.access;
+    if (!A) throw new Error('This copy of the page can\'t read the game\'s files.');
+    let st = await A.state();
+    if (st === 'allow') st = (await A.allow()) ? 'ready' : 'choose';
+    if (st === 'choose') {
+      let ok;
+      if (A.canChoose()) ok = await A.choose();
+      else {
+        // No folder picker: the package folder, picked with a file input.
+        const input = Object.assign(document.createElement('input'), { type: 'file', multiple: true });
+        input.setAttribute('webkitdirectory', '');
+        ok = await new Promise(res => { input.onchange = () => A.useFiles(input.files).then(() => res(true), () => res(false)); input.click(); });
+      }
+      if (!ok) throw new Error('That folder has no package folder with .pack files.');
+    }
+    const data = await (await A.packs()).read(r.b.file);
+    if (!data) throw new Error('The map isn\'t in your game\'s files.');
+    return createImageBitmap(new Blob([data], { type: 'image/jpeg' }));
+  }
+  // Where the download goes: into the reader's Mabinogi folder, at the path the game reads the map from
+  // (data\ + b.file: data\gfx\gui\map_jpg\minimap_iria_rano_eng.jpg), the folders made on the way and a file
+  // already there replaced. The folder (kept from the 3D views, or picked now) is asked for write access
+  // first, while the click still counts; where the browser can't write to folders, an ordinary download.
+  async function mapDownload(r, btn) {
+    // The button's own label (not what it shows now: "Saved..." for a few seconds after a save).
+    const b = r.b, label = `${svg('download')}Download`, on = kd => !r.el.classList.contains('hide-' + kd);
+    btn.disabled = true;
+    btn.innerHTML = `${svg('download')}Making the map…`;
+    try {
+      if (!window.MabiWikiViewer && SRC.viewer) await SRC.viewer().catch(() => {});
+      const A = window.MabiWikiViewer && window.MabiWikiViewer.access;
+      let folder = null;
+      if (A && A.writableGameFolder) {
+        try { folder = await A.writableGameFolder(); } catch (e) {
+          if (e && e.name === 'AbortError') throw e;
+          if (e && e.name !== 'SecurityError') throw e;  // not the game folder: said on the button
+          folder = null;                                  // the click no longer counts: an ordinary download
+        }
+      }
+      const pic = await mapPicture(r), W = pic.naturalWidth || pic.width, H = pic.naturalHeight || pic.height;
+      const c = document.createElement('canvas'); c.width = W; c.height = H;
+      const g = c.getContext('2d');
+      g.drawImage(pic, 0, 0, W, H);
+      // One unit: about 2 px on a 4,096 px map; never under 1.15 px, so names on a small map (512 px)
+      // are still about as tall as the map's own lettering.
+      const u = Math.max(1.15, Math.max(W, H) / 2048);
+      // Shapes stay small on a small map (they'd cover its own lettering); text keeps its floor (u).
+      const su = Math.max(0.75, Math.max(W, H) / 2048);
+      const disc = (x, y, rr, fill) => { g.beginPath(); g.arc(x, y, rr, 0, Math.PI * 2); g.fillStyle = fill; g.fill(); };
+      // Zones (metallurgy boxes): a soft fill and a thin edge in their color.
+      for (const z of b.zones || []) {
+        if (!on(z.kind) || !z.pts || z.pts.length < 6) continue;
+        const [core, halo] = MAP_INK[z.kind] || MAP_INK.metal;
+        g.beginPath();
+        for (let i = 0; i < z.pts.length; i += 2) g[i ? 'lineTo' : 'moveTo'](z.pts[i] / 100 * W, z.pts[i + 1] / 100 * H);
+        g.closePath(); g.fillStyle = halo; g.fill(); g.lineWidth = Math.max(0.75, 0.8 * su); g.strokeStyle = core; g.globalAlpha = 0.6; g.stroke(); g.globalAlpha = 1;
+      }
+      // Spots: the L-Rod ring (one shape per kind, so overlaps don't darken) and a small core.
+      const R = Math.max(2.5 * u, (+b.reach || 0.25) / 100 * W);
+      for (const d of b.dots || []) {
+        if (!on(d.kind)) continue;
+        const [core, halo] = MAP_INK[d.kind] || MAP_INK.chest;
+        g.beginPath();
+        for (let i = 0; i < d.pts.length; i += 2) { const x = d.pts[i] / 100 * W, y = d.pts[i + 1] / 100 * H; g.moveTo(x + R, y); g.arc(x, y, R, 0, Math.PI * 2); }
+        g.fillStyle = halo; g.fill();
+        for (let i = 0; i < d.pts.length; i += 2) disc(d.pts[i] / 100 * W, d.pts[i + 1] / 100 * H, Math.max(1.2 * su, R * 0.28), core);
+      }
+      // Markers: a faint halo and a small core (a monster spawn's core a small diamond). Landmarks
+      // (MAP_LABELLED: bosses, statues, dungeons, exits) after the rest, on top and heavier: a light
+      // outline, a solid ring in their color, a stronger fill and core (a dungeon a rounded square).
+      const shown = r.marks.filter(m => on(m.kind) && m.kind !== 'area'), land = m => MAP_LABELLED.has(m.kind);
+      // Text never covers text: each name's box is kept (taken), and one that would cover another is left out.
+      const taken = [], hits = box => taken.some(o => box[0] < o[2] && box[2] > o[0] && box[1] < o[3] && box[3] > o[1]);
+      // Names beside markers (bold, drawn last): lines lh apart, the block centred on the marker and kept
+      // inside the picture, on the first side (sides: 1 right, -1 left) where it fits; null where none does.
+      const nameFont = `700 ${Math.round(8.5 * u)}px system-ui, "Segoe UI", sans-serif`, h = 9.5 * u, lh = 10.5 * u, gap = 8 * su + 1.5 * u, named = [];
+      const placeNames = (m, ts, sides) => {
+        const n = ts.length, cx = m.x / 100 * W, w = Math.max(...ts.map(t => g.measureText(t).width));
+        const y0 = Math.max(h / 2, Math.min(m.y / 100 * H - (n - 1) * lh / 2, H - h / 2 - (n - 1) * lh));
+        for (const s of sides) {
+          const x = s > 0 ? cx + gap : cx - gap - w, box = [x - u, y0 - h / 2, x + w + u, y0 + (n - 1) * lh + h / 2];
+          if (box[0] < 0 || box[2] > W || hits(box)) continue;
+          taken.push(box);
+          return named.push({ m, ts, x, y0 });
+        }
+        return null;
+      };
+      // Field bosses' names before anything else takes their room: those on one spot one under the other
+      // (bossStacks), left of the marker where the right has no room.
+      g.font = nameFont;
+      const stacks = bossStacks(r.marks);
+      r.marks.forEach((m, j) => { const ts = stacks.get(j); if (ts && ts.length && on(m.kind)) placeNames(m, ts, [1, -1]); });
+      // The game's area names next, under everything: italic, centred on the area, a light halo.
+      g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
+      g.font = `italic 600 ${Math.round(9 * u)}px Georgia, "Times New Roman", serif`;
+      for (const m of r.marks.filter(m => m.kind === 'area' && on('area'))) {
+        const t = m.label || '', x = m.x / 100 * W, y = m.y / 100 * H, w = g.measureText(t).width, h = 10 * u;
+        const box = [x - w / 2 - u, y - h / 2, x + w / 2 + u, y + h / 2];
+        if (hits(box)) continue;
+        taken.push(box);
+        g.lineWidth = 3 * u; g.strokeStyle = 'rgba(255,250,240,.75)'; g.strokeText(t, x, y);
+        g.fillStyle = 'rgba(70,52,34,.9)'; g.fillText(t, x, y);
+      }
+      g.textAlign = 'start';
+      for (const m of shown.filter(m => !land(m))) {
+        const [core, halo] = MAP_INK[m.kind] || MAP_INK.npc, x = m.x / 100 * W, y = m.y / 100 * H;
+        if (m.kind === 'fish') { g.beginPath(); g.ellipse(x, y, 5.5 * su, 3.4 * su, 0, 0, Math.PI * 2); g.fillStyle = halo; g.fill(); } else disc(x, y, 5 * su, halo);
+        if (m.kind === 'mob') { const s = 2.4 * su; g.beginPath(); g.moveTo(x, y - s); g.lineTo(x + s, y); g.lineTo(x, y + s); g.lineTo(x - s, y); g.closePath(); g.fillStyle = core; g.fill(); }
+        else if (m.kind === 'fish') { g.beginPath(); g.ellipse(x, y, 3.4 * su, 2 * su, 0, 0, Math.PI * 2); g.lineWidth = 1.1 * su; g.strokeStyle = core; g.stroke(); }
+        else disc(x, y, 1.8 * su, core);
+      }
+      const shape = (x, y, rr, sq) => { g.beginPath(); if (sq && g.roundRect) g.roundRect(x - rr, y - rr, 2 * rr, 2 * rr, rr * 0.35); else g.arc(x, y, rr, 0, Math.PI * 2); };
+      for (const m of shown.filter(land)) {
+        const [core, halo] = MAP_INK[m.kind], x = m.x / 100 * W, y = m.y / 100 * H, sq = m.kind === 'dgn', rr = (m.kind === 'boss' ? 6.5 : 6) * u;
+        shape(x, y, rr + 1.6 * su, sq); g.fillStyle = 'rgba(255,250,240,.85)'; g.fill();
+        shape(x, y, rr, sq); g.fillStyle = '#fff8ee'; g.fill(); g.fillStyle = halo; g.fill(); g.fill();
+        g.lineWidth = 1.6 * su; g.strokeStyle = core; g.stroke();
+        disc(x, y, 2.2 * su, core);
+      }
+      // The other names (statues, dungeons, exits, a hidden statue's group) right of the marker. Then all
+      // of them: bold dark ink on a light halo, a block's halos before its ink, so a line's halo doesn't
+      // cover the line above.
+      g.font = nameFont; g.textAlign = 'start'; g.textBaseline = 'middle'; g.lineJoin = 'round';
+      for (const m of shown) if (m.kind !== 'boss' && (land(m) || m.lab)) placeNames(m, [m.label || ''], [1]);
+      for (const { m, ts, x, y0 } of named) {
+        g.lineWidth = 3 * u; g.strokeStyle = 'rgba(255,250,240,.9)';
+        ts.forEach((t, i) => g.strokeText(t, x, y0 + i * lh));
+        g.fillStyle = MAP_INK[m.kind][0];
+        ts.forEach((t, i) => g.fillText(t, x, y0 + i * lh));
+      }
+      // Full quality: the game's own pictures are saved near it, and saving again at less would blur them.
+      const blob = await new Promise(res => c.toBlob(res, 'image/jpeg', 1));
+      if (folder) {
+        const where = await A.writeIntoFolder(folder, 'data/' + b.file, blob);
+        btn.innerHTML = `${svg('check')}Saved to the data folder`;
+        btn.title = 'Saved as ' + where;
+        setTimeout(() => { if (btn.isConnected) { btn.innerHTML = label; btn.title = MAP_DL_TITLE; } }, 6000);
+        return;
+      }
+      const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: b.file.split('/').pop() });
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+      btn.innerHTML = label;
+    } catch (e) {
+      if (e && e.name === 'AbortError') { btn.innerHTML = label; return; }
+      btn.innerHTML = `${svg('download')}Couldn't make the map`;
+      btn.title = (e && e.message) || 'The map couldn\'t be made.';
+    } finally { btn.disabled = false; }
   }
   // The map viewer: a dialog over the whole screen with the map fitted to it, zoomed and panned
   // with the wheel (around the pointer), a pinch, a drag, a double tap, its buttons or the keys
@@ -1397,9 +1923,37 @@
   // picture is one layer moved by a CSS transform (translate, scale); the markers sit over it in
   // screen space, placed from their percent each frame, so they keep their size and come apart as
   // it zooms in. The picture is the inline one's file, so the browser's cache serves it.
+  // The furthest it zooms in, as times the fitted size; but never less than the picture's own
+  // size times MAP_MIN_TOP_SCALE.
+  const MAP_MAX_ZOOM = 8, MAP_MIN_TOP_SCALE = 2;
+  // How much one press of + or − (a button or a key) zooms in or out.
+  const MAP_ZOOM_STEP = 1.6;
+  // Opened on markers, it zooms until they're this many pixels apart, from this many times fit on.
+  const MAP_OPEN_MARK_GAP = 20, MAP_OPEN_MIN_ZOOM = 2;
+  // A pointer that moves fewer pixels than this is a tap, not a drag.
+  const MAP_DRAG_SLOP = 5;
+  // A second tap this soon (ms) and this close (px) to the first is a double tap, which zooms in
+  // this many times around it.
+  const MAP_DOUBLE_TAP_MS = 350, MAP_DOUBLE_TAP_PX = 30, MAP_DOUBLE_TAP_ZOOM = 2;
+  // The wheel: a scroll reported in lines counts this many pixels a line; each pixel scrolled
+  // zooms by this fraction (exponentially, so turns add up evenly); and the picture is drawn sharp
+  // again once the wheel has been still this long (ms).
+  const MAP_WHEEL_LINE_PX = 16, MAP_WHEEL_RATE = 0.0018, MAP_WHEEL_SETTLE_MS = 180;
+  // How far one arrow key moves the map, in pixels.
+  const MAP_KEY_PAN_PX = 80;
+  // Markers' names show beside them from this many times the fitted size.
+  const MAP_LABEL_ZOOM = 1.5;
+  // A found marker, or a link to a spot, opens zoomed to at least this many times the fitted size.
+  const MAP_LINK_ZOOM = 4;
+  // A link's spot opens the popup of a marker within this distance (percent of the map).
+  const MAP_LINK_SNAP = 0.4;
+  // The most markers the find list shows.
+  const MAP_FIND_MAX = 60;
   let mv = null;
   const mapView = {
-    open(r, back, at) {
+    // spot: {x, y (percent), z (times fitted)}: a link to a spot (?map=x,y,z) opens there, with the
+    // popup of a marker right on it.
+    open(r, back, at, spot) {
       if (mv) mapView.close(false);
       closeMapPop();
       const b = r.b, dlg = document.createElement('div');
@@ -1407,25 +1961,31 @@
       dlg.setAttribute('role', 'dialog');
       dlg.setAttribute('aria-modal', 'true');
       dlg.setAttribute('aria-label', b.alt || 'Map');
-      const lays = $('.maplays', r.el);
-      dlg.innerHTML = `<div class="mvbar"><b class="mvtitle">${esc(b.alt || 'Map')}</b><div class="mvtools">${lays ? lays.outerHTML : ''}` +
+      // Layers: the page's legend (its switches as they are now) in a panel under a button.
+      const groups = $('.mkgroups', r.el);
+      const layers = groups ? `<div class="mvlayers"><button type="button" class="mvbtn wide mvlaybtn" aria-expanded="false" aria-controls="mvlaypop">${svg('sliders')}Layers</button>` +
+        `<div class="mapkey mvlaypop" id="mvlaypop" role="dialog" aria-label="Layers" hidden>${mapKeyHead(false)}${groups.outerHTML}</div></div>` : '';
+      dlg.innerHTML = `<div class="mvbar"><b class="mvtitle">${esc(b.alt || 'Map')}</b><div class="mvtools">` +
+        // Find on the map: markers whose name (or a monster's, a fishing ground's...) has the words.
+        `<div class="mvfind"><input type="search" class="mvq" placeholder="Find on this map" aria-label="Find on this map" autocomplete="off" spellcheck="false">` +
+        `<div class="mvres" role="listbox" aria-label="Found on the map" hidden></div></div>${layers}` +
         `<div class="mvzoom" role="group" aria-label="Zoom"><button type="button" class="mvbtn" data-z="-1" aria-label="Zoom out" title="Zoom out (−)">−</button>` +
         `<span class="mvlvl" aria-hidden="true">1×</span><button type="button" class="mvbtn" data-z="1" aria-label="Zoom in" title="Zoom in (+)">+</button>` +
         `<button type="button" class="mvbtn wide" data-z="0" aria-label="Fit to the screen" title="Fit to the screen (0)">Fit</button></div></div>` +
         `<button type="button" class="mvbtn mvx" aria-label="Close the map" title="Close (Esc)">×</button></div>` +
         `<div class="mvstage" tabindex="0" aria-label="The map. Drag it or use the arrow keys to move it, + and − to zoom, 0 to fit it to the screen.">` +
-        `<div class="mvpic"><img alt="${esc(b.alt || '')}" draggable="false"></div><div class="mvpins">${mapPins(r.marks, false)}</div>` +
+        `<div class="mvpic"><img alt="${esc(b.alt || '')}" draggable="false">${mapDots(b)}</div><div class="mvpins">${mapPins(r.marks, false)}</div>` +
         `<div class="mvload" role="status">Loading the map…</div></div>`;
       document.body.appendChild(dlg);
       const stage = $('.mvstage', dlg), pic = $('.mvpic', dlg), img = $('img', pic), pins = $('.mvpins', dlg);
-      const v = mv = { r, dlg, img, back, s: 1, tx: 0, ty: 0, nw: 0, nh: 0, SW: 1, SH: 1, f0: 1, max: 8, raf: 0, inert: [], over: document.documentElement.style.overflow };
+      const v = mv = { r, dlg, img, back, s: 1, tx: 0, ty: 0, nw: 0, nh: 0, SW: 1, SH: 1, f0: 1, max: MAP_MAX_ZOOM, raf: 0, inert: [], over: document.documentElement.style.overflow };
       // The page behind can't be reached or scrolled while it's open.
       for (const x of document.body.children) if (x !== dlg && !x.inert) { x.inert = true; v.inert.push(x); }
       document.documentElement.style.overflow = 'hidden';
       const local = e => { const R = stage.getBoundingClientRect(); return [e.clientX - R.left, e.clientY - R.top]; };
       const size = () => {
         v.SW = stage.clientWidth; v.SH = stage.clientHeight;
-        v.f0 = Math.min(v.SW / v.nw, v.SH / v.nh); v.max = Math.max(8 * v.f0, 2);
+        v.f0 = Math.min(v.SW / v.nw, v.SH / v.nh); v.max = Math.max(MAP_MAX_ZOOM * v.f0, MAP_MIN_TOP_SCALE);
       };
       // In range, and kept on screen: centred while smaller than the screen, else its edges no
       // further in than the screen's.
@@ -1448,6 +2008,8 @@
           p.style.transform = `translate(${p._x}px, ${p._y}px)`;
         }
         const k = v.s / v.f0;
+        // Names beside the markers once zoomed in far enough for them to fit.
+        dlg.classList.toggle('labels', k >= MAP_LABEL_ZOOM);
         lvl.textContent = (k < 10 ? Math.round(k * 10) / 10 : Math.round(k)) + '×';
         zout.setAttribute('aria-disabled', String(v.s <= v.f0 * 1.001));
         zin.setAttribute('aria-disabled', String(v.s >= v.max * 0.999));
@@ -1477,23 +2039,85 @@
             let d = Infinity;
             for (const a of at) for (const c of at) if (a !== c) d = Math.min(d, Math.hypot((a.x - c.x) / 100 * v.nw, (a.y - c.y) / 100 * v.nh));
             const mid = { x: at.reduce((t, m) => t + m.x, 0) / at.length, y: at.reduce((t, m) => t + m.y, 0) / at.length };
-            centre(mid, Math.min(v.max, Math.max(v.f0 * 2, d > 0 && d < Infinity ? 20 / d : v.max)));
-          } else { v.s = v.f0; clamp(); }
+            centre(mid, Math.min(v.max, Math.max(v.f0 * MAP_OPEN_MIN_ZOOM, d > 0 && d < Infinity ? MAP_OPEN_MARK_GAP / d : v.max)));
+          } else if (spot) centre(spot, Math.min(v.max, Math.max(v.f0, v.f0 * (spot.z || MAP_LINK_ZOOM))));
+          else { v.s = v.f0; clamp(); }
           paint();
           stage.classList.add('ready');
+          // A link to a spot: the marker on it (if any) opens.
+          if (spot) {
+            let best = null, bd = MAP_LINK_SNAP;
+            for (const p of marks) { const m = r.marks[+p.dataset.m], d = Math.hypot(m.x - spot.x, m.y - spot.y); if (d < bd && p.offsetParent) { bd = d; best = p; } }
+            if (best) openMapPop({ detail: 0 }, best, r, pins, x => [x._x, x._y]);
+          }
         });
       };
       img.onerror = () => { const l = $('.mvload', dlg); l.textContent = 'The map couldn’t be loaded.'; l.classList.add('err'); };
       img.src = b.src;
-      // Toolbar.
-      for (const t of $$('.maplay', dlg)) t.onclick = () => setMapLayer(r, t.dataset.layer, t.getAttribute('aria-pressed') !== 'true');
+      // Toolbar. Layers opens its panel; a click elsewhere or Esc closes it.
+      const layBtn = $('.mvlaybtn', dlg), layPop = $('.mvlaypop', dlg);
+      if (layBtn) {
+        bindMapKey(layPop, r, dlg);
+        const show = on => { layPop.hidden = !on; layBtn.setAttribute('aria-expanded', String(on)); if (!on) peekLayer(dlg, null); };
+        v.closeLayers = () => { if (layPop.hidden) return false; show(false); layBtn.focus(); return true; };
+        layBtn.onclick = () => show(layPop.hidden);
+        dlg.addEventListener('pointerdown', e => { if (!layPop.hidden && !layPop.contains(e.target) && !layBtn.contains(e.target)) show(false); }, true);
+      }
       for (const z of $$('[data-z]', dlg)) z.onclick = () => {
         if (z.getAttribute('aria-disabled') === 'true') return;
         const d = +z.dataset.z;
-        if (!d) fit(); else zoomAt(v.s * (d > 0 ? 1.6 : 1 / 1.6), v.SW / 2, v.SH / 2);
+        if (!d) fit(); else zoomAt(v.s * (d > 0 ? MAP_ZOOM_STEP : 1 / MAP_ZOOM_STEP), v.SW / 2, v.SH / 2);
       };
       $('.mvx', dlg).onclick = () => mapView.close(true);
       for (const p of marks) p.onclick = e => openMapPop(e, p, r, pins, x => [x._x, x._y]);
+      // Find: as you type, matching markers stay bright and the rest fade; a list of them (layer, name)
+      // under the box. Picking one (click, or arrows and Enter) switches its layer on if it was off,
+      // centres it, zooms in and opens its popup. Esc clears the box first.
+      const q = $('.mvq', dlg), res = $('.mvres', dlg);
+      const layerName = Object.fromEntries(MAP_LAYERS);
+      const words = m => [m.label].concat((m.items || []).map(x => x.label), (m.links || []).map(x => x.label)).join(' ').toLowerCase();
+      const hay = r.marks.map(words);
+      let found = [], cur = -1;
+      const jump = j => {
+        const m = r.marks[j], p = marks.find(x => +x.dataset.m === j);
+        if (!m || !p) return;
+        if (r.el.classList.contains('hide-' + m.kind)) setMapLayer(r, m.kind, true);
+        centre(m, Math.min(v.max, Math.max(v.s, v.f0 * MAP_LINK_ZOOM)));
+        paint();
+        res.hidden = true;
+        openMapPop({ detail: 0 }, p, r, pins, x => [x._x, x._y]);
+      };
+      // The picked row, and its marker lit on the map (as a table row lights its markers).
+      const showCur = () => {
+        $$('.mvhit', res).forEach((x, i) => x.setAttribute('aria-selected', String(i === cur)));
+        const el = $$('.mvhit', res)[cur];
+        if (el) el.scrollIntoView({ block: 'nearest' });
+        for (const p of marks) p.classList.toggle('hl', !!el && +p.dataset.m === +el.dataset.j);
+      };
+      const find = () => {
+        const t = q.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+        found = t.length ? hay.map((h, j) => (t.every(w => h.includes(w)) ? j : -1)).filter(j => j >= 0) : [];
+        dlg.classList.toggle('searching', t.length > 0);
+        for (const p of marks) p.classList.toggle('match', t.length > 0 && found.includes(+p.dataset.m));
+        cur = found.length ? 0 : -1;
+        res.hidden = !t.length;
+        res.innerHTML = !t.length ? '' : found.length ? found.slice(0, MAP_FIND_MAX).map(j => `<button type="button" class="mvhit" role="option" data-j="${j}">` +
+          `<i class="mk ${esc(r.marks[j].kind)}" aria-hidden="true"></i><span>${esc(r.marks[j].kind === 'boss' ? 'Field boss: ' + r.marks[j].label : r.marks[j].label || '')}` +
+          // Its first fact, so same-named ones (six Doors of the Sun) can be told apart.
+          `${(r.marks[j].lines || [])[0] ? `<em>${esc(r.marks[j].lines[0].filter(Boolean).join(' '))}</em>` : ''}</span><small>${esc(layerName[r.marks[j].kind] || '')}</small></button>`).join('') +
+          (found.length > MAP_FIND_MAX ? `<div class="mvmore">${fmtNum(found.length - MAP_FIND_MAX)} more: type more to narrow it down</div>` : '')
+          : '<div class="mvmore">Nothing on this map by that name</div>';
+        showCur();
+      };
+      q.addEventListener('input', find);
+      q.addEventListener('focus', () => { if (q.value.trim()) res.hidden = false; });
+      q.addEventListener('keydown', e => {
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (found.length) { cur = (cur + (e.key === 'ArrowDown' ? 1 : -1) + Math.min(found.length, MAP_FIND_MAX)) % Math.min(found.length, MAP_FIND_MAX); showCur(); } }
+        else if (e.key === 'Enter') { e.preventDefault(); if (cur >= 0) jump(found[cur]); }
+        else if (e.key === 'Escape' && q.value) { e.preventDefault(); e.stopPropagation(); q.value = ''; find(); }
+      });
+      res.addEventListener('click', e => { const h = e.target.closest('.mvhit'); if (h) jump(+h.dataset.j); });
+      res.addEventListener('mouseover', e => { const h = e.target.closest('.mvhit'); if (h) { cur = $$('.mvhit', res).indexOf(h); showCur(); } });
       // A marker reached by Tab off screen is brought to the middle.
       stage.addEventListener('focusin', e => {
         const p = e.target.closest('.mark');
@@ -1528,7 +2152,7 @@
         if (!g.pinch) {
           const [x, y] = pts.get(e.pointerId), dx = x - g.p0[0], dy = y - g.p0[1];
           if (!g.moved) {
-            if (Math.hypot(dx, dy) < 5) return;
+            if (Math.hypot(dx, dy) < MAP_DRAG_SLOP) return;
             g.moved = true;
             moving(true);
             try { stage.setPointerCapture(e.pointerId); } catch (x2) { /* gone */ }
@@ -1551,7 +2175,7 @@
         if (moved) { dragged = true; tap = null; return; }
         if (e.type !== 'pointerup' || onMark) { tap = null; return; }
         const now = performance.now();
-        if (tap && now - tap.t < 350 && Math.hypot(at2[0] - tap.x, at2[1] - tap.y) < 30) { tap = null; zoomAt(v.s * 2, at2[0], at2[1]); }
+        if (tap && now - tap.t < MAP_DOUBLE_TAP_MS && Math.hypot(at2[0] - tap.x, at2[1] - tap.y) < MAP_DOUBLE_TAP_PX) { tap = null; zoomAt(v.s * MAP_DOUBLE_TAP_ZOOM, at2[0], at2[1]); }
         else tap = { t: now, x: at2[0], y: at2[1] };
       };
       stage.addEventListener('pointerup', end);
@@ -1561,31 +2185,32 @@
       stage.addEventListener('wheel', e => {
         e.preventDefault();
         if (!v.nw) return;
-        const [x, y] = local(e), dy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * v.SH : e.deltaY;
+        const [x, y] = local(e), dy = e.deltaMode === 1 ? e.deltaY * MAP_WHEEL_LINE_PX : e.deltaMode === 2 ? e.deltaY * v.SH : e.deltaY;
         moving(true);
         clearTimeout(v.wheel);
-        v.wheel = setTimeout(() => moving(false), 180);
-        zoomAt(v.s * Math.exp(-dy * 0.0018), x, y);
+        v.wheel = setTimeout(() => moving(false), MAP_WHEEL_SETTLE_MS);
+        zoomAt(v.s * Math.exp(-dy * MAP_WHEEL_RATE), x, y);
       }, { passive: false });
       // Keys. The page's own (the search's) wait until it's closed; Tab stays inside.
       dlg.addEventListener('keydown', e => {
         e.stopPropagation();
         if (e.key === 'Escape') {
           e.preventDefault();
-          if (mapPop.pop && dlg.contains(mapPop.pop)) closeMapPop(true); else mapView.close(true);
+          if (mapPop.pop && dlg.contains(mapPop.pop)) closeMapPop(true);
+          else if (!(v.closeLayers && v.closeLayers())) mapView.close(true);
           return;
         }
         if (e.key === 'Tab') {
-          const f = $$('button, a[href], [tabindex="0"]', dlg).filter(x => x.getClientRects().length);
+          const f = $$('input, button, a[href], [tabindex="0"]', dlg).filter(x => x.getClientRects().length);
           const i = f.indexOf(document.activeElement);
           if (e.shiftKey && i <= 0) { e.preventDefault(); f[f.length - 1].focus(); }
           else if (!e.shiftKey && i === f.length - 1) { e.preventDefault(); f[0].focus(); }
           return;
         }
-        if (e.ctrlKey || e.metaKey || e.altKey || !v.nw) return;
-        const step = 80, c = [v.SW / 2, v.SH / 2];
-        if (e.key === '+' || e.key === '=') zoomAt(v.s * 1.6, c[0], c[1]);
-        else if (e.key === '-' || e.key === '_') zoomAt(v.s / 1.6, c[0], c[1]);
+        if (e.ctrlKey || e.metaKey || e.altKey || !v.nw || e.target.closest('.mvfind')) return;
+        const step = MAP_KEY_PAN_PX, c = [v.SW / 2, v.SH / 2];
+        if (e.key === '+' || e.key === '=') zoomAt(v.s * MAP_ZOOM_STEP, c[0], c[1]);
+        else if (e.key === '-' || e.key === '_') zoomAt(v.s / MAP_ZOOM_STEP, c[0], c[1]);
         else if (e.key === '0') fit();
         else if (e.key.startsWith('Arrow')) {
           v.tx += e.key === 'ArrowLeft' ? step : e.key === 'ArrowRight' ? -step : 0;
@@ -1833,10 +2458,17 @@
     // come first and the fold columns hide behind a "Show the N <label>" button (upgrade paths: the goal
     // and the final stats first, the upgrades folded). The desktop table is unchanged.
     const ph = r.b.phone, lead = new Set((ph && ph.lead) || []), fold = new Set((ph && ph.fold) || []);
-    const pcls = i => (lead.has(i) ? ' pl' : '') + (fold.has(i) ? ' pf' : '');
+    // nowrap: [column names] whose lines never break (each gem "Star Sapphire 2cm ×1" on one line); the
+    // other columns wrap to make room.
+    const keep = new Set(r.b.nowrap || []);
+    const pcls = i => (lead.has(i) ? ' pl' : '') + (fold.has(i) ? ' pf' : '') + (keep.has(cols[i]) ? ' keep' : '');
     const ptoggle = x => (ph && stack ? `<td class="ptg"><button type="button" class="linkbtn ptgb">Show the ${order.filter(i => fold.has(i) && !blank(x[i])).length} ${esc(ph.label || 'more')}</button></td>` : '');
-    el.innerHTML = `<div class="scroll"><table class="t${stack}${ph && stack ? ' phone-fold' : ''}"><thead><tr>${order.map(i => `<th class="s${num[i] ? ' num' : ''}${r.sort === i ? ' on' : ''}" data-i="${i}">${esc(cols[i])}${r.sort === i ? `<span class="ar">${r.dir < 0 ? '▼' : '▲'}</span>` : ''}</th>`).join('')}</tr></thead>` +
-      `<tbody>${shown.map(x => `<tr>${order.map(i => `<td data-label="${esc(plain(cols[i]))}" class="${num[i] ? 'num' : ''}${x[i] != null && !Array.isArray(x[i]) && plain(x[i]).length <= 12 ? ' nw' : ''}${plain(x[i]).length > 22 ? ' long' : ''}${blank(x[i]) ? ' blank' : ''}${pcls(i)}">${blank(x[i]) ? '' : stack ? `<div class="cv">${valRow(cols[i], x[i])}</div>` : valRow(cols[i], x[i])}</td>`).join('')}${ptoggle(x)}</tr>`).join('')}</tbody></table></div>` +
+    // lead: the first column is what each row is for (a tier, a condition): set apart in bold.
+    // fit: the table never scrolls sideways; its long columns give up their minimum width and wrap.
+    el.innerHTML = `<div class="scroll"><table class="t${stack}${ph && stack ? ' phone-fold' : ''}${r.b.lead ? ' leadcol' : ''}${r.b.fit ? ' fit' : ''}"><thead><tr>${order.map(i => `<th class="s${num[i] ? ' num' : ''}${r.sort === i ? ' on' : ''}" data-i="${i}">${esc(cols[i])}${r.sort === i ? `<span class="ar">${r.dir < 0 ? '▼' : '▲'}</span>` : ''}</th>`).join('')}</tr></thead>` +
+      // {grouped: true}: a row whose first cell is filled starts a group (the rows under it leave it
+      // blank), set off by a stronger line while the table is in its own order.
+      `<tbody>${shown.map((x, j) => `<tr${r.b.grouped && r.sort < 0 && j && !blank(x[0]) ? ' class="grp"' : ''}>${order.map(i => `<td data-label="${esc(plain(cols[i]))}" class="${num[i] ? 'num' : ''}${x[i] != null && !Array.isArray(x[i]) && plain(x[i]).length <= 12 ? ' nw' : ''}${plain(x[i]).length > 22 ? ' long' : ''}${blank(x[i]) ? ' blank' : ''}${pcls(i)}">${blank(x[i]) ? '' : stack ? `<div class="cv">${valRow(cols[i], x[i])}</div>` : valRow(cols[i], x[i])}</td>`).join('')}${ptoggle(x)}</tr>`).join('')}</tbody></table></div>` +
       (rows.length > shown.length ? `<div class="tmore"><button class="linkbtn">Show all ${fmtNum(rows.length)} rows</button></div>` : '');
     for (const th of $$('th', el)) th.onclick = () => {
       const i = +th.dataset.i;
@@ -1898,6 +2530,37 @@
   // button labels), the picked rank's row as cards, then (optional) `blocks[rank]`, any blocks
   // for that rank alone, and unless `table` is false a toggle for the table of every rank.
   // `start` is the rank picked first (default the last).
+  // Stats by rank's behaviour. Pointing at the table lights up the rank column under the pointer (every
+  // cell, merged or not, that covers it), so a rank reads straight down. A rank's header opens that rank's
+  // card under Ranks (the shown race's) and goes there.
+  function drawRankStats(el) {
+    for (const box of $$('.rstats', el)) {
+      const heads = $$('thead tr.rc th[data-a]', box);
+      let cur = -1;
+      const light = c => {
+        if (c === cur) return;
+        cur = c;
+        for (const x of $$('[data-a].col', box)) x.classList.remove('col');
+        if (c < 0) return;
+        for (const x of $$('[data-a]', box)) if (+x.dataset.a <= c && c <= +x.dataset.z) x.classList.add('col');
+      };
+      box.addEventListener('pointermove', e => {
+        if (e.pointerType === 'touch') return;
+        const h = heads.find(th => { const r = th.getBoundingClientRect(); return e.clientX >= r.left && e.clientX < r.right; });
+        light(h ? +h.dataset.a : -1);
+      });
+      box.addEventListener('pointerleave', () => light(-1));
+      for (const th of heads) th.onclick = () => {
+        const sec = document.getElementById('sec-ranks');
+        const picker = sec && [...$$('.ranks', sec)].find(x => x.offsetParent);
+        const b = picker && [...$$('.picker button', picker)].find(x => x.title === th.dataset.rank);
+        if (!b) return;
+        b.click();
+        history.replaceState(null, '', location.hash.replace(/\?.*$/, '') + '?sec=ranks');
+        goSection('ranks');
+      };
+    }
+  }
   function drawRanks(el, r) {
     const cols = r.b.columns || [], rows = r.b.rows || [], per = r.b.blocks || [];
     const n = Math.max(rows.length, per.length);
@@ -1914,10 +2577,14 @@
     const picker = groups.length
       ? `<div class="picker rpick" role="group" aria-label="Rank">${groups.map(g => `<div class="rgroup"><span>${esc(g[0])}</span><div>${range(g[1], g[2]).map(btn).join('')}</div></div>`).join('')}</div>`
       : `<div class="picker" role="group" aria-label="Rank">${labels.map((_, i) => btn(i)).join('')}</div>`;
+    // A value of several lines (the rank-up bonus, a stat to a line) is as wide as its longest line.
+    const cards = cols.length && rows.length ? `<div class="statbar rcards">${cols.map((c, i) => { const len = Math.max(0, ...plain(cur[i]).split('; ').map(s => s.length)); return `<div class="${len > 28 ? 'full' : len > 12 ? 'wide' : ''}"><span>${esc(c)}</span><b>${val(cur[i])}</b></div>`; }).join('')}</div>` : '';
+    // The picked rank's own blocks (description, effect, training): one panel headed by the rank, so
+    // they read as that rank's parts.
+    const lab = String(labels[r.cur] != null ? labels[r.cur] : r.cur + 1), rankName = /^(novice|dan|rank)\b/i.test(lab) ? lab : 'Rank ' + lab;
     el.innerHTML = picker +
-      // A value of several lines (the rank-up bonus, a stat to a line) is as wide as its longest line.
-      (cols.length && rows.length ? `<div class="statbar rcards">${cols.map((c, i) => { const len = Math.max(0, ...plain(cur[i]).split('; ').map(s => s.length)); return `<div class="${len > 28 ? 'full' : len > 12 ? 'wide' : ''}"><span>${esc(c)}</span><b>${val(cur[i])}</b></div>`; }).join('')}</div>` : '') +
-      (subHtml ? `<div class="rsub">${subHtml}</div>` : '') +
+      (subHtml ? `<div class="rpanel"><div class="rpanel-h">${esc(rankName)}</div><div class="rpanel-b">${cards}<div class="rsub">${subHtml}</div></div></div>`
+        : cards || `<p class="muted rnone">${esc(rankName)} has no description or training methods; its numbers are in Stats by rank.</p>`) +
       (table ? `<button class="linkbtn">${r.all ? 'Hide' : 'Show'} the table of every rank</button>` : '') +
       (table && r.all ? `<div class="tablebox rtable"><div class="scroll"><table class="t"><thead><tr><th>Rank</th>${cols.map(c => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${rows.map((x, i) => `<tr class="${i === r.cur ? 'on' : ''}"><td><b>${esc(labels[i] || i + 1)}</b></td>${cols.map((_, j) => `<td>${val(x[j])}</td>`).join('')}</tr>`).join('')}</tbody></table></div></div>` : '');
     const rs = $('.rsub', el);
@@ -1968,7 +2635,8 @@
       if (i === q.length && gaps <= q.length * 3) s = 100 - Math.min(80, gaps * 4);
     }
     if (!s) return 0;
-    return s - Math.min(60, n.length * 0.4);
+    // w: the entry's own nudge (a town before the tutorial copy of it); a sunk entry is still found.
+    return Math.max(1, s - Math.min(60, n.length * 0.4) + (r.w || 0));
   }
   function searchRows(rows, query, limit) {
     const q = query.trim().toLowerCase();
@@ -2004,12 +2672,15 @@
       if (!q) { box.innerHTML = emptyState({ title: 'Type to search.', text: 'Names, Korean names, IDs and tags all count.' }, 'search'); $('#scount').textContent = ''; return; }
       const res = searchRows(rows, q, 3000);
       $('#scount').textContent = `${fmtNum(res.length)}${res.length >= 3000 ? '+' : ''} results`;
-      const groups = new Map();
-      for (const r of res) { if (!groups.has(r.t)) groups.set(r.t, []); groups.get(r.t).push(r); }
+      let groups = new Map();
+      // The lists and categories in a group of their own, first.
+      for (const r of res) { const k = r.cat ? '_cat' : r.t; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(r); }
+      if (groups.has('_cat')) { const c = groups.get('_cat'); groups.delete('_cat'); groups = new Map([['_cat', c], ...groups]); }
       let h = '';
       for (const [t, list] of groups) {
-        h += `<div class="sgroup"><h2>${svg(typeIcon(t))}${esc(typeTitle(t))}<span class="n">${fmtNum(list.length)}</span>${list.length > 25 ? `<a class="all" href="${listHref(t, { q })}">See all</a>` : ''}</h2><div class="rows">` +
-          list.slice(0, 25).map(r => `<a class="rowlink" href="${href(r.t, r.id)}">${ibox(r.icon, 32, r.t)}<span class="tx"><b>${hl(r.name || r.id, q)}</b><small>${hl(r.alt, q)}${r.sub ? (r.alt ? ' · ' : '') + esc(r.sub) : ''}</small></span>${r.fx ? `<span class="fx">${hlAll(r.fx, q)}</span>` : ''}<span class="meta">#${esc(r.id)}</span></a>`).join('') + '</div></div>';
+        const cats = t === '_cat';
+        h += `<div class="sgroup"><h2>${svg(cats ? 'book' : typeIcon(t))}${esc(cats ? 'Lists and categories' : typeTitle(t))}<span class="n">${fmtNum(list.length)}</span>${list.length > 25 && !cats ? `<a class="all" href="${listHref(t, { q })}">See all</a>` : ''}</h2><div class="rows">` +
+          list.slice(0, 25).map(r => `<a class="rowlink" href="${r.h || href(r.t, r.id)}">${ibox(r.icon, 32, r.t)}<span class="tx"><b>${hl(r.name || r.id, q)}</b><small>${hl(r.alt, q)}${r.sub ? (r.alt ? ' · ' : '') + esc(r.sub) : ''}</small></span>${r.fx ? `<span class="fx">${hlAll(r.fx, q)}</span>` : ''}${r.id ? `<span class="meta">#${esc(r.id)}</span>` : ''}</a>`).join('') + '</div></div>';
       }
       box.innerHTML = h || emptyState({ title: `Nothing found for “${q}”.`, text: 'Try fewer letters, or another name.' }, 'search');
       fitAll(box);
@@ -2095,7 +2766,7 @@
         h = '<div class="pempty">Loading the search index…</div>';
       } else {
         const found = searchRows(S.search, q, 50);
-        for (const r of found) items.push({ h: href(r.t, r.id), html: row(r.icon, r.t, hl(r.name || r.id, q), (r.alt && r.alt !== r.name ? hl(r.alt, q) : '') + (r.sub ? (r.alt && r.alt !== r.name ? ' · ' : '') + esc(r.sub) : '') + ` <span class="muted">#${esc(r.id)}</span>` + (r.fx ? `<span class="pfx">${hlAll(r.fx, q)}</span>` : ''), typeTitle(r.t)) });
+        for (const r of found) items.push({ h: r.h || href(r.t, r.id), html: row(r.icon, r.t, hl(r.name || r.id, q), (r.alt && r.alt !== r.name ? hl(r.alt, q) : '') + (r.sub ? (r.alt && r.alt !== r.name ? ' · ' : '') + esc(r.sub) : '') + (r.id ? ` <span class="muted">#${esc(r.id)}</span>` : '') + (r.fx ? `<span class="pfx">${hlAll(r.fx, q)}</span>` : ''), typeTitle(r.t)) });
         items.push({ h: '#/search?q=' + encodeURIComponent(q), html: row(null, 'search', `See all results for “${esc(q)}”`, 'Ctrl+Enter', '', 'search') });
         h = (found.length ? '' : '<div class="pempty">No matches.</div>') + items.map((x, i) => itemHtml(x, i)).join('');
       }

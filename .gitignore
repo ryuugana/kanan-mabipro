@@ -11,4 +11,6 @@ build/
 
 # The Mabinogi Wiki data written next to Kanan/MabiWiki/index.html while testing it
 Kanan/MabiWiki/data/
+# The generated wiki data (about 175 MB, 9,400 files) for hosting: never committed
+MabiWiki/MabiWiki_Hostable/data/
 __pycache__/
