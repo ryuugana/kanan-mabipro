@@ -118,6 +118,17 @@ mark { background: color-mix(in srgb, var(--gold) 28%, transparent); color: inhe
   border: 1px solid transparent; background: none; color: var(--text-2); cursor: pointer; flex: none; }
 .iconbtn:hover { background: var(--hover); color: var(--text); }
 .menubtn, .searchicon { display: none; }
+/* On a wide screen the menu button hides and shows the sidebar (body.side-closed) and the page takes the room;
+   the brand keeps its whole name beside the button. */
+@media (min-width: 761px) {
+  .menubtn { display: grid; margin-left: -8px; }
+  .brand { width: auto; margin-right: var(--s4); }
+  .side { transition: transform .2s ease, visibility .2s; }
+  .main { transition: margin-left .2s ease; }
+  body.side-closed .side { transform: translateX(-100%); visibility: hidden; }
+  body.side-closed .main { margin-left: 0; }
+}
+@media (min-width: 761px) and (prefers-reduced-motion: reduce) { .side, .main { transition: none; } }
 body.is-home .top .searchbtn { visibility: hidden; }
 .scrim { display: none; }
 
@@ -243,6 +254,12 @@ span.ln.here { font-weight: 600; color: var(--text); }
 a.pill:hover, button.pill:hover { color: var(--text); border-color: var(--line-2); text-decoration: none; }
 .pill svg.i { width: 14px; height: 14px; }
 .pill.id { font-family: var(--mono); font-size: 12px; cursor: copy; }
+/* A fact chip in a page's head (p.facts): a quiet label, then the value; a value that's a link in the link colour. */
+.pill.fact { gap: 5px; color: var(--text); font-weight: 600; }
+.pill.fact .fk { color: var(--muted); font-weight: 500; }
+.pill.fact a { color: var(--accent-text); }
+.pill.fact.go { cursor: pointer; }
+.pill.fact.go:hover { border-color: var(--accent); }
 .rk { display: inline-grid; place-items: center; min-width: 30px; height: 30px; padding: 0 6px; border-radius: var(--r-sm);
   font: 700 14px/1 var(--font); color: var(--gold-text); background: var(--gold-soft); border: 1px solid var(--gold-line);
   cursor: pointer; white-space: nowrap; }
@@ -254,36 +271,85 @@ a.pill:hover, button.pill:hover { color: var(--text); border-color: var(--line-2
 .tone-gold { color: var(--gold-text); }
 /* An enchant's effects in its list: a bonus in the accent blue, a penalty in red. */
 .tone-pos { color: var(--pos); }
+/* Secondary text in a cell (a row's note): quieter than the values beside it. */
+.tone-muted { color: var(--muted); font-size: 13px; }
+/* A table whose first column says what each row is for (a tier, a condition). */
+/* Not ".lead": that's the page's summary paragraph (its gold edge and margin). */
+table.t.leadcol td:first-child { font-weight: 600; color: var(--text); }
+/* A grouped table's next group (Glewyas's next dish). */
+table.t tr.grp > td { border-top: 2px solid var(--line-2); }
 .tone-neg { color: var(--bad); }
 /* A skill or set effect named in an effect line: underlined, so it stands out from the blue text. */
 .vline:has(.tone-pos, .tone-neg) a.ln { text-decoration: underline; text-underline-offset: 2px; }
 .vline.divide + .vline.divide { margin-top: 4px; padding-top: 4px; border-top: 1px dashed var(--line); }
+/* A list row whose cells are split into matching entries (alignSplits): top-aligned, so they line up. */
+tr.aligned > td { vertical-align: top; }
+/* Finishing choices inside a recipe entry start and end flush, level with the entry beside them. */
+.vline.divide > .vline.rule:first-child { padding-top: 0; }
+.vline.divide > .vline.rule:last-child { padding-bottom: 0; }
+.vline.gap + .vline.gap { margin-top: 6px; }
 .figmap { margin: 0; }
 .figmap .figbox { position: relative; display: inline-block; max-width: 100%; border: 1px solid var(--line); border-radius: var(--r-sm); line-height: 0; }
 .figmap img { display: block; max-width: 100%; max-height: 720px; height: auto; border-radius: calc(var(--r-sm) - 1px); }
 .figmap .figbox img { cursor: zoom-in; }
 .figmap figcaption { margin-top: 6px; font-size: 12px; color: var(--muted); }
-/* Above the map: the layer switches (also the legend) and Expand map (the viewer). */
-.figmap .figbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin-bottom: var(--s2); }
-.figmap .maplays { display: flex; flex-wrap: wrap; gap: 6px; }
-.figmap .maplay { display: inline-flex; align-items: center; gap: 8px; min-height: 32px; padding: 4px 11px; border: 1px solid var(--line-2);
-  border-radius: var(--r-sm); background: var(--surface); color: var(--text); font-size: 13px; cursor: pointer; }
-.figmap .maplay small { color: var(--muted); font-size: 12px; }
-.figmap .maplay:hover { background: var(--hover); }
-.figmap .maplay[aria-pressed="false"] { background: transparent; color: var(--muted); border-style: dashed; text-decoration: line-through; }
-.figmap .maplay[aria-pressed="false"] .mk { opacity: .3; }
-.figmap .figexp { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 4px 11px; border: 1px solid var(--line-2);
+/* Above the map: the Layers panel. Its top line: the name, Show all / Hide all, and the map's actions
+   (Expand: the viewer; Download). Under it the legend in groups (Characters, Places, Resources,
+   Hidden), a column each where there's room: every row a switch (check box, the marker's shape, the
+   name, how many). A group's title switches the group. Pointing at a row lights up its markers. */
+.figmap .mapkey { margin-bottom: var(--s3); padding: 6px 8px 8px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface-2); }
+.figmap .mkhead { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 0 2px 6px 6px; margin-bottom: 6px; border-bottom: 1px solid var(--line); }
+.figmap .mkt { font-size: 14px; font-weight: 650; margin-right: 4px; }
+.figmap .mkall { display: inline-flex; gap: 2px; }
+.figmap .mkbtn { min-height: 28px; padding: 2px 8px; border: 0; border-radius: var(--r-sm); background: none; color: var(--accent-text); font-size: 12.5px;
+  font-weight: 600; cursor: pointer; }
+.figmap .mkbtn:hover { background: var(--hover); }
+.figmap .mkacts { display: inline-flex; gap: 6px; margin-left: auto; }
+.figmap .figexp { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 4px 12px; border: 1px solid var(--line-2);
   border-radius: var(--r-sm); background: var(--surface); color: var(--accent-text); font-size: 13px; font-weight: 600; cursor: pointer; }
 .figmap .figexp:hover { background: var(--hover); }
 .figmap .figexp svg.i { width: 15px; height: 15px; }
+/* Balanced columns (as many of at least 190px as fit), a group never split across two. */
+.figmap .mkgroups { columns: 4 190px; column-gap: 12px; }
+.figmap .mkg { display: flex; flex-direction: column; gap: 1px; min-width: 0; padding-bottom: 6px; break-inside: avoid; }
+.figmap .mkgt { align-self: flex-start; padding: 5px 8px 3px; border: 0; border-radius: var(--r-sm); background: none; color: var(--label); font-size: 11px;
+  font-weight: 650; letter-spacing: .07em; text-transform: uppercase; cursor: pointer; }
+.figmap .mkgt:hover { background: var(--hover); color: var(--text); }
+.figmap .maplay { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 30px; padding: 3px 8px; border: 0; border-radius: var(--r-sm);
+  background: none; color: var(--text); font-size: 13.5px; text-align: left; cursor: pointer; }
+.figmap .maplay:hover { background: var(--hover); }
+.figmap .maplay .ck { flex: none; display: grid; place-items: center; width: 16px; height: 16px; border: 1.5px solid var(--line-2); border-radius: 4px;
+  transition: background .12s, border-color .12s; }
+.figmap .maplay[aria-pressed="true"] .ck { background: var(--accent); border-color: var(--accent); }
+.figmap .maplay[aria-pressed="true"] .ck::after { content: ''; width: 4px; height: 8px; margin-top: -2px; border: solid var(--on-accent); border-width: 0 2px 2px 0;
+  transform: rotate(45deg); }
+.figmap .maplay .sw { flex: none; display: grid; place-items: center; width: 18px; height: 18px; }
+.figmap .maplay .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.figmap .maplay small { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.figmap .maplay[aria-pressed="false"] .nm { color: var(--muted); }
+.figmap .maplay[aria-pressed="false"] .mk { opacity: .35; filter: grayscale(1); }
+.figmap .maplay:focus-visible, .figmap .mkgt:focus-visible, .figmap .mkbtn:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+/* A layer pointed at in the legend: its markers and spots stay, the rest fade. */
+.figmap .mark, .figmap .mapdots g { transition: opacity .12s; }
+.figmap.peeking .mark:not(.peek), .figmap.peeking .mapdots g:not(.peek) { opacity: .14; }
+/* What the download holds: under the map, after the caption, small and quiet. */
+.figmap .mapdlnote { display: block; margin-top: 2px; }
+@media (max-width: 600px) {
+  .figmap .mkgroups { columns: 2; column-gap: 4px; }
+  .figmap .maplay { gap: 6px; padding: 3px 5px; font-size: 13px; line-height: 1.25; }
+  .figmap .maplay .nm { white-space: normal; overflow-wrap: anywhere; }
+  .figmap .mkacts { flex: 1 1 100%; margin-left: 0; }
+  .figmap .mkacts .figexp { flex: 1; justify-content: center; }
+}
+@media (prefers-reduced-motion: reduce) { .figmap .mark, .figmap .mapdots g, .figmap .maplay .ck { transition: none; } }
 /* Markers: a 24px button each (a finger's target) around the shape; an NPC a blue circle, a
    spawn area a gold diamond. The map is the same picture in both themes, so their colors are fixed. */
 .figmap .mark { position: absolute; display: grid; place-items: center; width: 24px; height: 24px; margin: -12px 0 0 -12px; padding: 0;
   border: 0; border-radius: 50%; background: none; cursor: pointer; }
-.figmap .mark::before, .figmap .mk { content: ''; display: block; flex: none; width: 12px; height: 12px; background: #f2c14e;
-  border: 2px solid #000b; box-shadow: 0 0 0 1px #fffb; transition: transform .12s; }
-.figmap .mark.npc::before, .figmap .mk.npc { border-radius: 50%; background: #6fc3ff; }
-.figmap .mark.mob::before, .figmap .mk.mob { width: 11px; height: 11px; border-radius: 1px; transform: rotate(45deg); }
+.figmap .mark::before, .figmap .mk { content: ''; display: block; flex: none; width: 9px; height: 9px; background: #f2c14e;
+  border: 1.5px solid rgba(0, 0, 0, .55); box-shadow: 0 0 0 1px rgba(255, 255, 255, .5); transition: transform .12s; }
+.figmap .mark.npc::before, .figmap .mk.npc { border-radius: 50%; background: rgba(111, 195, 255, .9); }
+.figmap .mark.mob::before, .figmap .mk.mob { width: 8px; height: 8px; border-radius: 1px; transform: rotate(45deg); background: rgba(242, 193, 78, .85); }
 .figmap .mark.npc { z-index: 1; }
 .figmap .mark:hover, .figmap .mark.on, .figmap .mark.hl, .figmap .mark:focus-visible { z-index: 2; }
 .figmap .mark:hover::before, .figmap .mark.on::before, .figmap .mark.hl::before { transform: scale(1.5); }
@@ -291,6 +357,90 @@ a.pill:hover, button.pill:hover { color: var(--text); border-color: var(--line-2
 .figmap .mark.hl::before { box-shadow: 0 0 0 2px #fff, 0 0 0 4px #000c; }
 .figmap .mark:focus-visible { box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--accent); }
 .figmap.hide-npc .mark.npc, .figmap.hide-mob .mark.mob { display: none; }
+/* Landmarks (bosses, statues, dungeons, exits): the marks meant to be found at a glance, so heavier
+   than the many small spots and drawn over them. A see-through fill in their color with a dark core
+   on the exact spot, a solid ring, and a light outline that keeps them clear on dark and busy
+   ground. A boss a larger disc, a dungeon a rounded square, an exit or door a ring. */
+.figmap .mark.boss::before, .figmap .mk.boss { width: 14px; height: 14px; border-radius: 50%; border: 2px solid #b04808; box-shadow: 0 0 0 1.5px rgba(255, 250, 240, .9);
+  background: radial-gradient(circle, #7a3204 0 2.5px, rgba(240, 140, 40, .5) 3.5px); }
+.figmap .mark.statue::before, .figmap .mk.statue { width: 13px; height: 13px; border-radius: 50%; border: 2px solid #a32020; box-shadow: 0 0 0 1.5px rgba(255, 250, 240, .9);
+  background: radial-gradient(circle, #7a1414 0 2.5px, rgba(225, 80, 80, .45) 3.5px); }
+.figmap .mark.dgn::before, .figmap .mk.dgn { width: 13px; height: 13px; border-radius: 4px; border: 2px solid #5c2e96; box-shadow: 0 0 0 1.5px rgba(255, 250, 240, .9);
+  background: radial-gradient(circle, #3d1c70 0 2.5px, rgba(150, 100, 220, .45) 3.5px); }
+.figmap .mark.gate::before, .figmap .mk.gate { width: 12px; height: 12px; border-radius: 50%; border: 2.5px solid #0c7860; box-shadow: 0 0 0 1.5px rgba(255, 250, 240, .9);
+  background: radial-gradient(circle, #08503f 0 2px, rgba(40, 180, 140, .3) 3px); }
+.figmap .mark.boss, .figmap .mark.statue, .figmap .mark.dgn, .figmap .mark.gate { z-index: 3; }
+.figmap .mark.boss:hover, .figmap .mark.statue:hover, .figmap .mark.dgn:hover, .figmap .mark.gate:hover,
+.figmap .mark.boss.on, .figmap .mark.statue.on, .figmap .mark.dgn.on, .figmap .mark.gate.on { z-index: 4; }
+/* A place to go (a crafting station, a board, a mission entrance): a small amber square, named when
+   zoomed in. More (maze chests, housing boards, training dummies): a small grey dot. */
+.figmap .mark.place::before, .figmap .mk.place { width: 9px; height: 9px; border-radius: 2px; border: 1.5px solid rgba(122, 74, 12, .8); box-shadow: 0 0 0 1px rgba(255, 250, 240, .6);
+  background: radial-gradient(circle, #7a4a0c 0 1px, rgba(235, 170, 70, .4) 2px); }
+.figmap .mark.more::before, .figmap .mk.more { width: 6px; height: 6px; border-radius: 50%; border: 1px solid rgba(60, 60, 60, .6); box-shadow: none; background: rgba(150, 150, 150, .5); }
+.mapview.labels .mark.place .mlab { color: #6a3f08; font-weight: 600; }
+/* The game's area names: text only, centred on the area, like a printed map's; in the viewer only. */
+.figmap .mark.area { cursor: default; }
+.figmap .mark.area::before { display: none; }
+.figmap .mk.area { width: 12px; height: 12px; border: 0; box-shadow: none; background: none; }
+.figmap .mk.area::after { content: 'Aa'; font: italic 600 11px/12px Georgia, serif; color: var(--muted); }
+.figmap:not(.mapview) .mark.area { display: none; }
+.mapview.figmap .mark.area .mlab { display: block; left: 50%; transform: translate(-50%, -50%); margin: 0; font: italic 600 13px/1.2 Georgia, "Times New Roman", serif;
+  color: rgba(70, 52, 34, .9); text-shadow: 0 0 2px #fff8ee, 0 0 4px #fff8ee, 0 0 6px #fff8eecc; }
+.mapview .mark.area { z-index: 0; }
+.figmap.hide-place .mark.place, .figmap.hide-more .mark.more, .figmap.hide-area .mark.area { display: none; }
+/* A hidden statue's possible spots: small rings in the statues' red, quieter than the landmarks. */
+.figmap .mark.hstatue::before, .figmap .mk.hstatue { width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid rgba(163, 32, 32, .75); box-shadow: 0 0 0 1px rgba(255, 250, 240, .6);
+  background: radial-gradient(circle, #7a1414 0 1px, rgba(225, 80, 80, .25) 2px); }
+.figmap.hide-hstatue .mark.hstatue { display: none; }
+.mapview.labels .mark.hstatue .mlab { color: #7a1616; font-weight: 600; }
+/* A fishing spot: a small cyan oval (fish-shaped), apart from the NPCs' blue circles and the exits'
+   green rings. */
+.figmap .mark.fish::before, .figmap .mk.fish { width: 11px; height: 7px; border-radius: 50%; border: 1.5px solid rgba(8, 120, 150, .85); box-shadow: 0 0 0 1px rgba(255, 255, 255, .55);
+  background: radial-gradient(ellipse, #075e75 0 1px, rgba(34, 200, 230, .4) 2px); }
+.figmap .mark.gather::before, .figmap .mk.gather { width: 7px; height: 7px; border-radius: 2px; transform: rotate(45deg); border: 1px solid rgba(60, 110, 30, .65); box-shadow: none;
+  background: radial-gradient(circle, #33601a 0 1px, rgba(120, 180, 70, .3) 2px); }
+.figmap .mark.gather:hover::before, .figmap .mark.gather.on::before, .figmap .mark.gather.hl::before { transform: rotate(45deg) scale(1.5); }
+.figmap .mark.gather { z-index: 0; }
+.figmap.hide-fish .mark.fish, .figmap.hide-gather .mark.gather { display: none; }
+/* A metallurgy spot: a small magenta diamond on its box (the box a soft shape: mapDots' zones). */
+.figmap .mark.metal::before, .figmap .mk.metal { width: 8px; height: 8px; border-radius: 2px; transform: rotate(45deg); border: 1.5px solid rgba(138, 31, 98, .8); box-shadow: 0 0 0 1px rgba(255, 250, 240, .6);
+  background: radial-gradient(circle, #8a1f62 0 1px, rgba(214, 80, 160, .35) 2px); }
+.figmap .mark.metal:hover::before, .figmap .mark.metal.on::before, .figmap .mark.metal.hl::before { transform: rotate(45deg) scale(1.5); }
+.figmap .mapdots .metal .z { fill: #d650a0; fill-opacity: .26; stroke: #8a1f62; stroke-opacity: .55; stroke-width: 1px; vector-effect: non-scaling-stroke; }
+.mapview.labels .mark.metal .mlab { color: #6e1850; }
+.figmap.hide-metal .mark.metal, .figmap.hide-metal .mapdots .metal { display: none; }
+.figmap .mark.hl.boss::before, .figmap .mark.hl.statue::before, .figmap .mark.hl.dgn::before, .figmap .mark.hl.gate::before, .figmap .mark.hl.fish::before { box-shadow: 0 0 0 2px #fff, 0 0 0 4px #000c; }
+/* Names beside the markers, in the viewer once zoomed in: dark ink with a light halo, readable on
+   the map's light and dark parts alike. */
+.figmap .mark .mlab { display: none; position: absolute; left: 100%; top: 50%; transform: translateY(-50%); margin-left: 0; white-space: nowrap; text-align: left;
+  font: 700 12.5px/1.2 system-ui, sans-serif; color: #1e1a14; pointer-events: none;
+  text-shadow: 0 0 2px #fff, 0 0 3px #fff, 0 0 5px #fffc, 0 0 7px #fff9; }
+.mapview.labels .mark .mlab { display: block; }
+.mapview.labels .mark.statue .mlab { color: #7a1616; }
+.mapview.labels .mark.dgn .mlab { color: #3d1c70; }
+.mapview.labels .mark.gate .mlab { color: #0a4d3e; }
+.mapview.labels .mark.boss .mlab { color: #6e2c04; }
+/* Spots (mapDots): an SVG the shape of the picture over it, scaling with it. Per kind a soft halo
+   (the L-Rod's reach) and a small core: chests red, hidden dungeons purple, other relics amber. */
+.figmap .mapdots { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+.mapview .mvpic .mapdots { width: 100%; height: 100%; }
+.figmap .mapdots .h { opacity: .24; }
+.figmap .mapdots .c { opacity: .85; }
+.figmap .mapdots .chest .h { fill: #e04a4a; }
+.figmap .mapdots .chest .c { fill: #8e1b1b; }
+.figmap .mapdots .ruin .h { fill: #9a63d8; }
+.figmap .mapdots .ruin .c { fill: #4b2386; }
+.figmap .mapdots .relic .h { fill: #e0a838; }
+.figmap .mapdots .relic .c { fill: #7a5a12; }
+.figmap .mk.chest, .figmap .mk.ruin, .figmap .mk.relic { width: 12px; height: 12px; border: 0; border-radius: 50%; box-shadow: none; }
+.figmap .mk.chest { background: radial-gradient(circle, #8e1b1b 0 2px, rgba(224, 74, 74, .4) 3px); }
+.figmap .mk.ruin { background: radial-gradient(circle, #4b2386 0 2px, rgba(154, 99, 216, .4) 3px); }
+.figmap .mk.relic { background: radial-gradient(circle, #7a5a12 0 2px, rgba(224, 168, 56, .4) 3px); }
+.figmap.hide-boss .mark.boss, .figmap.hide-statue .mark.statue, .figmap.hide-dgn .mark.dgn, .figmap.hide-gate .mark.gate,
+.figmap.hide-chest .mapdots .chest, .figmap.hide-ruin .mapdots .ruin, .figmap.hide-relic .mapdots .relic { display: none; }
+/* A popup's facts, one per line, each led by what it answers. */
+.figmap .mappop .ln { margin-top: 3px; }
+.figmap .mappop .ld { color: var(--muted); }
 /* A marker's popup, beside it, its notch pointing at it (--ax). */
 .figmap .mappop { position: absolute; z-index: 5; width: max-content; min-width: 150px; padding: 9px 32px 10px 12px; font-size: 13px; line-height: 1.45;
   background: var(--surface); color: var(--text); border: 1px solid var(--line-2); border-radius: var(--r); box-shadow: var(--shadow-md); }
@@ -317,6 +467,14 @@ a.pill:hover, button.pill:hover { color: var(--text); border-color: var(--line-2
 .mapview .mvtitle { flex: 1 1 auto; min-width: 0; font: 400 19px/1.2 var(--display); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mapview .mvtools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
 .mapview .mvzoom { display: flex; align-items: center; gap: 4px; }
+/* Layers: the page's legend in a panel under its button. */
+.mapview .mvlayers { position: relative; }
+.mapview .mvbtn.mvlaybtn { display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; }
+.mapview .mvlaybtn svg.i { width: 16px; height: 16px; }
+.mapview .mvbtn.mvlaybtn[aria-expanded="true"] { background: var(--hover); }
+.mapview .mvlaypop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 7; width: min(740px, calc(100vw - 24px)); max-height: min(70vh, 560px);
+  overflow-y: auto; margin: 0; background: var(--surface); border-color: var(--line-2); box-shadow: var(--shadow-md); }
+.mapview .mvlaypop[hidden] { display: none; }
 .mapview .mvbtn { display: inline-grid; place-items: center; min-width: 36px; height: 36px; padding: 0; border: 1px solid var(--line-2);
   border-radius: var(--r-sm); background: var(--surface); color: var(--text); font-size: 20px; line-height: 1; cursor: pointer; }
 .mapview .mvbtn:hover { background: var(--hover); }
@@ -324,7 +482,7 @@ a.pill:hover, button.pill:hover { color: var(--text); border-color: var(--line-2
 .mapview .mvbtn[aria-disabled="true"] { opacity: .4; cursor: default; background: var(--surface); }
 .mapview .mvlvl { min-width: 40px; text-align: center; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .mapview .mvx { order: 3; }
-.mapview .mvstage { position: relative; flex: 1; min-height: 0; overflow: hidden; overflow: clip; touch-action: none; user-select: none;
+.mapview .mvstage { position: relative; z-index: 1; flex: 1; min-height: 0; overflow: hidden; overflow: clip; touch-action: none; user-select: none;
   -webkit-user-select: none; background: var(--sunken); cursor: grab; border-radius: 0; }
 .mapview .mvstage:focus-visible { box-shadow: inset 0 0 0 3px color-mix(in srgb, var(--accent) 45%, transparent); }
 .mapview .mvstage.moving { cursor: grabbing; }
@@ -340,6 +498,26 @@ a.pill:hover, button.pill:hover { color: var(--text); border-color: var(--line-2
 .mapview .mvload.err::before { display: none; }
 .mapview .mvstage.ready .mvload { display: none; }
 .mapview .mappop .mpin { max-height: min(50vh, 420px); }
+/* Find on the map: the box, its list of matches (layer marker, name, layer), and the map while it
+   searches (matches bright, the rest faded). */
+.mapview .mvfind { position: relative; }
+.mapview .mvq { width: 220px; height: 36px; padding: 0 10px; border: 1px solid var(--line-2); border-radius: var(--r-sm); background: var(--surface); color: var(--text); font-size: 14px; }
+.mapview .mvq:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.mapview .mvres { position: absolute; left: 0; top: calc(100% + 4px); z-index: 6; width: max(100%, 320px); max-height: min(60vh, 420px); overflow-y: auto; padding: 4px;
+  background: var(--surface); border: 1px solid var(--line-2); border-radius: var(--r); box-shadow: var(--shadow-md); }
+.mapview .mvhit { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 34px; padding: 4px 8px; border: 0; border-radius: var(--r-sm); background: none;
+  color: var(--text); font-size: 13px; text-align: left; cursor: pointer; }
+.mapview .mvhit span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mapview .mvhit small { color: var(--muted); font-size: 12px; white-space: nowrap; }
+.mapview .mvhit em { display: block; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-size: 12px; font-style: normal; }
+.mapview .mvhit:hover, .mapview .mvhit[aria-selected="true"] { background: var(--hover); }
+.mapview .mvmore { padding: 6px 8px; color: var(--muted); font-size: 12px; }
+.mapview.searching .mark:not(.match) { opacity: .2; }
+.mapview.searching .mapdots { opacity: .35; }
+.mapview.searching .mark.match { z-index: 5; }
+.figmap .mappop .mvlink { display: block; margin-top: 8px; font-size: 12px; }
+.figmap .mappop .mvlinkbox { display: block; width: 100%; margin-top: 8px; font-size: 12px; }
+@media (max-width: 760px) { .mapview .mvq { width: 100%; } .mapview .mvfind { flex: 1 1 100%; } }
 @keyframes mvspin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .mapview .mvload::before { animation: none; } .figmap .mark::before { transition: none; } }
 /* A phone: the title and close on top, the switches under them; the zoom buttons float over the
@@ -348,6 +526,7 @@ a.pill:hover, button.pill:hover { color: var(--text); border-color: var(--line-2
   .mapview .mvbar { padding: 6px 10px; gap: 6px 10px; }
   .mapview .mvx { order: 1; }
   .mapview .mvtools { order: 2; flex: 1 1 100%; }
+  .mapview .mvlaypop { position: fixed; left: 10px; right: 10px; top: auto; bottom: calc(10px + env(safe-area-inset-bottom, 0px)); width: auto; max-height: 62vh; }
   .mapview .mvtitle { font-size: 17px; }
   .mapview .mvzoom { position: fixed; right: 12px; bottom: calc(14px + env(safe-area-inset-bottom, 0px)); flex-direction: column; gap: 2px; padding: 4px;
     background: var(--surface); border: 1px solid var(--line-2); border-radius: var(--r); box-shadow: var(--shadow-md); }
@@ -364,6 +543,17 @@ details.vfold > summary::before { content: '›'; display: inline-block; width: 
 details.vfold[open] > summary::before { transform: rotate(90deg); }
 details.vfold > summary:focus-visible { outline: 2px solid var(--gold-text); outline-offset: 2px; border-radius: var(--r-sm); }
 details.vfold .vfoldbody { margin-top: 4px; padding-left: .8em; }
+/* A column whose lines never break (a table's nowrap option): the others wrap to make room. */
+table.t td.keep .vline, table.t td.keep { white-space: nowrap; }
+/* A table that never scrolls sideways (fit): its long columns wrap rather than holding a minimum width. */
+table.t.fit td.long { min-width: 0; }
+/* Steps in a cell: numbered, a gap between them; the number starts at the cell's edge, in line with
+   plain text, and wrapped lines line up after it. */
+ol.vsteps { margin: 0; padding: 0; list-style: none; counter-reset: vstep; }
+ol.vsteps > li { display: grid; grid-template-columns: auto 1fr; column-gap: .45em; line-height: 1.5; counter-increment: vstep; }
+ol.vsteps > li::before { content: counter(vstep) "."; color: var(--gold-text); font-weight: 600; }
+ol.vsteps > li + li { margin-top: 10px; }
+ol.vsteps + .vline { margin-top: 10px; }
 .vline.rule { padding: 6px 0; }
 .vline.rule + .vline.rule { border-top: 1px solid var(--line-2); }
 .vtag { display: inline-block; font-size: 11px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--gold-text);
@@ -539,10 +729,40 @@ table.t td.id.copy:hover .idchip { color: var(--accent-text); background: var(--
 .tablebox { border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); overflow: hidden; box-shadow: var(--shadow-sm); }
 /* Tables scroll inside their box, so the header row can stick to its top. */
 .scroll { overflow: auto; max-width: 100%; max-height: calc(100vh - var(--top) - 32px); overscroll-behavior-x: contain; }
-/* A page with capTables (NPC pages: shops, gifts, upgrades, quests): each table is a short box that
-   scrolls, so one long list doesn't push the rest of the page away. The header stays put. */
-.capt .tablebox .scroll { max-height: min(420px, calc(100vh - var(--top) - 32px)); }
+/* Every table on an entry's page (never a list, category or subcategory page's own table) is a box a
+   little over half the screen tall that scrolls, so one long table doesn't push the rest away. */
+.sec .tablebox .scroll { max-height: calc((100vh - var(--top) - 32px) * .5625); }
 table.t { width: 100%; border-collapse: collapse; font-size: 14px; }
+/* Stats by rank: a column per rank, a row per stat, equal neighbouring cells merged. A grid of thin
+   lines, values centred; the stat names stay put while it scrolls sideways; the header has the rank
+   groups (Novice, Rank F – A, Rank 9 – 1, Dan) over the ranks. A rule above each part (cost, effect,
+   fixed values); a dash where a rank has nothing. */
+.rstats { overflow-x: auto; max-width: 100%; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); box-shadow: var(--shadow-sm);
+  overscroll-behavior-x: contain; }
+.rstats:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.rstats + .rstats { margin-top: var(--s3); }
+.rstats table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13px; font-variant-numeric: tabular-nums; }
+.rstats th, .rstats td { padding: 7px 6px; border-bottom: 1px solid var(--line); border-left: 1px solid var(--line); text-align: center; }
+.rstats thead th { white-space: nowrap; }
+.rstats td { min-width: 28px; }
+.rstats thead th { background: var(--surface-2); color: var(--label); font-size: 12px; font-weight: 650; }
+.rstats thead tr.rg th { padding: 5px 9px; color: var(--muted); font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; }
+.rstats .rl { position: sticky; left: 0; z-index: 1; width: 160px; min-width: 160px; max-width: 160px; border-left: 0; background: var(--surface); text-align: left;
+  font-weight: 600; color: var(--text-2); white-space: normal; box-shadow: 1px 0 0 var(--line); }
+.rstats thead .rl { background: var(--surface-2); color: var(--label); }
+.rstats td.nil { color: var(--muted); }
+.rstats td.ge { border-left-color: var(--line-2); }
+.rstats tbody tr:last-child > * { border-bottom: 0; }
+.rstats tr.sep > * { border-top: 2px solid var(--line-2); }
+.rstats tbody tr:hover > td, .rstats tbody tr:hover > th { background: var(--hover); }
+/* The rank column under the pointer (app.js drawRankStats); a rank's header opens its card under Ranks. */
+.rstats [data-a].col { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.rstats tbody tr:hover > td.col { background: color-mix(in srgb, var(--accent) 20%, transparent); }
+.rstats thead tr.rc th[data-a] { cursor: pointer; }
+.rstats thead tr.rc th[data-a].col { color: var(--accent-text); }
+.rsnote { margin: 6px 2px 0; font-size: 12.5px; color: var(--muted); }
+.rnone { margin: var(--s2) 0 0; font-size: 13.5px; }
+@media (max-width: 600px) { .rstats .rl { width: 112px; min-width: 112px; max-width: 112px; } .rstats th, .rstats td { padding: 6px 7px; } }
 .t th { position: sticky; top: 0; z-index: 2; text-align: left; font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase;
   color: var(--muted); padding: 10px 12px; background: var(--surface-2); box-shadow: 0 1px 0 var(--line); white-space: nowrap; }
 .t th.s { cursor: pointer; user-select: none; }
@@ -568,9 +788,18 @@ table.t { width: 100%; border-collapse: collapse; font-size: 14px; }
 table.t td.ptg { display: none; }
 .t td.nm a:hover { color: var(--accent-hover); text-decoration: underline; text-underline-offset: 2px; }
 .t td.nm small { display: block; color: var(--muted); font-size: 12px; }
+/* A list whose Name column is narrow (nameWidth: the Manuals list): long names wrap, the rest gets the room. */
+.t th.nmh.nmfix, .t td.nm.nmfix { width: 200px; min-width: 200px; max-width: 200px; white-space: normal; }
 .t td.nw { white-space: nowrap; }
 .t td { overflow-wrap: break-word; }
 .t td.long { min-width: 10em; }
+/* A value on its own (a set effect's effect): its main line set off, the details under it quieter. */
+.fxval > .vline:first-child { font-weight: 600; font-size: 15.5px; }
+.fxval > .vline + .vline { margin-top: 2px; }
+/* A list's wide column (an enchant's effects): room first, so its lines don't wrap into a narrow strip. */
+.t th.cwide, .t td.cwide { min-width: 22em; }
+.t th.cwide { width: 38%; } /* and the larger share of any room left over */
+@media (max-width: 760px) { .t th.cwide, .t td.cwide { min-width: 14em; } }
 .tmore { padding: 10px 12px; border-top: 1px solid var(--line); }
 .rng { display: flex; align-items: center; gap: 10px; justify-content: flex-end; white-space: nowrap; }
 .rng .bar { position: relative; width: 84px; height: 6px; border-radius: 3px; background: var(--surface-2); flex: none;
@@ -660,11 +889,79 @@ a.gcard:hover { border-color: color-mix(in srgb, var(--accent) 55%, var(--line))
 .body { min-width: 0; }
 .lead { font-size: 17px; line-height: 1.6; color: var(--text-2); margin: 0 0 var(--s6); padding-left: var(--s4);
   border-left: 2px solid var(--gold-line); white-space: pre-line; overflow-wrap: anywhere; }
-.sec { margin-bottom: var(--s6); min-width: 0; scroll-margin-top: calc(var(--top) + 12px); }
+/* A clamped description (a skill's: leadClamp): two lines, then More. */
+.lead.clamp:not(.open) .lt { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.lead .lmore { margin-top: 4px; font-size: 13.5px; }
+/* A page section is a card: one bordered unit per section, so where one ends and the next begins is
+   plain at a glance. Its heading is a bar across the top that stays in view (sticky, under the top bar)
+   while the card scrolls past, so a reader deep in a long table still sees which section it's in. */
+.sec { margin-bottom: var(--s5); min-width: 0; scroll-margin-top: calc(var(--top) + 12px);
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); box-shadow: var(--shadow-sm); }
 .wide-secs { margin-top: var(--s2); min-width: 0; } /* sections with wide: true, below the article and infobox */
-.sec > h2 { display: flex; align-items: center; gap: var(--s3); margin-bottom: var(--s4); }
-.sec > h2::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+.sec > h2 { display: flex; align-items: center; gap: var(--s3); margin: 0; padding: 12px 18px;
+  position: sticky; top: var(--top); z-index: 5; font-size: 20px;
+  background: var(--surface-2); border-bottom: 1px solid var(--line); border-radius: var(--r-md) var(--r-md) 0 0; }
+/* A section's tip: an (i) after its heading, its note in a bubble on hover, tap or focus. */
+.htip { position: relative; display: inline-grid; place-items: center; width: 22px; height: 22px; color: var(--muted); cursor: help; border-radius: 50%; }
+.htip svg { width: 16px; height: 16px; }
+.htip:hover, .htip:focus-visible { color: var(--text); }
+.htip:hover::after, .htip:focus::after { content: attr(data-tip); position: absolute; left: 0; top: calc(100% + 6px); z-index: 20; width: max-content; max-width: 280px;
+  padding: 8px 10px; border-radius: var(--r-sm); background: var(--surface); border: 1px solid var(--line-2); box-shadow: var(--shadow-md);
+  font: 400 13px/1.45 var(--font); color: var(--text); letter-spacing: 0; text-transform: none; white-space: normal; }
 .sec > h2 .orn-d { width: 7px; height: 7px; transform: rotate(45deg); background: var(--gold); flex: none; border-radius: 1px; }
+.secbody { --pad: 18px; padding: var(--pad); min-width: 0; }
+/* When the info box is taller than the page's own sections (an item with only a 3D model above the
+   wide sections), the last section stretches down to meet it, and a 3D stage in it grows to fill: no
+   gap before the sections below. A longer left column is unaffected. */
+.article:not(.solo) > .body { align-self: stretch; display: flex; flex-direction: column; }
+.article:not(.solo) > .body > .sec:last-child { flex: 1 1 auto; display: flex; flex-direction: column; margin-bottom: 0; }
+.article:not(.solo) > .body > .sec:last-child > .secbody { flex: 1 1 auto; display: flex; flex-direction: column; }
+.article:not(.solo) > .body > .sec:last-child > .secbody > .blk:last-child:has(> .stage) { flex: 1 1 auto; display: flex; flex-direction: column; }
+.article:not(.solo) > .body > .sec:last-child > .secbody > .blk:last-child > .stage { flex: 1 1 auto; }
+/* One column (narrow screens): the description first, then the info box, then the rest in order (the 3D
+   model, the item's numbers, the sections). The body's parts join the column so the box can sit among them. */
+@media (max-width: 1100px) {
+  .article:not(.solo) { display: flex; flex-direction: column; align-items: stretch; gap: 0; }
+  .article:not(.solo) > .body { display: contents; }
+  .article:not(.solo) > .aside { order: -1; margin-bottom: var(--s5); }
+  .article:not(.solo) > .body > .sec:last-child { display: block; }
+}
+/* Inside a section: a sub-heading reads as one (sentence case, the text's own colour), not like the
+   small uppercase labels of table columns and fields, and it gets room above it. */
+.secbody .blk > h3 { text-transform: none; letter-spacing: 0; font-size: 15px; font-weight: 600; color: var(--text); margin-bottom: var(--s2);
+  padding-left: 10px; border-left: 3px solid var(--gold); line-height: 1.25; }
+.secbody > .blk + .blk { margin-top: var(--s6); }
+/* The boxes inside a card are quieter than the card: no shadow, a lighter edge. */
+.secbody .tablebox, .secbody details.more, .secbody .fml { box-shadow: none; }
+/* A fold on its own in a section is a row of the card, edge to edge (an accordion), not a box inside
+   the card's padding: a section of only folds is its header bar and one line per fold. Rows after
+   other content, or after each other, are set off by a line. */
+.secbody > .blk:has(> details.more:only-child) { margin-left: calc(-1 * var(--pad)); margin-right: calc(-1 * var(--pad)); }
+.secbody > .blk:has(> details.more:only-child):first-child { margin-top: calc(-1 * var(--pad)); }
+.secbody > .blk:has(> details.more:only-child):last-child { margin-bottom: calc(-1 * var(--pad)); }
+.secbody > .blk:has(> details.more:only-child) + .blk:has(> details.more:only-child) { margin-top: 0; }
+.secbody > .blk > details.more:only-child { border: 0; border-radius: 0; padding: 0; margin: 0; }
+.secbody > .blk:not(:first-child) > details.more:only-child { border-top: 1px solid var(--line); }
+.secbody > .blk > details.more:only-child > summary { padding: 13px var(--pad); }
+.secbody > .blk > details.more:only-child > summary:hover { background: var(--hover); }
+.secbody > .blk > details.more:only-child > .morebody { padding: 2px var(--pad) 12px; }
+/* A note goes with the block above it (a table's "chances are per kill"), close under it. */
+.secbody > .blk + .blk:has(> .note:only-child) { margin-top: var(--s3); }
+.secbody > .blk:last-child > details.more:only-child > summary { border-radius: 0 0 var(--r-md) var(--r-md); }
+.secbody > .blk:last-child > details.more[open]:only-child > summary { border-radius: 0; }
+/* A fold's count, a badge at the right of its row. */
+details.more > summary .cnt { margin-left: auto; padding: 1px 9px; border-radius: 999px; font-size: 12px; font-weight: 600;
+  color: var(--text-2); background: var(--surface-2); border: 1px solid var(--line); }
+@media (max-width: 600px) {
+  .sec > h2 { padding: 10px 14px; font-size: 18px; }
+  .secbody { --pad: 14px; }
+  /* A two-column table (three or more turn into cards here) fits the card: its long cells wrap
+     rather than holding a minimum width that pushes the table past the card's edge. */
+  .secbody .t td.long { min-width: 0; }
+  .secbody .t th { white-space: normal; }
+  /* Room inside the card: tighter cells, and a folded box's own padding less. */
+  .secbody .t th, .secbody .t td { padding-left: 8px; padding-right: 8px; }
+}
 .blk + .blk { margin-top: var(--s5); }
 .blk > h3:first-child { margin-top: 0; }
 .kv { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 var(--s6); margin: 0; }
@@ -675,6 +972,10 @@ a.gcard:hover { border-color: color-mix(in srgb, var(--accent) 55%, var(--line))
 .kv dt { color: var(--muted); flex: none; max-width: 50%; }
 .kv dd { margin: 0; font-weight: 600; text-align: right; min-width: 0; overflow-wrap: anywhere; }
 .kv.one dt { flex: 0 1 auto; max-width: 40%; }
+/* A sentence-long value: under its label, read like text. */
+.kv > div.prose { flex-direction: column; gap: 3px; grid-column: 1 / -1; }
+.kv > div.prose dt { max-width: none; }
+.kv > div.prose dd { text-align: left; font-weight: 400; line-height: 1.55; color: var(--text); }
 .kv .gold, .infobox .gold { color: var(--gold-text); }
 .txt p { margin: 0 0 var(--s3); white-space: pre-line; overflow-wrap: anywhere; }
 .txt p:last-child { margin-bottom: 0; }
@@ -684,6 +985,30 @@ a.gcard:hover { border-color: color-mix(in srgb, var(--accent) 55%, var(--line))
 .ticks li svg.i { width: 15px; height: 15px; color: var(--good); }
 .ticks.no li svg.i { color: var(--warn); }
 .ticks li .dia { width: 6px; height: 6px; margin: 0 3px; transform: rotate(45deg); background: var(--gold); border-radius: 1px; flex: none; }
+/* Calculations (kind 'formulas'): one card each, what's worked out above the working. */
+.fmls { display: grid; gap: 10px; }
+.fml { padding: 10px 14px 11px; border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: var(--r-sm);
+  background: var(--surface-2); min-width: 0; }
+.fml .fn { font-size: 11.5px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin-bottom: 3px; }
+.fml .fx { font-size: 14.5px; line-height: 1.6; color: var(--text); overflow-wrap: anywhere; }
+.fml .vtag, ul.lst .vtag { margin-left: 8px; vertical-align: 1px; }
+/* A sum at a glance (kind 'sum'): tiles joined by + and =. */
+.sumrow { display: flex; align-items: stretch; gap: var(--s2); flex-wrap: wrap; }
+.sumt { flex: 1 1 150px; display: flex; flex-direction: column; gap: 4px; padding: 12px 14px; border: 1px solid var(--line);
+  border-radius: var(--r); background: var(--surface-2); min-width: 0; }
+.sumt .sl { font-size: 11.5px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.sumt b { font-size: 19px; font-weight: 650; color: var(--text); line-height: 1.25; }
+.sumt small { font-size: 12.5px; color: var(--text-2); line-height: 1.45; }
+.sumt.res { border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); background: color-mix(in srgb, var(--accent) 8%, var(--surface-2)); }
+.sumrow .op { align-self: center; font-size: 20px; font-weight: 600; color: var(--muted); flex: none; }
+.sumfoot { margin: var(--s2) 0 0; font-size: 13px; color: var(--muted); }
+@media (max-width: 640px) { .sumrow { flex-direction: column; } .sumrow .op { align-self: center; line-height: 1; } }
+/* A checklist of longer items (a list with an icon). */
+ul.checks { margin: 0; padding: 0; list-style: none; display: grid; gap: 10px; }
+ul.checks li { display: flex; gap: 10px; align-items: flex-start; line-height: 1.55; overflow-wrap: anywhere; }
+ul.checks li svg.i { width: 16px; height: 16px; flex: none; margin-top: 3px; color: var(--good); }
+ul.checks.no li svg.i { color: var(--warn); }
+ul.lst li b, ul.checks li b { color: var(--text); font-weight: 600; }
 ul.lst { margin: 0; padding-left: 20px; }
 ul.lst li { margin: 4px 0; overflow-wrap: anywhere; }
 ul.lst li::marker { color: var(--gold); }
@@ -697,7 +1022,6 @@ ol.lst.steps li::marker { color: var(--gold-text); font-weight: 600; }
 .note.warn { background: var(--warn-soft); }
 .note.warn svg.i { color: var(--warn); }
 .more { margin-top: var(--s3); }
-.sec .tablebox { box-shadow: none; }
 
 /* 3D stage: the data source's embed draws inside (a button, then its viewer). */
 .stage { position: relative; min-height: 260px; border-radius: var(--r-lg); border: 1px solid var(--line); overflow: hidden;
@@ -720,16 +1044,18 @@ ol.lst.steps li::marker { color: var(--gold-text); font-weight: 600; }
 .stage .model3d { color: var(--muted); font-size: 13.5px; max-width: 100%; }
 .stage .model3d:empty { display: none; }
 /* open: the viewer fills the stage, its controls in a pill toolbar along the top edge */
-.stage:has(.mwv) { display: block; padding: 0; min-height: 0; text-align: left; }
+/* (a flex column down to the view, so a stage stretched beside a taller infobox stretches the view too) */
+.stage:has(.mwv) { display: flex; flex-direction: column; align-items: stretch; padding: 0; min-height: 0; text-align: left; }
 .stage:has(.mwv)::after, .stage:has(.mwv) .cube, .stage:has(.mwv) .cap { display: none; }
-.stage:has(.mwv) .embed { display: block; position: static; }
+.stage:has(.mwv) .embed { display: flex; flex-direction: column; align-items: stretch; flex: 1 1 auto; position: static; }
+.stage:has(.mwv) .model3d, .stage .mwv { display: flex; flex-direction: column; flex: 1 1 auto; }
 .stage:has(.mwv) .embed > .btn { position: absolute; right: 12px; bottom: 12px; z-index: 4; height: 32px; padding: 0 12px; font-size: 13px;
   background: var(--surface); border-color: var(--line-2); color: var(--text); }
 .stage:has(.mwv) .embed > .btn::before { display: none; }
 .stage:has(.mwv) .embed > .btn:hover { border-color: var(--accent); color: var(--accent-text); background: var(--surface); }
 .stage .mwv { position: relative; gap: 0; min-height: 0; color: var(--text); }
 .stage .mwv-bar { position: absolute; z-index: 3; top: 12px; left: 12px; max-width: calc(100% - 24px); padding: 6px 12px; gap: 6px 12px;
-  border-radius: 999px; border: 1px solid var(--line); background: color-mix(in srgb, var(--surface) 92%, transparent); box-shadow: var(--shadow-sm);
+  border-radius: 18px; border: 1px solid var(--line); background: color-mix(in srgb, var(--surface) 92%, transparent); box-shadow: var(--shadow-sm);
   font-size: 12.5px; color: var(--text-2); }
 .stage .mwv-bar:empty { display: none; }
 .stage .mwv-bar select, .stage .mwv-bar button { background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--r); padding: 2px 8px; color: var(--text); }
@@ -748,9 +1074,11 @@ ol.lst.steps li::marker { color: var(--gold-text); font-weight: 600; }
 
 /* infobox */
 .aside { position: sticky; top: calc(var(--top) + var(--s5)); display: flex; flex-direction: column; gap: var(--s4); min-width: 0; }
-.infobox { border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface); overflow: hidden; box-shadow: var(--shadow-md); }
+/* The info box matches the section cards beside it: the same edge, corners and shadow, and its picture
+   on the cards' header colour (a faint gold glow behind it), not a darker panel of its own. */
+.infobox { border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); overflow: hidden; box-shadow: var(--shadow-sm); }
 .infobox .art { position: relative; display: grid; place-items: center; border-bottom: 1px solid var(--line); padding: var(--s4);
-  background: radial-gradient(circle at 50% 45%, color-mix(in srgb, var(--gold) 12%, var(--surface)) 0%, var(--surface-2) 60%, var(--sunken) 100%); }
+  background: radial-gradient(circle at 50% 45%, color-mix(in srgb, var(--gold) 8%, var(--surface-2)) 0%, var(--surface-2) 70%); }
 .infobox .art.item { height: 280px; }
 .infobox .art.skill { height: 180px; }
 .infobox .art.skill .ibox { width: 96px; height: 96px; border-radius: var(--r-lg); }
@@ -763,6 +1091,11 @@ ol.lst.steps li::marker { color: var(--gold-text); font-weight: 600; }
 .infobox dl > div:last-child { border-bottom: 0; }
 .infobox dt { color: var(--muted); flex: none; max-width: 48%; }
 .infobox dd { margin: 0; font-weight: 600; text-align: right; min-width: 0; overflow-wrap: anywhere; }
+/* A long value under its label, across the box. */
+.infobox dl > div.stack { flex-direction: column; gap: 3px; }
+.infobox dl > div.stack dt { max-width: none; }
+.infobox dl > div.stack dd { text-align: left; font-weight: 500; line-height: 1.45; }
+.infobox dl > div.stack dd .vline.divide + .vline.divide { margin-top: 3px; padding-top: 3px; }
 .infobox .more { display: block; margin: 0; padding: 10px var(--s4); border-top: 1px solid var(--line); font-size: 13.5px; background: var(--surface-2); }
 
 /* tabs (a skill's ranks per race) */
@@ -812,10 +1145,18 @@ ol.lst.steps li::marker { color: var(--gold-text); font-weight: 600; }
 .rcards { margin-bottom: var(--s5); }
 .rcards b { font-size: 19px; white-space: pre-line; }
 .rcards > div.full b, .rcards > div.wide b { font-size: 16px; }
-.rsub { margin-bottom: var(--s4); }
+/* The picked rank's panel: headed by the rank, its stat cards and its parts (description, effect,
+   training) inside, each part set off by a line so they read as that rank's sections. */
+.rpanel { margin: var(--s4) 0; border: 1px solid var(--line); border-radius: var(--r-md); background: color-mix(in srgb, var(--surface-2) 45%, var(--surface)); }
+.rpanel-h { padding: 9px 16px; border-bottom: 1px solid var(--line); background: var(--surface-2); border-radius: var(--r-md) var(--r-md) 0 0;
+  font: 600 15px/1.3 var(--font); color: var(--gold-text); }
+.rpanel-b { padding: 16px; }
+.rpanel .rcards { margin-bottom: 0; }
+.rsub { margin-top: var(--s4); }
+.rsub > .blk + .blk { margin-top: var(--s4); padding-top: var(--s4); border-top: 1px solid var(--line); }
+.rsub > .blk + .blk:has(> .note:only-child) { margin-top: var(--s3); padding-top: 0; border-top: 0; } /* a note goes with the part above it */
 .rsub .blk h3 { margin-bottom: var(--s2); }
-/* A skill rank's effect: one size for short and long effects alike. */
-.effect { font: 19px/1.4 var(--display); color: var(--text); }
+@media (max-width: 600px) { .rpanel-b { padding: 12px; } }
 .ranks > .linkbtn { margin-top: var(--s2); }
 .rtable { margin-top: var(--s3); }
 .ranks tr.on td { background: var(--gold-soft); }
@@ -946,9 +1287,13 @@ ol.lst.steps li::marker { color: var(--gold-text); font-weight: 600; }
   .statbar { grid-template-columns: 1fr 1fr; margin-bottom: var(--s5); }
   .statbar > div.wide { grid-column: 1 / -1; }
   .statbar b { font-size: 18px; }
-  .infobox { display: grid; grid-template-columns: 116px minmax(0, 1fr); }
-  .infobox .art { height: auto; min-height: 100%; border-bottom: 0; border-right: 1px solid var(--line); padding: var(--s2); }
-  .infobox .art.item, .infobox .art.skill { height: auto; }
+  /* The picture above the details, its own height: a big icon (2x2 gloves) never spills into a narrow
+     side column over the text. */
+  .infobox { display: block; }
+  .infobox .art { height: auto; padding: var(--s3); overflow: hidden; }
+  .infobox .art.item { height: 252px; } /* its picture is drawn in a box up to 220px */
+  .infobox .art.skill { height: 120px; }
+  .infobox .art img, .infobox .art .foot { max-height: 100%; }
   .infobox .art.skill .ibox { width: 76px; height: 76px; }
   .infobox .art .sz { display: none; }
   .infobox > :only-child, .infobox > dl:first-child { grid-column: 1 / -1; }
@@ -990,12 +1335,20 @@ h3, .brand small, .nav-h, .tg-h, .t th, .kv dt, .tablab, .rgroup > span, .bcost 
 .filter:has(input:focus-visible), .facet:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; }
 .tabbar .tab:focus-visible { outline-offset: 1px; } /* a gap from the chosen tab's own fill, inside the bar */
 pre.formula { margin: 0; padding: 12px 14px; overflow-x: auto; background: var(--hover); border: 1px solid var(--line); border-radius: var(--r-sm);
-  font: 12.5px/1.6 var(--mono); color: var(--text); white-space: pre; }
+  font: 12.5px/1.6 var(--mono); color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; } /* wraps on a phone, indents kept */
 details.more { border: 1px solid var(--line); border-radius: var(--r-sm); padding: 0 14px; }
-details.more > summary { cursor: pointer; padding: 10px 0; font-weight: 600; color: var(--text-2); list-style: none; display: flex; align-items: center; gap: 8px; }
+/* A fold reads as a control: its chevron in a small button that turns when it opens, its name in the
+   text's colour, and "Show" / "Hide" in the link colour at the row's right end. */
+details.more > summary { cursor: pointer; padding: 10px 0; font-weight: 600; color: var(--text); list-style: none; display: flex; align-items: center; gap: 10px; }
 details.more > summary::-webkit-details-marker { display: none; }
-details.more > summary::before { content: '›'; display: inline-block; width: 1em; color: var(--gold-text); transition: transform .15s; }
+details.more > summary::before { content: '›'; flex: none; display: inline-grid; place-items: center; width: 22px; height: 22px; padding-bottom: 2px; box-sizing: border-box;
+  border: 1px solid var(--line-2); border-radius: 6px; background: var(--surface-2); color: var(--gold-text); font-size: 16px; line-height: 1; transition: transform .15s, border-color .15s; }
 details.more[open] > summary::before { transform: rotate(90deg); }
+details.more > summary::after { content: 'Show'; flex: none; font-size: 12.5px; font-weight: 600; color: var(--accent-text); }
+details.more[open] > summary::after { content: 'Hide'; }
+details.more > summary:not(:has(.cnt))::after { margin-left: auto; }
+details.more > summary:hover::before { border-color: var(--gold-text); }
+details.more > summary:hover::after { text-decoration: underline; text-underline-offset: 2px; }
 details.more > summary:focus-visible { outline: 2px solid var(--gold-text); outline-offset: 2px; border-radius: var(--r-sm); }
 details.more .morebody { padding-bottom: 12px; }
 /* Phones: a table of three or more columns shows each row as a card, one "column: value" line per
@@ -1011,6 +1364,11 @@ details.more .morebody { padding-bottom: 12px; }
   table.t.stack td:first-child { justify-content: flex-start; text-align: left; font-weight: 600; padding-bottom: 4px; }
   table.t.stack td:first-child::before { display: none; }
   table.t.stack td.blank { display: none; }
+  /* A long value (a sentence, steps) goes under its label, left-aligned like text, rather than wrapping
+     against the right edge. */
+  table.t.stack td.long:not(:first-child), table.t.stack td:has(ol.vsteps) { display: block; text-align: left; padding: 5px 0; }
+  table.t.stack td.long:not(:first-child)::before, table.t.stack td:has(ol.vsteps)::before { display: block; max-width: none; margin-bottom: 3px; }
+  table.t.stack td.long:not(:first-child) .cv, table.t.stack td:has(ol.vsteps) .cv { text-align: left; }
   /* phone-fold (a table's phone option): the lead columns first, the folded ones behind the row's button. */
   table.t.stack.phone-fold tr { display: flex; flex-direction: column; }
   table.t.stack.phone-fold td.pl { order: -1; }
@@ -1019,6 +1377,32 @@ details.more .morebody { padding-bottom: 12px; }
   table.t.stack.phone-fold td.ptg { display: flex; justify-content: flex-start; padding-top: 4px; }
   table.t.stack td .cv { min-width: 0; text-align: right; }
   table.t.stack td:first-child .cv { text-align: left; }
+}
+
+/* A table that never scrolls sideways (fit) turns into the phone cards when its own box is too narrow
+   for its columns (a narrow window with the menu showing, a split screen), whatever the window's width. */
+.tablebox:has(> .scroll > table.t.fit) { container: tbl / inline-size; }
+@container tbl (max-width: 680px) {
+  table.t.fit.stack, table.t.fit.stack tbody, table.t.fit.stack tr, table.t.fit.stack td { display: block; width: auto; }
+  table.t.fit.stack thead { display: none; }
+  table.t.fit.stack tr { padding: 8px 12px; border-bottom: 1px solid var(--line); }
+  table.t.fit.stack tbody tr:last-child { border-bottom: 0; }
+  table.t.fit.stack tbody tr:hover td { background: none; }
+  table.t.fit.stack td { display: flex; gap: 12px; justify-content: space-between; align-items: baseline; padding: 3px 0; border: 0; text-align: right; white-space: normal; }
+  table.t.fit.stack td::before { content: attr(data-label); flex: 0 0 auto; max-width: 45%; text-align: left; font-size: 12px; font-weight: 600; letter-spacing: .03em; color: var(--muted); }
+  table.t.fit.stack td:first-child { justify-content: flex-start; text-align: left; font-weight: 600; padding-bottom: 4px; }
+  table.t.fit.stack td:first-child::before { display: none; }
+  table.t.fit.stack td.blank { display: none; }
+  table.t.fit.stack td.long:not(:first-child), table.t.fit.stack td:has(ol.vsteps) { display: block; text-align: left; padding: 5px 0; }
+  table.t.fit.stack td.long:not(:first-child)::before, table.t.fit.stack td:has(ol.vsteps)::before { display: block; max-width: none; margin-bottom: 3px; }
+  table.t.fit.stack td.long:not(:first-child) .cv, table.t.fit.stack td:has(ol.vsteps) .cv { text-align: left; }
+  table.t.fit.stack.phone-fold tr { display: flex; flex-direction: column; }
+  table.t.fit.stack.phone-fold td.pl { order: -1; }
+  table.t.fit.stack.phone-fold td.pf { display: none; }
+  table.t.fit.stack.phone-fold tr.open td.pf:not(.blank) { display: flex; }
+  table.t.fit.stack.phone-fold td.ptg { display: flex; justify-content: flex-start; padding-top: 4px; }
+  table.t.fit.stack td .cv { min-width: 0; text-align: right; }
+  table.t.fit.stack td:first-child .cv { text-align: left; }
 }
 
 /* ---------- setting the wiki up from the game's files (boot.js) ---------- */
