@@ -24566,6 +24566,10 @@ THE SOFTWARE.
   // The single-file page opened in HTML preview: no files next to the page, data only in the browser.
   const HTML_PREVIEW = location.hostname === 'htmlpreview.github.io';
   const ZIP_NAME = 'MabiWiki-data.zip';
+  // The HTML preview puts <base href="<the raw file's URL>"> in the page so its own relative files load.
+  // This page has no files next to it there (the data is in the browser), and the base would send the
+  // wiki's #/... links to raw.githubusercontent.com instead of keeping them in the preview: drop it.
+  if (HTML_PREVIEW) for (const base of document.querySelectorAll('base')) base.remove();
 
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const fmt = n => Number(n || 0).toLocaleString('en-US');
