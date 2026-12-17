@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cwchar>
+#include <cwctype>
 #include <filesystem>
 #include <memory>
 #include <string>
@@ -11,6 +12,7 @@
 
 #include <Windows.h>
 #include <DbgHelp.h>
+#include <TlHelp32.h>
 
 #include <imgui.h>
 #include <Config.hpp>
@@ -48,6 +50,11 @@ namespace kanan {
     static bool g_isInstalled{ false };
     static bool g_isSehopKnown{ false };
     static bool g_isSehopOn{ false };
+
+    // Identity of this Kanan module (used to spot duplicate loaded Kanan DLLs).
+    static HMODULE g_selfModule{ nullptr };
+    static wchar_t g_selfPath[MAX_PATH]{};
+    static wchar_t g_selfBaseName[MAX_PATH]{};
 
     static unique_ptr<FunctionHook> g_terminateHook{};
     static MiniDumpWriteDumpFn g_miniDumpWriteDump{ nullptr };
@@ -107,7 +114,94 @@ namespace kanan {
         }
     }
 
+    static void recordSelfModule(HMODULE self) {
+        if (self == nullptr) {
+            return;
+        }
+        g_selfModule = self;
+        if (GetModuleFileNameW(self, g_selfPath, MAX_PATH) != 0) {
+            auto name = wcsrchr(g_selfPath, L'\\');
+            wcscpy_s(g_selfBaseName, name != nullptr ? name + 1 : g_selfPath);
+        }
+    }
+
+    static bool isKananBinaryName(const wchar_t* fileName) {
+        if (fileName == nullptr || fileName[0] == L'\0') {
+            return false;
+        }
+        wstring lower = fileName;
+        for (auto& ch : lower) {
+            ch = (wchar_t)towlower(ch);
+        }
+        if (lower.find(L"kanan") == wstring::npos) {
+            return false;
+        }
+        auto endsWith = [&](const wchar_t* ext) {
+            auto extLen = wcslen(ext);
+            return lower.size() > extLen && lower.compare(lower.size() - extLen, extLen, ext) == 0;
+        };
+        return endsWith(L".asi") || endsWith(L".dll");
+    }
+
+    static DWORD WINAPI showDuplicatePopupThread(LPVOID param) {
+        unique_ptr<wstring> message{ static_cast<wstring*>(param) };
+        if (message) {
+            MessageBoxW(nullptr, message->c_str(), L"Kanan - Duplicate Installation Detected",
+                MB_OK | MB_ICONWARNING | MB_SETFOREGROUND);
+        }
+        return 0;
+    }
+
+    // Detects any other *kanan*.asi/.dll loaded in Client.exe (e.g. an older pre-update copy
+    // injected by a legacy loader or renamed in system\mss\), logs its full path, and optionally
+    // shows a non-blocking warning dialog at startup.
+    static void checkLoadedDuplicateKanans(bool showPopup) {
+        auto snap = CreateToolhelp32Snapshot(TH32CS_SNAPMODULE, GetCurrentProcessId());
+        if (snap == INVALID_HANDLE_VALUE) {
+            return;
+        }
+
+        vector<wstring> duplicates{};
+        MODULEENTRY32W me{};
+        me.dwSize = sizeof(me);
+
+        if (Module32FirstW(snap, &me)) {
+            do {
+                if (me.hModule != g_selfModule && isKananBinaryName(me.szModule)) {
+                    if (duplicates.empty()) {
+                        log("[CrashDiagnostics] WARNING: Multiple Kanan DLLs are loaded in this process! (Active: %S @ 0x%08X)",
+                            g_selfPath[0] != L'\0' ? g_selfPath : L"(unknown)", (unsigned)(uintptr_t)g_selfModule);
+                    }
+                    log("[CrashDiagnostics]   Duplicate: %S @ 0x%08X", me.szExePath, (unsigned)(uintptr_t)me.hModule);
+                    duplicates.emplace_back(me.szExePath);
+                }
+            } while (Module32NextW(snap, &me));
+        }
+
+        CloseHandle(snap);
+
+        if (showPopup && !duplicates.empty()) {
+            wstring msg = L"Two copies of Kanan are loaded in Mabinogi at the same time!\n\nActive Kanan:\n  ";
+            msg += (g_selfPath[0] != L'\0' ? wstring{ g_selfPath } : L"(unknown)");
+            msg += L"\n\nDuplicate Kanan:\n";
+            for (const auto& dup : duplicates) {
+                msg += L"  " + dup + L"\n";
+            }
+            msg += L"\nPlease remove the extra copy (or stop using an older Kanan Loader) and restart Mabinogi.";
+
+            auto payload = new wstring(move(msg));
+            HANDLE thread = CreateThread(nullptr, 0, showDuplicatePopupThread, payload, 0, nullptr);
+            if (thread != nullptr) {
+                CloseHandle(thread);
+            }
+            else {
+                delete payload;
+            }
+        }
+    }
+
     // "Module.dll+0x1234" for an address, or the bare address.
+    // Distinguishes a second Kanan DLL with the same filename so stack traces never look ambiguous.
     static void describe(uintptr_t address, char* out, size_t size) {
         HMODULE module{ nullptr };
         wchar_t path[MAX_PATH]{};
@@ -116,8 +210,16 @@ namespace kanan {
             (LPCWSTR)address, &module) && GetModuleFileNameW(module, path, MAX_PATH) != 0)
         {
             auto name = wcsrchr(path, L'\\');
+            auto baseName = name != nullptr ? name + 1 : path;
 
-            snprintf(out, size, "%S+0x%X", name != nullptr ? name + 1 : path, (unsigned)(address - (uintptr_t)module));
+            if (g_selfModule != nullptr && module != g_selfModule &&
+                g_selfBaseName[0] != L'\0' && _wcsicmp(baseName, g_selfBaseName) == 0)
+            {
+                snprintf(out, size, "[OTHER %S: %S]+0x%X", baseName, path, (unsigned)(address - (uintptr_t)module));
+                return;
+            }
+
+            snprintf(out, size, "%S+0x%X", baseName, (unsigned)(address - (uintptr_t)module));
             return;
         }
 
@@ -616,6 +718,8 @@ namespace kanan {
             process == nullptr ? "it is exiting (ExitProcess)" : "TerminateProcess", (unsigned)status,
             exitMeaning((DWORD)status), GetCurrentThreadId());
 
+        checkLoadedDuplicateKanans(false);
+
         logRecentExceptions();
 
         void* frames[48]{};
@@ -711,6 +815,9 @@ namespace kanan {
     }
 
     void CrashDiagnostics::installAtStartup(const string& gameFolder, HMODULE self) {
+        recordSelfModule(self);
+        checkLoadedDuplicateKanans(true);
+
         Config cfg{ gameFolder + "/config.txt" };
         auto isEnabled = cfg.get<bool>("CrashDiagnostics.Enabled").value_or(true);
         auto isWatcherEnabled = cfg.get<bool>("CrashDiagnostics.Watcher").value_or(false);

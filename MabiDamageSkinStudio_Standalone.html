@@ -1,0 +1,3660 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MabiPro Damage Skin Studio</title>
+<style>
+:root {
+  --bg: #0e1118;
+  --surface: #151a25;
+  --card: #1b2232;
+  --card-soft: #141926;
+  --input: #101521;
+  --border: #283146;
+  --border-hi: #3f4f73;
+  --text: #eaf0fa;
+  --dim: #9aa7c4;
+  --mute: #677594;
+  --accent: #f59e0b;
+  --accent-hi: #fb923c;
+  --blue: #52a5ff;
+  --green: #3ddc84;
+  --yellow: #ffd166;
+  --red: #ff5c6c;
+  --radius: 12px;
+}
+* { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: #35415e transparent; }
+html, body {
+  margin: 0; padding: 0; min-height: 100%; overflow-x: clip;
+  background: var(--bg); color: var(--text);
+  font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+  font-size: 13.5px; line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+}
+button, input, select { font-family: inherit; font-size: 13px; color: var(--text); }
+button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible, .choice-card:focus-visible {
+  outline: 2px solid var(--blue); outline-offset: 2px;
+}
+button {
+  background: var(--card); border: 1px solid var(--border);
+  border-radius: 8px; padding: 7px 13px; min-height: 34px; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+  font-weight: 500; transition: background .14s, border-color .14s, transform .06s, box-shadow .14s;
+  white-space: nowrap; max-width: 100%; flex-shrink: 0;
+}
+button:hover { background: #242d42; border-color: var(--border-hi); }
+button:active { transform: translateY(1px); }
+button.primary {
+  background: linear-gradient(135deg, #f59e0b, #ea580c);
+  border-color: #fb923c; color: #fff; font-weight: 700;
+  box-shadow: 0 2px 10px rgba(245, 158, 11, 0.22);
+}
+button.primary:hover { filter: brightness(1.08); box-shadow: 0 4px 14px rgba(245, 158, 11, 0.32); }
+button.big { padding: 12px 18px; min-height: 44px; font-size: 14.5px; border-radius: 10px; }
+button.sm { padding: 5px 11px; min-height: 30px; font-size: 12px; border-radius: 7px; }
+button.ghost { background: transparent; border-color: transparent; color: var(--dim); padding-inline: 8px; }
+button.ghost:hover { background: rgba(255,255,255,0.07); color: #fff; }
+button.active { background: #24365a; border-color: var(--blue); color: #e2f0ff; }
+button.ok { background: #144831; border-color: #2c9c69; color: #c0f8dc; }
+button.ok:hover { background: #1a5c3f; }
+button.danger { background: #471820; border-color: #8f2838; color: #ffc5cc; }
+button.danger:hover { background: #5e202a; }
+
+input[type="text"], input[type="number"], select {
+  background: var(--input); border: 1px solid var(--border);
+  border-radius: 8px; padding: 7px 10px; min-height: 34px; outline: none;
+  width: 100%; min-width: 0; max-width: 100%;
+}
+input[type="text"]:focus, input[type="number"]:focus, select:focus { border-color: var(--blue); }
+input[type="range"] { accent-color: var(--accent); cursor: pointer; width: 100%; }
+input[type="color"] {
+  width: 34px; height: 30px; padding: 2px; border: 1px solid var(--border);
+  border-radius: 6px; background: var(--input); cursor: pointer; flex-shrink: 0;
+}
+input[type="checkbox"] { accent-color: var(--accent); cursor: pointer; width: 15px; height: 15px; flex-shrink: 0; }
+
+/* Views */
+.view { display: none; min-height: 100vh; flex-direction: column; }
+.view.active { display: flex; }
+
+/* Top Bar (Fluid, aligned to workspace container, never clips or overflows) */
+.topbar {
+  min-height: 56px; padding: 10px 20px;
+  background: rgba(21, 26, 37, 0.94);
+  backdrop-filter: blur(10px);
+  border-bottom: 1px solid var(--border);
+  position: sticky; top: 0; z-index: 30;
+  display: flex; align-items: center;
+}
+.topbar-inner {
+  width: 100%; max-width: 1200px; margin: 0 auto;
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 10px 16px; flex-wrap: wrap; min-width: 0;
+}
+.topbar-left {
+  display: flex; align-items: center; gap: 8px;
+  min-width: 0; flex: 1 1 220px;
+}
+.topbar-right {
+  display: flex; align-items: center; justify-content: flex-end;
+  gap: 8px; flex-wrap: wrap; max-width: 100%;
+}
+.brand {
+  display: inline-flex; align-items: center; gap: 9px;
+  font-weight: 700; font-size: 14.5px; color: #fff;
+  min-width: 0; line-height: 1.2;
+}
+.brand-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.badge {
+  background: linear-gradient(135deg, #f59e0b, #ef4444); color: #fff; flex-shrink: 0;
+  font-size: 10.5px; font-weight: 800; padding: 2px 7px; border-radius: 5px; letter-spacing: .5px;
+}
+.row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.row-between { display: flex; align-items: center; justify-content: space-between; gap: 8px 12px; flex-wrap: wrap; min-width: 0; }
+.dim { color: var(--dim); font-size: 12.5px; }
+.mute { color: var(--mute); font-size: 12px; }
+.cta-stack { display: flex; flex-direction: column; gap: 8px; }
+
+/* ============================================================
+   START / HOME SCREEN
+   ============================================================ */
+.home-wrap {
+  flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  padding: clamp(20px, 4vw, 40px) 20px; gap: 26px; max-width: 940px; margin: 0 auto; width: 100%;
+}
+.home-hero { text-align: center; max-width: 580px; }
+.home-hero h1 { margin: 0 0 8px; font-size: clamp(22px, 3vw, 28px); font-weight: 800; color: #fff; letter-spacing: -.3px; }
+.home-hero p { margin: 0; color: var(--dim); font-size: 14px; }
+.home-cards {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; width: 100%;
+}
+.choice-card {
+  background: var(--card); border: 1.5px solid var(--border); border-radius: 16px;
+  padding: clamp(20px, 2.5vw, 26px); display: flex; flex-direction: column; gap: 13px;
+  cursor: pointer; transition: border-color .16s, transform .14s, background .16s, box-shadow .16s;
+  text-align: left; min-width: 0;
+}
+.choice-card:hover, .choice-card.dragover {
+  border-color: var(--accent); background: #20283b; transform: translateY(-2px);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.42);
+}
+.choice-icon {
+  width: 46px; height: 46px; border-radius: 12px; flex-shrink: 0;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 21px; font-weight: 800;
+}
+.choice-icon.create { background: rgba(245, 158, 11, 0.16); color: var(--accent); border: 1px solid rgba(245, 158, 11, 0.35); }
+.choice-icon.check  { background: rgba(61, 220, 132, 0.14); color: var(--green); border: 1px solid rgba(61, 220, 132, 0.35); }
+.choice-card h2 { margin: 0; font-size: 18.5px; color: #fff; }
+.choice-card p { margin: 0; color: var(--dim); font-size: 13.5px; flex: 1; }
+.choice-bullets {
+  margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 5px;
+  color: #c2cee6; font-size: 12.5px;
+}
+.choice-bullets li::before { content: "• "; color: var(--accent); font-weight: 700; }
+.choice-card.val-card .choice-bullets li::before { color: var(--green); }
+.home-footer { color: var(--mute); font-size: 12px; text-align: center; max-width: 100%; }
+
+/* ============================================================
+   MAIN WORKSPACE (CREATE & VALIDATE)
+   ============================================================ */
+.container {
+  flex: 1; width: 100%; max-width: 1240px; margin: 0 auto;
+  padding: 20px; display: grid; gap: 20px;
+  grid-template-columns: minmax(0, 1.15fr) minmax(350px, 0.85fr);
+  align-items: start;
+}
+
+.col { display: flex; flex-direction: column; gap: 15px; min-width: 0; }
+.sticky-col { position: sticky; top: 74px; }
+
+.card {
+  background: var(--card); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 16px 18px;
+  display: flex; flex-direction: column; gap: 13px; min-width: 0;
+}
+.card-title {
+  font-weight: 700; font-size: 14px; color: #fff;
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 8px 12px; flex-wrap: wrap; min-width: 0;
+}
+.card-title select { flex: 1 1 200px; max-width: 100%; }
+
+/* Segmented Switch */
+.seg {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 5px;
+  background: var(--input); padding: 4px; border-radius: 10px; border: 1px solid var(--border);
+}
+.seg button {
+  border: none; background: transparent; color: var(--dim);
+  padding: 8px 10px; min-height: 36px; font-weight: 600; border-radius: 7px;
+  white-space: normal; text-align: center; line-height: 1.25;
+}
+.seg button:hover { color: #fff; background: rgba(255,255,255,0.04); }
+.seg button.active { background: #263556; color: #fff; box-shadow: 0 2px 8px rgba(0,0,0,0.3); }
+
+/* Preset Chips */
+.chips { display: flex; gap: 7px; flex-wrap: wrap; }
+.chip {
+  padding: 5px 11px; min-height: 30px; border-radius: 20px; font-size: 12px; font-weight: 600;
+  background: var(--input); border: 1px solid var(--border); color: var(--dim); cursor: pointer;
+}
+.chip:hover { border-color: var(--border-hi); color: #fff; }
+.chip.active { background: #293859; border-color: var(--accent); color: #fff; }
+
+/* Clean Form Controls */
+.grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.grid-colors { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.field { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.field label { font-size: 12px; color: var(--dim); display: flex; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
+.field label .val { color: var(--accent); font-weight: 600; font-variant-numeric: tabular-nums; }
+.check { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; font-size: 13px; user-select: none; min-width: 0; }
+
+/* Drop Zone */
+.dropzone {
+  border: 2px dashed var(--border-hi); border-radius: 12px;
+  padding: 20px 16px; text-align: center; background: var(--card-soft);
+  cursor: pointer; transition: border-color .15s, background .15s;
+}
+.dropzone:hover, .dropzone.dragover { border-color: var(--accent); background: #1f2536; }
+.dropzone .dz-title { font-weight: 700; font-size: 13.5px; color: #fff; overflow-wrap: anywhere; }
+.dropzone .dz-sub { font-size: 12px; color: var(--dim); margin-top: 4px; }
+
+/* Collapsible Accordions (Progressive Disclosure!) */
+details.acc {
+  background: var(--card); border: 1px solid var(--border); border-radius: var(--radius);
+  overflow: hidden; min-width: 0;
+}
+details.acc summary {
+  padding: 13px 16px; cursor: pointer; font-weight: 600; font-size: 13.5px; color: #dce4f5;
+  list-style: none; display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  user-select: none;
+}
+details.acc summary::-webkit-details-marker { display: none; }
+details.acc summary::after { content: "▸"; color: var(--dim); font-size: 14px; transition: transform .15s; flex-shrink: 0; }
+details.acc[open] summary::after { transform: rotate(90deg); color: var(--accent); }
+details.acc summary:hover { background: rgba(255,255,255,0.03); }
+.acc-body { padding: 13px 16px 16px; display: flex; flex-direction: column; gap: 13px; border-top: 1px solid rgba(40,49,70,0.6); min-width: 0; }
+
+/* Checkerboard */
+.checker {
+  background-image:
+    linear-gradient(45deg, #222938 25%, transparent 25%),
+    linear-gradient(-45deg, #222938 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #222938 75%),
+    linear-gradient(-45deg, transparent 75%, #222938 75%);
+  background-size: 14px 14px;
+  background-position: 0 0, 0 7px, 7px -7px, -7px 0;
+  background-color: #161b26;
+}
+
+/* Glyph Strip */
+.glyph-strip {
+  display: flex; gap: 7px; overflow-x: auto; padding: 10px;
+  border: 1px solid var(--border); border-radius: 10px; max-width: 100%;
+}
+.glyph-tile {
+  flex-shrink: 0; width: 54px; display: flex; flex-direction: column; align-items: center;
+  background: rgba(14, 17, 24, 0.78); border: 1px solid var(--border);
+  border-radius: 8px; padding: 5px 4px; cursor: pointer;
+}
+.glyph-tile:hover { border-color: var(--accent); }
+.glyph-tile.selected { border-color: var(--blue); box-shadow: 0 0 0 1px var(--blue); }
+.glyph-tile.missing { border-color: #7c2432; opacity: 0.65; }
+.glyph-tile canvas { width: 44px; height: 46px; }
+.glyph-tile .lbl { font-size: 11px; font-weight: 700; color: var(--dim); margin-top: 2px; }
+
+/* Slicer Canvas */
+.slicer-wrap {
+  border: 1px solid var(--border); border-radius: 8px;
+  overflow: auto; max-height: 240px; min-height: 110px; max-width: 100%;
+}
+#slicerCanvas { display: block; cursor: crosshair; }
+#slicerCanvas.eyedropper { cursor: cell; }
+
+/* Live Preview Stage */
+.preview-card {
+  background: var(--card); border: 1px solid var(--border);
+  border-radius: var(--radius); overflow: hidden; display: flex; flex-direction: column; min-width: 0;
+}
+.preview-top {
+  padding: 10px 14px; background: var(--surface); border-bottom: 1px solid var(--border);
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+}
+.preview-canvas {
+  width: 100%; height: auto; aspect-ratio: 16 / 9; max-height: 310px; display: block;
+}
+.preview-canvas.drag-decos { cursor: grab; }
+.preview-canvas.drag-decos:active { cursor: grabbing; }
+.preview-controls {
+  padding: 10px 14px; background: var(--surface); border-top: 1px solid var(--border);
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+}
+
+/* Status Banner */
+.status-banner {
+  border-radius: 10px; padding: 12px 14px; border: 1px solid var(--border);
+  background: var(--card-soft); display: flex; align-items: center; justify-content: space-between;
+  gap: 10px 12px; flex-wrap: wrap; min-width: 0;
+}
+.status-banner > div:first-child { min-width: 0; flex: 1 1 200px; overflow-wrap: anywhere; }
+.status-banner.ok   { border-color: #22724d; background: #10271d; }
+.status-banner.warn { border-color: #8a6419; background: #261e0e; }
+.status-banner.err  { border-color: #962839; background: #2a1218; }
+.pill {
+  font-size: 11.5px; font-weight: 700; padding: 3px 9px; border-radius: 12px; display: inline-flex; align-items: center; gap: 5px;
+}
+.pill.ok   { background: #154e34; color: var(--green); }
+.pill.warn { background: #4a3710; color: var(--yellow); }
+.pill.err  { background: #521722; color: var(--red); }
+
+/* Validator Checklist Items */
+.val-list { display: flex; flex-direction: column; gap: 8px; }
+.val-item {
+  display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px;
+  border-radius: 9px; background: var(--card-soft); border: 1px solid var(--border); min-width: 0;
+}
+.val-ico {
+  flex-shrink: 0; width: 22px; height: 22px; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 12px; font-weight: 800; margin-top: 1px;
+}
+.val-ico.pass { background: #154e34; color: var(--green); }
+.val-ico.warn { background: #4a3710; color: var(--yellow); }
+.val-ico.err  { background: #521722; color: var(--red); }
+.val-ico.info { background: #1d3557; color: var(--blue); }
+.val-body { flex: 1; min-width: 0; }
+.val-body .vt { font-weight: 600; font-size: 13px; color: #fff; overflow-wrap: anywhere; }
+.val-body .vd { font-size: 12px; color: var(--dim); margin-top: 2px; overflow-wrap: anywhere; }
+
+/* Code Box */
+.json-box {
+  background: #0b0e16; border: 1px solid var(--border); border-radius: 8px;
+  padding: 10px; font-family: Consolas, monospace; font-size: 11.5px; color: #b7d0ff;
+  max-height: 180px; overflow: auto; white-space: pre; margin: 0; max-width: 100%;
+}
+
+/* Modal */
+.modal-bg {
+  position: fixed; inset: 0; background: rgba(6,8,14,0.78);
+  display: none; align-items: center; justify-content: center; z-index: 100; padding: 14px;
+}
+.modal-bg.open { display: flex; }
+.modal {
+  background: var(--surface); border: 1px solid var(--border-hi); border-radius: 14px;
+  padding: 18px; width: min(460px, 100%); max-height: 92vh; overflow-y: auto;
+  display: flex; flex-direction: column; gap: 12px;
+  box-shadow: 0 24px 64px rgba(0,0,0,0.65);
+}
+#touchupCanvas {
+  width: min(300px, 100%); height: auto; aspect-ratio: 1 / 1;
+  border: 1px solid var(--border-hi); border-radius: 8px;
+  image-rendering: pixelated; cursor: crosshair; align-self: center;
+}
+
+/* Toast */
+.toast {
+  position: fixed; bottom: 16px; right: 16px; z-index: 200;
+  max-width: calc(100vw - 32px);
+  background: #1e2a42; border: 1px solid var(--blue); color: #fff;
+  padding: 10px 15px; border-radius: 10px; font-weight: 600; font-size: 13px;
+  box-shadow: 0 10px 28px rgba(0,0,0,0.5);
+  opacity: 0; transform: translateY(10px); transition: opacity .2s, transform .2s; pointer-events: none;
+}
+.toast.show { opacity: 1; transform: translateY(0); }
+
+/* Criteria Guide */
+.criteria-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.criteria-item {
+  background: var(--card-soft); border: 1px solid var(--border); border-radius: 9px;
+  padding: 10px 12px; display: flex; flex-direction: column; gap: 4px; min-width: 0;
+}
+.criteria-item strong { font-size: 12.5px; color: #fff; }
+.criteria-item span { font-size: 12px; color: var(--dim); line-height: 1.45; overflow-wrap: anywhere; }
+.criteria-item code { color: #c7d8ff; font-size: 11.5px; }
+
+/* Mabi Multi-Row Thumbnail Picker */
+.mabi-rows { display: flex; flex-direction: column; gap: 6px; max-height: 210px; overflow-y: auto; }
+.mabi-row-btn {
+  display: flex; align-items: center; gap: 10px; width: 100%; padding: 6px 10px; min-width: 0;
+  background: var(--card-soft); border: 1px solid var(--border); border-radius: 8px;
+  justify-content: flex-start; text-align: left; overflow: hidden;
+}
+.mabi-row-btn:hover { border-color: var(--border-hi); background: #1e2638; }
+.mabi-row-btn.active { border-color: var(--accent); background: #262e42; }
+.mabi-row-btn canvas { height: 26px; width: auto; max-width: 56%; border-radius: 4px; flex-shrink: 0; }
+.mabi-row-btn span { font-size: 12px; font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+
+/* Post-Export 2-Step Guide */
+.install-card {
+  background: #10271d; border: 1px solid #267c54; border-radius: 10px;
+  padding: 12px 14px; display: none; flex-direction: column; gap: 6px; min-width: 0;
+}
+.install-card.show { display: flex; }
+.install-card .it { font-weight: 700; color: var(--green); font-size: 13px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.install-card ol { margin: 0; padding-left: 18px; color: #d5f5e5; font-size: 12.5px; display: flex; flex-direction: column; gap: 3px; }
+.install-card .ic-msg { color: #d5f5e5; font-size: 12.5px; line-height: 1.45; overflow-wrap: anywhere; }
+
+/* Live MabiPro Bridge Pill */
+.bridge-pill {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 30px;
+  font-size: 11.5px; font-weight: 700; padding: 4px 10px; border-radius: 20px;
+  border: 1px solid var(--border); background: var(--card-soft); color: var(--dim);
+  white-space: nowrap; user-select: none; flex-shrink: 0;
+}
+.bridge-pill .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--mute); flex-shrink: 0; }
+.bridge-pill.online { border-color: #247850; background: #10291e; color: var(--green); }
+.bridge-pill.online .dot { background: var(--green); box-shadow: 0 0 8px rgba(61, 220, 132, 0.75); }
+
+/* Global Drop Overlay */
+.global-drop {
+  position: fixed; inset: 0; background: rgba(14,17,24,0.92); border: 3px dashed var(--accent);
+  z-index: 150; display: none; align-items: center; justify-content: center; flex-direction: column; gap: 8px;
+  padding: 24px; text-align: center; pointer-events: none;
+}
+.global-drop.show { display: flex; }
+
+/* ============================================================
+   RESPONSIVE BREAKPOINTS (DESKTOP -> SPLIT-SCREEN -> COMPACT)
+   ============================================================ */
+@media (max-width: 980px) {
+  .container { grid-template-columns: minmax(0, 1fr); padding: 16px; gap: 16px; }
+  .sticky-col { position: static; }
+}
+@media (max-width: 780px) {
+  .topbar { padding: 9px 14px; }
+  .topbar-inner { gap: 8px 12px; }
+  .hide-narrow { display: none; }
+  .home-cards { grid-template-columns: 1fr; }
+}
+@media (max-width: 640px) {
+  .topbar-left { flex: 1 1 100%; }
+  .topbar-right { width: 100%; justify-content: flex-start; padding-top: 2px; }
+  .topbar-right > .primary { margin-left: auto; }
+  .criteria-grid { grid-template-columns: 1fr; }
+  .grid-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .card { padding: 14px; }
+}
+@media (max-width: 540px) {
+  .container { padding: 12px; gap: 12px; }
+  .grid-2 { grid-template-columns: 1fr; }
+  .topbar button.sm { padding: 5px 9px; font-size: 11.5px; }
+  .bridge-pill { padding: 4px 8px; font-size: 11px; }
+}
+@media (max-width: 400px) {
+  .grid-3 { grid-template-columns: 1fr; }
+  .topbar-right > .primary { margin-left: 0; }
+}
+</style>
+</head>
+<body>
+
+<!-- =========================================================================
+     VIEW 1: CLEAN START / HOME SCREEN
+     ========================================================================= -->
+<div id="view-home" class="view active">
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="topbar-left">
+        <div class="brand"><span class="badge">KANAN</span> <span class="brand-title">MabiPro Damage Skin Studio</span></div>
+      </div>
+      <div class="topbar-right">
+        <span class="mute hide-narrow">Works 100% offline</span>
+        <span class="bridge-pill offline" data-bridge-pill title="Start MabiPro for 1-click live import into KananDamageSkins\"><span class="dot"></span><span class="bp-txt">MabiPro Closed</span></span>
+      </div>
+    </div>
+  </header>
+
+  <main class="home-wrap">
+    <div class="home-hero">
+      <h1>What would you like to do?</h1>
+      <p>Create a custom MabiPro damage skin in under a minute, or verify that an existing skin pack will work cleanly in-game.</p>
+    </div>
+
+    <div class="home-cards">
+      <div id="homeCreateCard" class="choice-card" tabindex="0">
+        <div class="choice-icon create">✦</div>
+        <h2>Create a Damage Skin</h2>
+        <p>Design a custom damage skin from any font or your own <code>.png</code> / <code>.dds</code> images, preview it live, and download a ready-to-use <code>.zip</code>.</p>
+        <ul class="choice-bullets">
+          <li>Style from a built-in or <code>.ttf</code> / <code>.otf</code> font in seconds</li>
+          <li>Import <code>.png</code> strips, loose <code>0–9</code> images, or Mabi <code>.dds</code> / <code>.xml</code> sheets</li>
+          <li>Clean up backgrounds &amp; outlines with live combat preview</li>
+        </ul>
+        <button class="primary big" style="margin-top:6px;width:100%">Start Creating →</button>
+      </div>
+
+      <div id="homeValidateCard" class="choice-card val-card" tabindex="0">
+        <div class="choice-icon check">✓</div>
+        <h2>Validate an Existing Skin</h2>
+        <p>Drop a <code>.zip</code>, <code>.png</code>, <code>.dds</code>, <code>.ttf</code>/<code>.otf</code>, or Mabi's <code>DamageSkinDesc.xml</code> to check if it works in-game and preview it live.</p>
+        <ul class="choice-bullets">
+          <li>Checks all digits 0–9 and catches solid backgrounds</li>
+          <li>Auto-detects multi-skin Mabi <code>.dds</code> sheets &amp; <code>.xml</code> packs</li>
+          <li>One-click open in Studio to fix or export a clean skin</li>
+        </ul>
+        <button class="ok big" style="margin-top:6px;width:100%">Check a Skin →</button>
+      </div>
+    </div>
+
+    <div class="home-footer" style="display:flex;flex-direction:column;align-items:center;gap:10px">
+      <div>Tip: You can also drag &amp; drop any <code>.zip</code>, <code>.png</code>, <code>.dds</code>, <code>.ttf</code>, or <code>DamageSkinDesc.xml</code> directly onto this window.</div>
+      <div class="row" style="justify-content:center">
+        <span class="mute">Drawing in Photoshop, Procreate, Clip Studio, GIMP, or Aseprite?</span>
+        <button id="btnHomeTemplates" class="sm">Download Artist Templates (.zip)</button>
+      </div>
+    </div>
+  </main>
+</div>
+
+<!-- =========================================================================
+     VIEW 2: VALIDATE AN EXISTING SKIN
+     ========================================================================= -->
+<div id="view-validate" class="view">
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="topbar-left">
+        <button id="btnValHome" class="ghost sm">← Home</button>
+        <div class="brand"><span class="badge">KANAN</span> <span class="brand-title">Skin Validator</span></div>
+      </div>
+      <div class="topbar-right">
+        <span class="bridge-pill offline" data-bridge-pill title="Start MabiPro for 1-click live import into KananDamageSkins\"><span class="dot"></span><span class="bp-txt">MabiPro Closed</span></span>
+        <button id="btnValSwitchCreate" class="sm">Create a New Skin →</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <div class="col">
+      <div class="card">
+        <div class="card-title">
+          <span>Drop Skin Files to Validate</span>
+          <button id="btnValBrowse" class="sm">Browse Files...</button>
+        </div>
+        <div id="validatorDrop" class="dropzone">
+          <div class="dz-title">Drop a .zip, .png / .dds sheet, loose 0–9 images, .ttf/.otf font, or DamageSkinDesc.xml</div>
+          <div class="dz-sub">We'll check if it works in MabiPro, preview it live, and show you how to fix anything that's wrong.</div>
+        </div>
+        <input type="file" id="validatorFileInput" multiple accept=".zip,.png,.dds,.json,.xml,.ttf,.otf" style="display:none">
+      </div>
+
+      <!-- Validation Result Summary -->
+      <div id="valResultWrap" style="display:none;flex-direction:column;gap:14px">
+        <div id="valSummaryBanner" class="status-banner ok">
+          <div>
+            <div style="font-weight:700;font-size:15px" id="valSummaryTitle">Skin Passed!</div>
+            <div class="dim" id="valSummarySub">Ready to import into MabiPro</div>
+          </div>
+          <div class="row">
+            <button id="btnValImportGame" class="sm primary" style="display:none">Save Skin (.zip)...</button>
+            <button id="btnValEditInStudio" class="sm active" style="display:none">Edit / Fix in Studio →</button>
+            <button id="btnValDownloadClean" class="sm ok" style="display:none">Download .zip</button>
+          </div>
+        </div>
+        <div id="valInstallCard" class="install-card">
+          <div class="it">
+            <span id="valInstallTitle">Imported into MabiPro!</span>
+            <button id="btnCloseValInstallCard" class="sm ghost" style="padding:2px 6px;min-height:24px">✕</button>
+          </div>
+          <div class="ic-msg" id="valInstallBody"></div>
+        </div>
+
+        <!-- Official Mabi XML skin selector (only shown if XML dropped) -->
+        <div id="officialXmlCard" class="card" style="display:none">
+          <div class="card-title">
+            <span>Pick a Skin From DamageSkinDesc.xml</span>
+            <select id="officialXmlSelect"></select>
+          </div>
+          <div class="dim" id="officialXmlInfo"></div>
+        </div>
+
+        <!-- Bare Mabi 512x512 multi-row sheet picker (shown if GUI_damageskin_*.dds dropped without XML) -->
+        <div id="valMabiRowsCard" class="card" style="display:none">
+          <div class="card-title">
+            <span>Mabi Multi-Skin Sheet Detected — Click a Row to Preview</span>
+            <span class="mute" id="valMabiRowsCount"></span>
+          </div>
+          <div id="valMabiRowsList" class="mabi-rows"></div>
+        </div>
+
+        <div id="valChecksList" class="val-list"></div>
+      </div>
+
+      <!-- Clear Plain-English Criteria Guide (open before dropping, collapses cleanly once results appear) -->
+      <details class="acc" id="valCriteriaCard" open>
+        <summary>What Makes a Valid Damage Skin?</summary>
+        <div class="acc-body">
+          <div class="criteria-grid">
+            <div class="criteria-item">
+              <strong>1. Supported Skin Types (Flat .zip or Folder)</strong>
+              <span>Place either a <b>flat <code>.zip</code></b> OR an <b>unzipped folder</b> directly inside <code>KananDamageSkins\</code>:<br>• <b>Strip:</b> <code>normal.png</code> / <code>.dds</code> (digits <code>0–9</code> in one row)<br>• <b>Loose digits:</b> <code>0.png</code>–<code>9.png</code> (or <code>.dds</code>)<br>• <b>Font:</b> any <code>.ttf</code> / <code>.otf</code> font<br>• <b>Mabi packs:</b> <code>GUI_damageskin_*.dds</code> (with or without <code>DamageSkinDesc.xml</code>)</span>
+            </div>
+            <div class="criteria-item">
+              <strong>2. Digits 0–9 &amp; Clear Background</strong>
+              <span>All 10 digits <b>0–9</b> should be present on a transparent background (no solid colored boxes). Optional <code>,</code> <code>.</code> <code>K</code> <code>M</code> enable comma and compact numbers.</span>
+            </div>
+            <div class="criteria-item">
+              <strong>3. Accepted Image Formats</strong>
+              <span>Use transparent <b><code>.png</code></b> (recommended, lossless) or classic <b><code>.dds</code></b> (<code>A8R8G8B8</code>, <code>DXT1</code>, <code>DXT3</code>, <code>DXT5</code>). Newer <code>BC7</code>/<code>DX10</code> <code>.dds</code> files aren't supported — the Validator catches them automatically.</span>
+            </div>
+            <div class="criteria-item">
+              <strong>4. File Size &amp; Optional Files</strong>
+              <span>Keep <code>.zip</code> packs under <b>64 MB</b> (individual files under 32 MB). Extra files like <code>skin.json</code>, <code>crit.png</code>, <code>pet.png</code>, <code>front_deco.png</code>, <code>back_deco.png</code>, or XML names are all optional.</span>
+            </div>
+          </div>
+        </div>
+      </details>
+    </div>
+
+    <!-- Validator Live Preview -->
+    <aside class="col sticky-col">
+      <div class="preview-card">
+        <div class="preview-top">
+          <strong style="font-size:13px">Live Preview</strong>
+          <div class="row" style="gap:4px">
+            <button class="sm active" data-vbg="dungeon">Dark</button>
+            <button class="sm" data-vbg="grass">Grass</button>
+            <button class="sm" data-vbg="snow">Snow</button>
+          </div>
+        </div>
+        <canvas id="valPreviewCanvas" class="preview-canvas" width="480" height="270"></canvas>
+        <div class="preview-controls">
+          <div class="row" style="gap:6px">
+            <button id="btnValTestHit" class="sm">Hit</button>
+            <button id="btnValTestCrit" class="sm">Crit</button>
+            <button id="btnValTestCombo" class="sm primary">Combo</button>
+          </div>
+          <span class="mute" id="valPreviewCaption">Drop a skin to preview it in action</span>
+        </div>
+      </div>
+    </aside>
+  </main>
+</div>
+
+<!-- =========================================================================
+     VIEW 3: CREATE A DAMAGE SKIN (SIMPLE, PROGRESSIVE DISCLOSURE)
+     ========================================================================= -->
+<div id="view-create" class="view">
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="topbar-left">
+        <button id="btnCreateHome" class="ghost sm">← Home</button>
+        <div class="brand"><span class="badge">KANAN</span> <span class="brand-title">Create Damage Skin</span></div>
+      </div>
+      <div class="topbar-right">
+        <span class="bridge-pill offline" data-bridge-pill title="Start MabiPro for 1-click live import into KananDamageSkins\"><span class="dot"></span><span class="bp-txt">MabiPro Closed</span></span>
+        <button id="btnCreateSwitchValidate" class="sm">Validate a Skin</button>
+        <button id="btnTopExport" class="primary sm">Save Skin (.zip)</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- LEFT: CLEAN BUILDER -->
+    <div class="col">
+      <!-- 1. Name & Starting Point -->
+      <div class="card">
+        <div class="field">
+          <label>Skin Name</label>
+          <input type="text" id="skinNameInput" value="Golden Pop" placeholder="My Custom Skin">
+        </div>
+        <div class="seg">
+          <button id="modeBtnFont" class="active">Style from Font</button>
+          <button id="modeBtnPng">Import PNG / DDS Art</button>
+        </div>
+      </div>
+
+      <!-- ===== MODE A: FONT CREATOR (SUPER SIMPLE) ===== -->
+      <div id="panelFont" class="col">
+        <div class="card">
+          <div class="card-title"><span>Quick Style</span></div>
+          <div class="chips" id="fontPresetChips">
+            <button class="chip active" data-preset="golden_pop">Golden Pop</button>
+            <button class="chip" data-preset="crisp_silver">Crisp Silver</button>
+            <button class="chip" data-preset="neon_arcade">Neon Arcade</button>
+            <button class="chip" data-preset="pastel_candy">Pastel Pink</button>
+            <button class="chip" data-preset="crimson_boss">Crimson Boss</button>
+          </div>
+
+          <div class="grid-2">
+            <div class="field">
+              <label>Font</label>
+              <select id="winFontSelect">
+                <option value="ariblk.ttf|Arial Black">Arial Black</option>
+                <option value="impact.ttf|Impact">Impact</option>
+                <option value="seguibl.ttf|Segoe UI Black">Segoe UI Black</option>
+                <option value="trebucbd.ttf|Trebuchet MS">Trebuchet MS Bold</option>
+                <option value="georgiab.ttf|Georgia">Georgia Bold</option>
+                <option value="comicbd.ttf|Comic Sans MS">Comic Sans Bold</option>
+                <option value="consolab.ttf|Consolas">Consolas Bold</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>Or Use Your Own Font</label>
+              <div class="row">
+                <button id="btnUploadFont" class="sm" style="flex:1;min-width:140px">Upload .ttf / .otf...</button>
+                <button id="btnClearFont" class="sm danger" style="display:none">✕</button>
+              </div>
+              <input type="file" id="uploadFontInput" accept=".ttf,.otf" style="display:none">
+            </div>
+          </div>
+          <div class="mute" id="loadedFontNote" style="display:none"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">
+            <span>Colors &amp; Outline</span>
+            <div class="row" style="gap:5px">
+              <button id="btnColorNormal" class="sm active">Normal Hit</button>
+              <button id="btnColorCrit" class="sm">Critical Hit</button>
+            </div>
+          </div>
+          <div class="grid-colors">
+            <div class="field"><label>Top Color</label><input type="color" id="fpTop" style="width:100%"></div>
+            <div class="field"><label>Bottom Color</label><input type="color" id="fpBot" style="width:100%"></div>
+            <div class="field"><label>Outline</label><input type="color" id="fpOut" style="width:100%"></div>
+          </div>
+          <div class="field">
+            <label>Outline Thickness <span class="val" id="valOutlineW">5.5 px</span></label>
+            <input type="range" id="outlineWidth" min="0" max="12" step="0.5" value="5.5">
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title"><span>Motion &amp; Crit Effect</span></div>
+          <div class="grid-2">
+            <div class="field">
+              <label>Animation Style</label>
+              <select id="animPresetFont">
+                <option value="pop_bounce">Pop Bounce</option>
+                <option value="crisp_snap">Crisp Snap</option>
+                <option value="retro_classic">Retro Classic</option>
+                <option value="arc_fountain">Arc Fountain</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>Crit Effect</label>
+              <select id="critBurstFont">
+                <option value="starburst">Starburst</option>
+                <option value="slash">Diagonal Slash</option>
+                <option value="neon">Neon Ring</option>
+                <option value="none">None</option>
+              </select>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ===== MODE B: PNG / DDS SCULPTOR (SUPER SIMPLE) ===== -->
+      <div id="panelPng" class="col" style="display:none">
+        <div class="card">
+          <div class="card-title">
+            <span>1. Import Your Digits</span>
+            <button id="btnTemplatePng" class="sm">Artist Templates (.zip)</button>
+          </div>
+          <div id="pngDrop" class="dropzone">
+            <div class="dz-title">Drop a .png / .dds strip, loose 0–9 images, or Mabi's DamageSkinDesc.xml + .dds</div>
+            <div class="dz-sub">Click to browse • Multi-row Mabi <code>.dds</code> sheets and <code>.xml</code> packs are detected automatically</div>
+          </div>
+          <input type="file" id="pngUploadInput" multiple accept=".png,.dds,.xml,.zip" style="display:none">
+          <div id="creatorMabiPicker" style="display:none;flex-direction:column;gap:8px;padding-top:4px">
+            <div class="row-between">
+              <strong style="font-size:12.5px;color:var(--accent)" id="creatorMabiPickerTitle">Mabi Sheet Detected — Pick a Skin Row</strong>
+              <button id="btnHideCreatorMabiPicker" class="sm ghost">Hide</button>
+            </div>
+            <div id="creatorMabiRowsList" class="mabi-rows"></div>
+          </div>
+          <div class="row-between">
+            <div class="row" style="gap:6px">
+              <span class="dim">Editing:</span>
+              <button id="btnPngSlotNormal" class="sm active">Normal</button>
+              <button id="btnPngSlotCrit" class="sm">Crit (Optional)</button>
+            </div>
+            <button id="btnAutoVariants" class="sm ok" title="Automatically tint Crit, Pet, Incoming, and Mana Shield variants from your Normal art">Auto-Color Variants</button>
+          </div>
+          <details class="acc" style="background:var(--card-soft)">
+            <summary style="padding:9px 12px;font-size:12.5px">Accepted Formats &amp; Tips</summary>
+            <div class="acc-body" style="padding:10px 12px;gap:6px;font-size:12px;color:var(--dim)">
+              <div>• <b>Transparent <code>.png</code> (recommended)</b> or <b>classic <code>.dds</code></b> (<code>A8R8G8B8</code>, <code>DXT1</code>/<code>DXT3</code>/<code>DXT5</code> — not <code>BC7</code>/<code>DX10</code>).</div>
+              <div>• <b>Horizontal strip</b> (digits <code>0–9</code>, plus optional <code>, . K M</code>), <b>loose <code>0.png–9.png</code></b>, or <b>Mabi <code>512×512</code> <code>.dds</code> + <code>DamageSkinDesc.xml</code></b>.</div>
+              <div>• <b>1:1 native sharpness:</b> Your art is kept at native resolution without downscaling; solid backgrounds can be removed in 1 click below.</div>
+            </div>
+          </details>
+        </div>
+
+        <div class="card">
+          <div class="card-title">
+            <span>2. Clean Up &amp; Outline</span>
+            <span class="mute">Click any digit to erase specks</span>
+          </div>
+
+          <div class="glyph-strip checker" id="glyphStrip"></div>
+
+          <div class="row-between">
+            <label class="check"><input type="checkbox" id="bgRemoveEnabled"> Remove solid background</label>
+            <div class="row" style="gap:6px">
+              <input type="color" id="bgRemoveColor" value="#000000" title="Background color">
+              <button id="btnPickBgColor" class="sm">Pick from Image</button>
+            </div>
+          </div>
+          <div class="field" id="bgTolWrap" style="display:none">
+            <label>Background Tolerance <span class="val" id="valBgTol">28</span></label>
+            <input type="range" id="bgTol" min="0" max="130" value="28">
+          </div>
+
+          <div class="grid-2">
+            <div class="field">
+              <label>Add Outline <span class="val" id="valScOutline">0 px</span></label>
+              <input type="range" id="scOutlineW" min="0" max="6" step="0.5" value="0">
+            </div>
+            <div class="field">
+              <label>Outline Color &amp; Style</label>
+              <div class="row">
+                <input type="color" id="scOutlineCol" value="#14101c">
+                <label class="check"><input type="checkbox" id="scCrisp"> Pixel Art Crisp</label>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Collapsible: Manual Slicing (only needed if auto-slicer didn't get it right) -->
+        <details class="acc" id="accSlicing">
+          <summary>Adjust Slicing / Crop Boxes</summary>
+          <div class="acc-body">
+            <div class="row-between">
+              <div class="row" style="gap:6px">
+                <button id="btnSliceAuto" class="sm active">Auto-Detect</button>
+                <button id="btnSliceGrid" class="sm">Uniform Grid</button>
+                <button id="btnSliceManual" class="sm">Manual Drag</button>
+              </div>
+              <select id="slicerZoom" style="width:auto;padding:4px 10px;min-height:30px">
+                <option value="1">100%</option>
+                <option value="2" selected>200%</option>
+                <option value="3">300%</option>
+              </select>
+            </div>
+            <div id="gridControls" class="grid-3" style="display:none">
+              <div class="field"><label>Cols</label><input type="number" id="gridCols" value="10" min="1" max="32"></div>
+              <div class="field"><label>Rows</label><input type="number" id="gridRows" value="1" min="1" max="16"></div>
+              <div class="field"><label>Glyph Order</label><input type="text" id="gridGlyphs" value="0123456789"></div>
+            </div>
+            <div class="slicer-wrap checker">
+              <canvas id="slicerCanvas" width="480" height="80"></canvas>
+            </div>
+            <div class="mute" id="slicerHint">In Manual Drag mode, drag any colored box or its bottom-right corner to adjust the crop.</div>
+          </div>
+        </details>
+      </div>
+
+      <!-- ===== SHARED COLLAPSIBLE EXTRAS (CLOSED BY DEFAULT) ===== -->
+      <details class="acc" id="accDecos">
+        <summary>Optional: Side Decorations (Icons Left / Right of Damage)</summary>
+        <div class="acc-body">
+          <div class="row-between">
+            <span class="dim">Just like Official Mabi skins (paws, wings, stars, etc.)</span>
+            <button id="btnToggleDragDecos" class="sm">Drag on Preview</button>
+          </div>
+          <div class="grid-2">
+            <div class="field">
+              <label>Left Icon (Front Deco)</label>
+              <div class="row">
+                <canvas id="frontDecoThumb" width="40" height="40" class="checker" style="border:1px solid var(--border);border-radius:6px"></canvas>
+                <button id="btnUploadFrontDeco" class="sm">Choose PNG/DDS</button>
+                <button id="btnClearFrontDeco" class="sm danger" style="display:none">✕</button>
+                <input type="file" id="uploadFrontDecoInput" accept=".png,.dds" style="display:none">
+              </div>
+            </div>
+            <div class="field">
+              <label>Right Icon (Back Deco)</label>
+              <div class="row">
+                <canvas id="backDecoThumb" width="40" height="40" class="checker" style="border:1px solid var(--border);border-radius:6px"></canvas>
+                <button id="btnUploadBackDeco" class="sm">Choose PNG/DDS</button>
+                <button id="btnClearBackDeco" class="sm danger" style="display:none">✕</button>
+                <input type="file" id="uploadBackDecoInput" accept=".png,.dds" style="display:none">
+              </div>
+            </div>
+          </div>
+        </div>
+      </details>
+
+      <details class="acc" id="accAdvanced">
+        <summary>Advanced Settings &amp; Export Options</summary>
+        <div class="acc-body">
+          <div class="grid-3">
+            <div class="field">
+              <label>Size Scale <span class="val" id="valBaseScale">0.78</span></label>
+              <input type="range" id="baseScale" min="0.15" max="2.00" step="0.02" value="0.78">
+            </div>
+            <div class="field">
+              <label>Digit Spacing <span class="val" id="valGlyphSpacing">-0.06</span></label>
+              <input type="range" id="glyphSpacing" min="-0.32" max="0.25" step="0.01" value="-0.06">
+            </div>
+            <div class="field">
+              <label>First Digit Pop <span class="val" id="valFirstDigit">1.15x</span></label>
+              <input type="range" id="firstDigitScale" min="1.00" max="1.45" step="0.02" value="1.15">
+            </div>
+          </div>
+
+          <div class="grid-2" id="pngAdvMotion">
+            <div class="field">
+              <label>Animation Style</label>
+              <select id="animPresetAdv">
+                <option value="pop_bounce">Pop Bounce</option>
+                <option value="crisp_snap">Crisp Snap</option>
+                <option value="retro_classic">Retro Classic</option>
+                <option value="arc_fountain">Arc Fountain</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>Crit Effect</label>
+              <select id="critBurstAdv">
+                <option value="starburst">Starburst</option>
+                <option value="slash">Diagonal Slash</option>
+                <option value="neon">Neon Ring</option>
+                <option value="none">None</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="grid-2">
+            <div class="field">
+              <label>Multi-Hit Stacking</label>
+              <select id="stackMode">
+                <option value="cascade">Vertical Cascade</option>
+                <option value="arc">Fan / Arc Spread</option>
+                <option value="classic">Classic Overlap</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>Italic Slant (Font Mode) <span class="val" id="valItalic">0.06</span></label>
+              <input type="range" id="italicShear" min="-0.30" max="0.30" step="0.01" value="0.06">
+            </div>
+          </div>
+
+          <div class="row-between">
+            <button id="btnExportOfficial" class="sm">Export Official Mabi .dds .zip</button>
+            <button id="btnToggleJson" class="sm">Show skin.json</button>
+          </div>
+          <pre id="jsonPreview" class="json-box" style="display:none"></pre>
+        </div>
+      </details>
+    </div>
+
+    <!-- RIGHT: CALM LIVE PREVIEW + EXPORT CTA -->
+    <aside class="col sticky-col">
+      <div class="preview-card">
+        <div class="preview-top">
+          <strong style="font-size:13px">Live In-Game Preview</strong>
+          <div class="row" style="gap:4px">
+            <button class="sm active" data-bg="dungeon">Dark</button>
+            <button class="sm" data-bg="grass">Grass</button>
+            <button class="sm" data-bg="snow">Snow</button>
+          </div>
+        </div>
+        <canvas id="previewCanvas" class="preview-canvas" width="480" height="270"></canvas>
+        <div class="preview-controls">
+          <div class="row" style="gap:6px">
+            <button id="btnTestHit" class="sm">Hit</button>
+            <button id="btnTestCrit" class="sm">Crit</button>
+            <button id="btnTestCombo" class="sm primary">5x Combo</button>
+          </div>
+          <label class="check" style="font-size:12px;color:var(--dim)"><input type="checkbox" id="previewAuto" checked> Auto-play</label>
+        </div>
+      </div>
+
+      <!-- Compact Live Validation Status -->
+      <div id="createHealthBanner" class="status-banner ok">
+        <div>
+          <span id="createHealthPill" class="pill ok">✓ Ready for MabiPro</span>
+          <div class="dim" id="createHealthMsg" style="margin-top:4px">All digits and Kanan limits verified.</div>
+        </div>
+        <button id="btnQuickFix" class="sm ok" style="display:none">Auto-Fix</button>
+      </div>
+
+      <!-- Primary Export / Live Import CTA -->
+      <div class="cta-stack">
+        <button id="btnExportZip" class="primary big" style="width:100%">Save Skin (.zip)...</button>
+        <button id="btnDownloadZipOnly" class="sm" style="width:100%">Download .zip (for Sharing)</button>
+      </div>
+      <div id="installStepsCard" class="install-card">
+        <div class="it">
+          <span id="installStepsTitle">Saved! Ready for MabiPro:</span>
+          <button id="btnCloseInstallCard" class="sm ghost" style="padding:2px 6px;min-height:24px">✕</button>
+        </div>
+        <div class="ic-msg" id="installStepsBody"></div>
+      </div>
+      <div class="mute" id="exportHelperNote" style="text-align:center">
+        MabiPro is closed — saves a <code>.zip</code> (choose <strong>KananDamageSkins\</strong> once to remember it), or launch MabiPro for 1-click live import.
+      </div>
+    </aside>
+  </main>
+</div>
+
+<!-- PIXEL TOUCH-UP MODAL -->
+<div id="touchupModal" class="modal-bg">
+  <div class="modal">
+    <div class="row-between">
+      <strong id="touchupTitle">Clean Up Digit "0"</strong>
+      <button id="btnCloseTouchup" class="sm primary">Done</button>
+    </div>
+    <div class="row">
+      <button id="btnToolErase" class="sm active">Eraser</button>
+      <button id="btnToolRestore" class="sm">Restore</button>
+      <label class="check" style="font-size:12px">Size <input type="range" id="touchupBrush" min="1" max="14" value="3" style="width:76px"></label>
+      <button id="btnClearTouchup" class="sm danger">Reset</button>
+    </div>
+    <canvas id="touchupCanvas" width="300" height="300" class="checker"></canvas>
+    <div class="row-between">
+      <label class="check" style="font-size:12px">Height Nudge <input type="number" id="tuBaseY" style="width:58px;padding:4px 6px" value="0"> px</label>
+      <span class="mute">Drag on image to erase stray pixels</span>
+    </div>
+  </div>
+</div>
+
+<!-- GLOBAL DRAG OVERLAY -->
+<div id="globalDrop" class="global-drop">
+  <h2 style="margin:0;color:var(--accent)">Drop Your Skin Files</h2>
+  <div class="dim">.zip pack, .png / .dds sheet, loose 0–9 PNGs, .ttf / .otf font, or DamageSkinDesc.xml</div>
+</div>
+
+<div id="toast" class="toast"></div>
+<script>
+(() => {
+"use strict";
+
+/* ============================================================================
+ * 1. BINARY CODECS: ZIP (READ+WRITE), DDS (INSPECT+DECODE+ENCODE), XML
+ * ============================================================================ */
+
+const K_MAX_ATLAS_DIM = 4096;
+const K_MAX_ZIP_BYTES = 64 * 1024 * 1024;
+const K_MAX_ENTRY_BYTES = 32 * 1024 * 1024;
+const K_ATLAS_GUTTER = 2;
+
+const encUtf8 = new TextEncoder();
+const decUtf8 = new TextDecoder("utf-8", { fatal: false });
+
+const CRC_TABLE = (() => {
+  const t = new Uint32Array(256);
+  for (let i = 0; i < 256; i++) {
+    let c = i;
+    for (let k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+    t[i] = c >>> 0;
+  }
+  return t;
+})();
+
+function crc32(bytes) {
+  let c = 0xFFFFFFFF;
+  for (let i = 0; i < bytes.length; i++) c = CRC_TABLE[(c ^ bytes[i]) & 0xFF] ^ (c >>> 8);
+  return (c ^ 0xFFFFFFFF) >>> 0;
+}
+
+function buildZip(entries) {
+  const locals = [], centrals = [];
+  let offset = 0;
+  const now = new Date();
+  const dosTime = ((now.getHours() & 31) << 11) | ((now.getMinutes() & 63) << 5) | ((now.getSeconds() >> 1) & 31);
+  const dosDate = (((Math.max(1980, now.getFullYear()) - 1980) & 127) << 9) | (((now.getMonth() + 1) & 15) << 5) | (now.getDate() & 31);
+
+  for (const e of entries) {
+    const nameBytes = encUtf8.encode(e.name.replace(/\\/g, "/"));
+    const data = e.data instanceof Uint8Array ? e.data : new Uint8Array(e.data);
+    const crc = crc32(data);
+
+    const lh = new Uint8Array(30 + nameBytes.length);
+    const lv = new DataView(lh.buffer);
+    lv.setUint32(0, 0x04034B50, true); lv.setUint16(4, 20, true); lv.setUint16(6, 0x0800, true);
+    lv.setUint16(8, 0, true); lv.setUint16(10, dosTime, true); lv.setUint16(12, dosDate, true);
+    lv.setUint32(14, crc, true); lv.setUint32(18, data.length, true); lv.setUint32(22, data.length, true);
+    lv.setUint16(26, nameBytes.length, true); lv.setUint16(28, 0, true);
+    lh.set(nameBytes, 30);
+    locals.push(lh, data);
+
+    const ch = new Uint8Array(46 + nameBytes.length);
+    const cv = new DataView(ch.buffer);
+    cv.setUint32(0, 0x02014B50, true); cv.setUint16(4, 20, true); cv.setUint16(6, 20, true);
+    cv.setUint16(8, 0x0800, true); cv.setUint16(10, 0, true);
+    cv.setUint16(12, dosTime, true); cv.setUint16(14, dosDate, true);
+    cv.setUint32(16, crc, true); cv.setUint32(20, data.length, true); cv.setUint32(24, data.length, true);
+    cv.setUint16(28, nameBytes.length, true); cv.setUint32(42, offset, true);
+    ch.set(nameBytes, 46);
+    centrals.push(ch);
+
+    offset += lh.length + data.length;
+  }
+
+  let cdSize = 0;
+  for (const c of centrals) cdSize += c.length;
+  const eocd = new Uint8Array(22);
+  const ev = new DataView(eocd.buffer);
+  ev.setUint32(0, 0x06054B50, true);
+  ev.setUint16(8, entries.length, true); ev.setUint16(10, entries.length, true);
+  ev.setUint32(12, cdSize, true); ev.setUint32(16, offset, true);
+
+  const out = new Uint8Array(offset + cdSize + 22);
+  let p = 0;
+  for (const x of locals) { out.set(x, p); p += x.length; }
+  for (const x of centrals) { out.set(x, p); p += x.length; }
+  out.set(eocd, p);
+  return out;
+}
+
+async function inflateRawBytes(comp) {
+  const ds = new DecompressionStream("deflate-raw");
+  const w = ds.writable.getWriter();
+  w.write(comp); w.close();
+  return new Uint8Array(await new Response(ds.readable).arrayBuffer());
+}
+
+async function readZip(buffer) {
+  const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let eocdPos = -1;
+  const minPos = Math.max(0, bytes.length - 65557);
+  for (let i = bytes.length - 22; i >= minPos; i--) {
+    if (dv.getUint32(i, true) === 0x06054B50) { eocdPos = i; break; }
+  }
+  if (eocdPos < 0) throw new Error("Not a valid ZIP archive.");
+  const cdCount = dv.getUint16(eocdPos + 10, true);
+  const cdOffset = dv.getUint32(eocdPos + 16, true);
+  const files = [];
+  let pos = cdOffset;
+  for (let i = 0; i < cdCount; i++) {
+    if (pos + 46 > bytes.length || dv.getUint32(pos, true) !== 0x02014B50) throw new Error("Corrupted ZIP central directory.");
+    const method = dv.getUint16(pos + 10, true);
+    const compSize = dv.getUint32(pos + 20, true);
+    const nameLen = dv.getUint16(pos + 28, true);
+    const extraLen = dv.getUint16(pos + 30, true);
+    const commentLen = dv.getUint16(pos + 32, true);
+    const localOff = dv.getUint32(pos + 42, true);
+    const name = decUtf8.decode(bytes.subarray(pos + 46, pos + 46 + nameLen));
+    pos += 46 + nameLen + extraLen + commentLen;
+    if (name.endsWith("/")) continue;
+    const lhNameLen = dv.getUint16(localOff + 26, true);
+    const lhExtraLen = dv.getUint16(localOff + 28, true);
+    const rawSlice = bytes.subarray(localOff + 30 + lhNameLen + lhExtraLen, localOff + 30 + lhNameLen + lhExtraLen + compSize);
+    const data = method === 0 ? new Uint8Array(rawSlice) : method === 8 ? await inflateRawBytes(rawSlice) : (() => { throw new Error(`Unsupported ZIP method ${method}`); })();
+    files.push({ rawName: name, data });
+  }
+  return files;
+}
+
+function inspectDdsHeader(bytes) {
+  if (!bytes || bytes.length < 128) return { valid: false, reason: "File smaller than 128-byte DDS header." };
+  if (bytes[0] !== 0x44 || bytes[1] !== 0x44 || bytes[2] !== 0x53 || bytes[3] !== 0x20) return { valid: false, reason: "Missing 'DDS ' signature." };
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const height = dv.getUint32(12, true), width = dv.getUint32(16, true);
+  const pfFlags = dv.getUint32(80, true);
+  const fourcc = String.fromCharCode(bytes[84], bytes[85], bytes[86], bytes[87]);
+  const bpp = dv.getUint32(88, true), rm = dv.getUint32(92, true), gm = dv.getUint32(96, true), bm = dv.getUint32(100, true), am = dv.getUint32(104, true);
+
+  if (!width || !height || width > K_MAX_ATLAS_DIM || height > K_MAX_ATLAS_DIM) {
+    return { valid: false, width, height, reason: `Image dimensions ${width}×${height} exceed Kanan limit (${K_MAX_ATLAS_DIM}px).` };
+  }
+  const hasFourCC = (pfFlags & 0x4) !== 0;
+  const isDxt1 = hasFourCC && fourcc === "DXT1";
+  const isDxt3 = hasFourCC && fourcc === "DXT3";
+  const isDxt5 = hasFourCC && fourcc === "DXT5";
+  const isA1R5G5B5 = !hasFourCC && bpp === 16 && rm === 0x7C00 && gm === 0x03E0 && bm === 0x001F && am === 0x8000;
+  const isA8R8G8B8 = !hasFourCC && bpp === 32 && rm === 0x00FF0000 && gm === 0x0000FF00 && bm === 0x000000FF;
+
+  if (hasFourCC && fourcc === "DX10") {
+    return { valid: false, width, height, format: "DX10/BC7", reason: "This .dds uses a newer format MabiPro can't read (DX10/BC7). Save it as a .png or classic Mabi .dds instead." };
+  }
+  if (!isDxt1 && !isDxt3 && !isDxt5 && !isA1R5G5B5 && !isA8R8G8B8) {
+    const d = hasFourCC ? `'${fourcc}'` : `${bpp}-bit`;
+    return { valid: false, width, height, format: d, reason: `Unsupported .dds format (${d}). Save it as a .png or classic Mabi .dds instead.` };
+  }
+  const format = isDxt1 ? "DXT1" : isDxt3 ? "DXT3" : isDxt5 ? "DXT5" : isA1R5G5B5 ? "A1R5G5B5" : (am === 0 ? "X8R8G8B8" : "A8R8G8B8");
+  return { valid: true, width, height, format, isDxt1, isDxt3, isDxt5, isA1R5G5B5, isA8R8G8B8, bpp, am };
+}
+
+function decodeDdsRgba(bytes) {
+  const info = inspectDdsHeader(bytes);
+  if (!info.valid) throw new Error(info.reason);
+  const { width, height, isDxt1, isDxt3, isDxt5, isA1R5G5B5, bpp, am } = info;
+  const out = new Uint8ClampedArray(width * height * 4);
+  const src = bytes.subarray(128);
+  const dv = new DataView(bytes.buffer, bytes.byteOffset + 128, bytes.byteLength - 128);
+
+  if (isDxt1 || isDxt3 || isDxt5) {
+    const bxC = Math.max(1, (width + 3) >> 2), byC = Math.max(1, (height + 3) >> 2);
+    const bs = isDxt1 ? 8 : 16;
+    if (src.length < bxC * byC * bs) throw new Error("Truncated DDS data.");
+    const alphas = new Uint8Array(16), pal = new Uint8Array(16);
+    for (let by = 0; by < byC; by++) for (let bx = 0; bx < bxC; bx++) {
+      const bo = (by * bxC + bx) * bs;
+      if (isDxt3) {
+        for (let i = 0; i < 8; i++) { const b = src[bo + i]; alphas[i * 2] = (b & 15) * 17; alphas[i * 2 + 1] = ((b >> 4) & 15) * 17; }
+      } else if (isDxt5) {
+        const a0 = src[bo], a1 = src[bo + 1];
+        const ap = [a0, a1, 0, 0, 0, 0, 0, 0];
+        if (a0 > a1) { for (let k = 1; k <= 6; k++) ap[k + 1] = (((7 - k) * a0 + k * a1 + 3) / 7) | 0; }
+        else { for (let k = 1; k <= 4; k++) ap[k + 1] = (((5 - k) * a0 + k * a1 + 2) / 5) | 0; ap[6] = 0; ap[7] = 255; }
+        let lo = src[bo + 2] | (src[bo + 3] << 8) | (src[bo + 4] << 16);
+        let hi = src[bo + 5] | (src[bo + 6] << 8) | (src[bo + 7] << 16);
+        for (let i = 0; i < 8; i++) alphas[i] = ap[(lo >>> (i * 3)) & 7];
+        for (let i = 0; i < 8; i++) alphas[i + 8] = ap[(hi >>> (i * 3)) & 7];
+      }
+      const co = isDxt1 ? bo : bo + 8;
+      const c0 = dv.getUint16(co, true), c1 = dv.getUint16(co + 2, true), cb = dv.getUint32(co + 4, true);
+      const r0 = (((c0 >> 11) & 31) * 255 / 31) | 0, g0 = (((c0 >> 5) & 63) * 255 / 63) | 0, b0 = ((c0 & 31) * 255 / 31) | 0;
+      const r1 = (((c1 >> 11) & 31) * 255 / 31) | 0, g1 = (((c1 >> 5) & 63) * 255 / 63) | 0, b1 = ((c1 & 31) * 255 / 31) | 0;
+      pal.set([r0, g0, b0, 255, r1, g1, b1, 255], 0);
+      if (!isDxt1 || c0 > c1) {
+        pal.set([((2 * r0 + r1 + 1) / 3) | 0, ((2 * g0 + g1 + 1) / 3) | 0, ((2 * b0 + b1 + 1) / 3) | 0, 255,
+                 ((r0 + 2 * r1 + 1) / 3) | 0, ((g0 + 2 * g1 + 1) / 3) | 0, ((b0 + 2 * b1 + 1) / 3) | 0, 255], 8);
+      } else {
+        pal.set([(r0 + r1) >> 1, (g0 + g1) >> 1, (b0 + b1) >> 1, 255, 0, 0, 0, 0], 8);
+      }
+      for (let py = 0; py < 4; py++) {
+        const y = by * 4 + py; if (y >= height) continue;
+        for (let px = 0; px < 4; px++) {
+          const x = bx * 4 + px; if (x >= width) continue;
+          const idx = py * 4 + px, code = (cb >>> (idx * 2)) & 3, d = (y * width + x) * 4;
+          out[d] = pal[code * 4]; out[d + 1] = pal[code * 4 + 1]; out[d + 2] = pal[code * 4 + 2];
+          out[d + 3] = isDxt1 ? pal[code * 4 + 3] : alphas[idx];
+        }
+      }
+    }
+  } else {
+    const bpx = bpp >> 3;
+    if (src.length < width * height * bpx) throw new Error("Truncated uncompressed DDS.");
+    for (let i = 0; i < width * height; i++) {
+      const d = i * 4;
+      if (isA1R5G5B5) {
+        const p = dv.getUint16(i * 2, true);
+        out[d] = (((p >> 10) & 31) * 255 / 31) | 0; out[d + 1] = (((p >> 5) & 31) * 255 / 31) | 0;
+        out[d + 2] = ((p & 31) * 255 / 31) | 0; out[d + 3] = (p & 0x8000) ? 255 : 0;
+      } else {
+        const p = dv.getUint32(i * 4, true);
+        out[d] = (p >>> 16) & 255; out[d + 1] = (p >>> 8) & 255; out[d + 2] = p & 255;
+        out[d + 3] = am === 0 ? 255 : ((p >>> 24) & 255);
+      }
+    }
+  }
+  return { width, height, data: out, info };
+}
+
+function encodeDdsA8R8G8B8(rgba, width, height) {
+  const buf = new Uint8Array(128 + width * height * 4);
+  const dv = new DataView(buf.buffer);
+  buf.set([0x44, 0x44, 0x53, 0x20], 0);
+  dv.setUint32(4, 124, true); dv.setUint32(8, 0x0002100F, true);
+  dv.setUint32(12, height, true); dv.setUint32(16, width, true); dv.setUint32(20, width * 4, true);
+  dv.setUint32(28, 1, true); dv.setUint32(76, 32, true); dv.setUint32(80, 0x41, true); dv.setUint32(88, 32, true);
+  dv.setUint32(92, 0x00FF0000, true); dv.setUint32(96, 0x0000FF00, true); dv.setUint32(100, 0x000000FF, true); dv.setUint32(104, 0xFF000000, true);
+  dv.setUint32(108, 0x1000, true);
+  for (let i = 0; i < width * height; i++) {
+    const s = i * 4, d = 128 + i * 4;
+    buf[d] = rgba[s + 2]; buf[d + 1] = rgba[s + 1]; buf[d + 2] = rgba[s]; buf[d + 3] = rgba[s + 3];
+  }
+  return buf;
+}
+
+function decodeXmlBytes(bytes) {
+  if (bytes.length >= 2 && bytes[0] === 0xFF && bytes[1] === 0xFE) return new TextDecoder("utf-16le").decode(bytes.subarray(2));
+  if (bytes.length >= 2 && bytes[0] === 0xFE && bytes[1] === 0xFF) return new TextDecoder("utf-16be").decode(bytes.subarray(2));
+  if (bytes.length >= 3 && bytes[0] === 0xEF && bytes[1] === 0xBB && bytes[2] === 0xBF) return decUtf8.decode(bytes.subarray(3));
+  return decUtf8.decode(bytes);
+}
+
+function encodeUtf16LeWithBom(str) {
+  const out = new Uint8Array(2 + str.length * 2);
+  out[0] = 0xFF; out[1] = 0xFE;
+  for (let i = 0; i < str.length; i++) { const c = str.charCodeAt(i); out[2 + i * 2] = c & 255; out[3 + i * 2] = c >> 8; }
+  return out;
+}
+
+function parseOfficialDamageSkinXml(bytes) {
+  const xml = decodeXmlBytes(bytes).replace(/<!--[\s\S]*?-->/g, "");
+  const attr = (t, n) => { const m = t.match(new RegExp(`(?:^|\\s)${n}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`, "i")); return m ? (m[1] ?? m[2]) : ""; };
+  const attrInt = (t, n, def) => { const v = parseInt(attr(t, n), 10); return Number.isFinite(v) ? v : def; };
+  const skins = [];
+  const re = /<Skin\b([^>]*?)(\/>|>([\s\S]*?)<\/Skin>)/gi;
+  let m;
+  while ((m = re.exec(xml)) !== null) {
+    const h = m[1], body = m[3] || "";
+    const s = {
+      id: attrInt(h, "ID", skins.length + 1), name: attr(h, "Name"), imgPath: attr(h, "ImgPath"),
+      renderingMethod: attr(h, "RenderingMethod"), x: attrInt(h, "XOnLayer", 0), y: attrInt(h, "YOnLayer", 0),
+      origW: attrInt(h, "OriginalWidth", 48), origH: attrInt(h, "OriginalHeight", 56),
+      inGameW: attrInt(h, "InGameWidth", 34), inGameH: attrInt(h, "InGameHeight", 40),
+      widthSpaceOffset: attrInt(h, "WidthSpaceOffset", -10), frontDeco: null, backDeco: null
+    };
+    const reD = /<Decoration\b([^>]*?)\/?>/gi;
+    let dm;
+    while ((dm = reD.exec(body)) !== null) {
+      const dt = dm[1], img = attr(dt, "ImgPath");
+      if (!img) continue;
+      const d = {
+        imgPath: img, position: (attr(dt, "Position") || "front").toLowerCase(), renderingMethod: attr(dt, "RenderingMethod"),
+        x: attrInt(dt, "XOnLayer", 0), y: attrInt(dt, "YOnLayer", 0), origW: attrInt(dt, "OriginalWidth", 48), origH: attrInt(dt, "OriginalHeight", 56),
+        inGameW: attrInt(dt, "InGameWidth", 32), inGameH: attrInt(dt, "InGameHeight", 37), offsetX: attrInt(dt, "ScreenOffsetX", 0), offsetY: attrInt(dt, "ScreenOffsetY", 0)
+      };
+      if (d.position === "back") s.backDeco = d; else s.frontDeco = d;
+    }
+    if (s.imgPath) skins.push(s);
+  }
+  return skins;
+}
+
+async function decodeAnyImageToCanvas(bytes, filename = "") {
+  const isDds = filename.toLowerCase().endsWith(".dds") || (bytes.length >= 4 && bytes[0] === 0x44 && bytes[1] === 0x44 && bytes[2] === 0x53 && bytes[3] === 0x20);
+  if (isDds) {
+    const dec = decodeDdsRgba(bytes);
+    const cv = document.createElement("canvas");
+    cv.width = dec.width; cv.height = dec.height;
+    cv.getContext("2d").putImageData(new ImageData(dec.data, dec.width, dec.height), 0, 0);
+    return { canvas: cv, format: "DDS (" + dec.info.format + ")", ddsInfo: dec.info };
+  }
+  const url = URL.createObjectURL(new Blob([bytes], { type: "image/png" }));
+  try {
+    const im = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error("Invalid PNG image.")); i.src = url; });
+    const cv = document.createElement("canvas");
+    cv.width = im.naturalWidth; cv.height = im.naturalHeight;
+    cv.getContext("2d").drawImage(im, 0, 0);
+    return { canvas: cv, format: "PNG", ddsInfo: null };
+  } finally { URL.revokeObjectURL(url); }
+}
+
+async function canvasToPngBytes(cv) {
+  return new Uint8Array(await (await new Promise(res => cv.toBlob(res, "image/png"))).arrayBuffer());
+}
+
+/* ============================================================================
+ * 2. HELPERS, STATE & PRESETS
+ * ============================================================================ */
+
+const SLOTS = ["normal", "crit", "pet", "incoming", "mana_shield", "dot"];
+const clamp = (v, lo, hi) => v < lo ? lo : v > hi ? hi : v;
+const normalizePath = (p) => String(p || "").replace(/\\/g, "/").replace(/^\/+/, "").replace(/^\.\//, "").replace(/\/+$/, "").toLowerCase();
+const baseName = (p) => { const n = normalizePath(p); const i = n.lastIndexOf("/"); return i >= 0 ? n.slice(i + 1) : n; };
+const hexToRgb = (hex) => { const h = (hex || "#000000").replace("#", ""); const n = parseInt(h.slice(0, 6), 16) || 0; return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
+const rgbToHex = (r, g, b) => "#" + [r, g, b].map(v => clamp(v | 0, 0, 255).toString(16).padStart(2, "0")).join("");
+const blendHex = (a, b, t = 0.5) => {
+  const [r1, g1, b1] = hexToRgb(a), [r2, g2, b2] = hexToRgb(b);
+  return rgbToHex(r1 + (r2 - r1) * t, g1 + (g2 - g1) * t, b1 + (b2 - b1) * t);
+};
+
+function toast(msg) {
+  const el = document.getElementById("toast");
+  el.textContent = msg; el.classList.add("show");
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => el.classList.remove("show"), 2600);
+}
+
+function defaultPalettes() {
+  return {
+    normal:      { top: "#fffef0", mid: "#ffcf33", bottom: "#eb5e00", outline: "#3d1804", scale: 1.00 },
+    crit:        { top: "#ffffff", mid: "#ff7e29", bottom: "#e01a38", outline: "#38070d", scale: 1.26 },
+    pet:         { top: "#f0fff4", mid: "#62e897", bottom: "#16a34a", outline: "#0b331a", scale: 0.94 },
+    incoming:    { top: "#ffe4f2", mid: "#f472b6", bottom: "#c2185b", outline: "#3f0720", scale: 0.96 },
+    mana_shield: { top: "#f0fbff", mid: "#56d2ff", bottom: "#1d6feb", outline: "#072452", scale: 0.98 },
+    dot:         { top: "#f4FFE0", mid: "#a3e635", bottom: "#3f9e18", outline: "#1a3806", scale: 0.88 }
+  };
+}
+
+function makeEmptySlot() {
+  return {
+    rawCanvas: null, sourceName: "",
+    sliceMode: "auto", grid: { cols: 10, rows: 1, glyphs: "0123456789" }, boxes: {},
+    bgRemove: { enabled: false, color: "#000000", tolerance: 28 },
+    sculpt: { outlineW: 0, outlineCol: "#14101c", crisp: false, tint: null },
+    eraseMasks: {}, bakedGlyphs: {}, bakedStrip: null, bakedGlyphOrder: "0123456789"
+  };
+}
+
+const project = {
+  view: "home", // "home" | "validate" | "create"
+  name: "Golden Pop",
+  mode: "font", // "font" | "strip"
+  fontColorSlot: "normal", // "normal" | "crit"
+  pngEditSlot: "normal",   // "normal" | "crit"
+  selectedGlyph: "0",
+
+  animation: "pop_bounce",
+  stackMode: "cascade",
+  scale: 0.78,
+  firstDigitScale: 1.15,
+  glyphSpacing: -0.06,
+  durationMs: 1020,
+  risePx: 56,
+  critBurst: "starburst",
+
+  winFontFile: "ariblk.ttf",
+  winFontCss: "Arial Black",
+  customFontName: "", customFontCss: "", customFontBytes: null,
+  fontSize: 76, outlineWidth: 5.5, italicShear: 0.06,
+  palettes: defaultPalettes(),
+
+  slots: Object.fromEntries(SLOTS.map(k => [k, makeEmptySlot()])),
+  frontDeco: { canvas: null, scale: 0.92, offsetX: 0, offsetY: 0 },
+  backDeco:  { canvas: null, scale: 0.92, offsetX: 0, offsetY: 0 }
+};
+
+let validatedCtx = null;
+let validatedPreview = null; // live preview model for the Validator view!
+let currentQuickFix = null;
+
+function createStarterPngStrip() {
+  const glyphs = "0123456789,.KM", cw = 52, ch = 60;
+  const cv = document.createElement("canvas");
+  cv.width = cw * glyphs.length; cv.height = ch;
+  const ctx = cv.getContext("2d");
+  ctx.font = '900 44px "Arial Black", Impact, sans-serif';
+  ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.lineJoin = "round";
+  for (let i = 0; i < glyphs.length; i++) {
+    const cx = i * cw + cw * 0.5, cy = ch * 0.54;
+    const g = ctx.createLinearGradient(0, 8, 0, ch - 8);
+    g.addColorStop(0, "#fffef0"); g.addColorStop(0.45, "#ffd046"); g.addColorStop(1, "#e65100");
+    ctx.lineWidth = 7; ctx.strokeStyle = "#3b1504"; ctx.strokeText(glyphs[i], cx, cy);
+    ctx.fillStyle = g; ctx.fillText(glyphs[i], cx, cy);
+  }
+  return cv;
+}
+
+/* ============================================================================
+ * 3. PNG SCULPTOR ENGINE (CLEAN BG REMOVE, AUTO-SLICE, OUTLINE & BAKE)
+ * ============================================================================ */
+
+function applyBgRemove(srcCanvas, cfg) {
+  const w = srcCanvas.width, h = srcCanvas.height;
+  const out = document.createElement("canvas");
+  out.width = w; out.height = h;
+  const ctx = out.getContext("2d", { willReadFrequently: true });
+  ctx.drawImage(srcCanvas, 0, 0);
+  if (!cfg || !cfg.enabled) return out;
+
+  const img = ctx.getImageData(0, 0, w, h), d = img.data;
+  const [tr, tg, tb] = hexToRgb(cfg.color);
+  const tol = cfg.tolerance, feather = 10, maxDist = tol + feather;
+  const distAt = (i) => Math.hypot(d[i] - tr, d[i + 1] - tg, d[i + 2] - tb);
+
+  // Flood-fill from borders so white highlights inside digits stay safe!
+  const visited = new Uint8Array(w * h), q = new Int32Array(w * h);
+  let head = 0, tail = 0;
+  const push = (x, y) => {
+    const p = y * w + x;
+    if (visited[p]) return;
+    const i = p * 4;
+    if (d[i + 3] <= 8 || distAt(i) <= maxDist) { visited[p] = 1; q[tail++] = p; }
+  };
+  for (let x = 0; x < w; x++) { push(x, 0); push(x, h - 1); }
+  for (let y = 1; y < h - 1; y++) { push(0, y); push(w - 1, y); }
+
+  while (head < tail) {
+    const p = q[head++], x = p % w, y = (p / w) | 0, i = p * 4;
+    const dist = distAt(i);
+    if (dist <= tol) d[i + 3] = 0;
+    else if (dist < maxDist) d[i + 3] = Math.min(d[i + 3], (d[i + 3] * (dist - tol) / feather) | 0);
+    if (d[i + 3] <= 12 || dist <= tol) {
+      if (x > 0) push(x - 1, y); if (x + 1 < w) push(x + 1, y);
+      if (y > 0) push(x, y - 1); if (y + 1 < h) push(x, y + 1);
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  return out;
+}
+
+function autoDetectBoxes(clean, order = "0123456789,.KM") {
+  const w = clean.width, h = clean.height;
+  const d = clean.getContext("2d", { willReadFrequently: true }).getImageData(0, 0, w, h).data;
+  const rowHas = new Uint8Array(h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (d[(y * w + x) * 4 + 3] > 8) { rowHas[y] = 1; break; }
+  const rows = [];
+  let inR = false, r0 = 0;
+  for (let y = 0; y < h; y++) {
+    if (rowHas[y] && !inR) { inR = true; r0 = y; }
+    else if (!rowHas[y] && inR) { inR = false; if (y - r0 >= 4) rows.push([r0, y - 1]); }
+  }
+  if (inR && h - r0 >= 4) rows.push([r0, h - 1]);
+
+  const found = [];
+  for (const [y0, y1] of rows) {
+    const colHas = new Uint8Array(w);
+    for (let x = 0; x < w; x++) for (let y = y0; y <= y1; y++) if (d[(y * w + x) * 4 + 3] > 8) { colHas[x] = 1; break; }
+    let inC = false, c0 = 0;
+    for (let x = 0; x < w; x++) {
+      if (colHas[x] && !inC) { inC = true; c0 = x; }
+      else if (!colHas[x] && inC) { inC = false; if (x - c0 >= 2) found.push({ x: c0, y: y0, w: x - c0, h: y1 - y0 + 1 }); }
+    }
+    if (inC && w - c0 >= 2) found.push({ x: c0, y: y0, w: w - c0, h: y1 - y0 + 1 });
+  }
+
+  const tight = found.map(b => {
+    let minY = b.y + b.h, maxY = b.y - 1;
+    for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) if (d[(y * w + x) * 4 + 3] > 8) {
+      if (y < minY) minY = y; if (y > maxY) maxY = y;
+    }
+    return maxY < minY ? { ...b, baseY: 0 } : { x: b.x, y: minY, w: b.w, h: maxY - minY + 1, baseY: 0 };
+  });
+
+  if (tight.length < 10) {
+    const fb = {}, cw = Math.floor(w / 10);
+    if (cw > 0) for (let i = 0; i < 10; i++) fb[String(i)] = { x: i * cw, y: 0, w: cw, h, baseY: 0 };
+    return { boxes: fb, fallback: true };
+  }
+  const boxes = {};
+  for (let i = 0; i < Math.min(tight.length, order.length); i++) boxes[order[i]] = tight[i];
+  return { boxes, fallback: false };
+}
+
+function bakeSlot(sa) {
+  sa.bakedGlyphs = {}; sa.bakedStrip = null;
+  if (!sa.rawCanvas) return;
+  const clean = applyBgRemove(sa.rawCanvas, sa.bgRemove);
+  sa._cleanCanvas = clean;
+
+  if (sa.sliceMode === "auto") {
+    const res = autoDetectBoxes(clean, sa.grid.glyphs || "0123456789,.KM");
+    sa.boxes = res.boxes;
+    sa._autoFallback = res.fallback;
+  } else if (sa.sliceMode === "grid") {
+    const g = (sa.grid.glyphs || "0123456789").trim() || "0123456789";
+    const cols = Math.max(1, sa.grid.cols || g.length), rows = Math.max(1, sa.grid.rows || 1);
+    const cw = Math.floor(clean.width / cols), ch = Math.floor(clean.height / rows);
+    sa.boxes = {};
+    if (cw > 0 && ch > 0) {
+      for (let i = 0; i < g.length; i++) {
+        const c = i % cols, r = Math.floor(i / cols);
+        if (r >= rows) break;
+        sa.boxes[g[i]] = { x: c * cw, y: r * ch, w: cw, h: ch, baseY: 0 };
+      }
+    }
+  } else if (Object.keys(sa.boxes).length === 0) {
+    sa.boxes = autoDetectBoxes(clean, sa.grid.glyphs || "0123456789,.KM").boxes;
+  }
+
+  const sc = sa.sculpt;
+  const order = [..."0123456789,.KM+-!"].filter(c => sa.boxes[c]);
+  let sumH = 0, cnt = 0;
+  for (let d = 0; d <= 9; d++) if (sa.boxes[String(d)]) { sumH += sa.boxes[String(d)].h; cnt++; }
+  const avgH = cnt > 0 ? sumH / cnt : 56;
+  // Preserve 1:1 native pixel resolution for crisp lossless output (only cap extreme >192px art for 4096x4096 GPU atlas safety)
+  const scale = avgH > 192 ? (192 / avgH) : 1.0;
+  sa.bakedAvgH = Math.max(1, Math.round(avgH * scale));
+
+  let maxW = 16, maxH = 16;
+  const tmp = {};
+  for (const ch of order) {
+    const b = sa.boxes[ch];
+    const rx = clamp(Math.round(b.x), 0, clean.width - 1), ry = clamp(Math.round(b.y), 0, clean.height - 1);
+    const rw = clamp(Math.round(b.w), 1, clean.width - rx), rh = clamp(Math.round(b.h), 1, clean.height - ry);
+
+    const raw = document.createElement("canvas");
+    raw.width = rw; raw.height = rh;
+    const rctx = raw.getContext("2d");
+    rctx.drawImage(clean, rx, ry, rw, rh, 0, 0, rw, rh);
+    if (sa.eraseMasks[ch]) {
+      rctx.save(); rctx.globalCompositeOperation = "destination-out";
+      rctx.drawImage(sa.eraseMasks[ch], 0, 0, rw, rh); rctx.restore();
+    }
+
+    const sw = Math.max(1, Math.round(rw * scale)), sh = Math.max(1, Math.round(rh * scale));
+    const scaled = document.createElement("canvas");
+    scaled.width = sw; scaled.height = sh;
+    const sctx = scaled.getContext("2d", { willReadFrequently: true });
+    sctx.imageSmoothingEnabled = !sc.crisp;
+    sctx.drawImage(raw, 0, 0, rw, rh, 0, 0, sw, sh);
+
+    // Optional variant tint (for Auto-Color Variants)
+    if (sc.tint) {
+      const img = sctx.getImageData(0, 0, sw, sh), d = img.data;
+      const gt = hexToRgb(sc.tint.top), gb = hexToRgb(sc.tint.bottom);
+      for (let y = 0; y < sh; y++) {
+        const ny = sh > 1 ? y / (sh - 1) : 0;
+        const tr = gt[0] + (gb[0] - gt[0]) * ny, tg = gt[1] + (gb[1] - gt[1]) * ny, tb = gt[2] + (gb[2] - gt[2]) * ny;
+        for (let x = 0; x < sw; x++) {
+          const i = (y * sw + x) * 4;
+          if (d[i + 3] === 0) continue;
+          const lum = (0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]) / 255;
+          const bMul = clamp(0.3 + lum * 0.95, 0, 1.15);
+          d[i] = clamp(d[i] * 0.25 + tr * bMul * 0.75, 0, 255);
+          d[i + 1] = clamp(d[i + 1] * 0.25 + tg * bMul * 0.75, 0, 255);
+          d[i + 2] = clamp(d[i + 2] * 0.25 + tb * bMul * 0.75, 0, 255);
+        }
+      }
+      sctx.putImageData(img, 0, 0);
+    }
+
+    const pad = Math.ceil(sc.outlineW) + 1;
+    const fin = document.createElement("canvas");
+    fin.width = sw + pad * 2; fin.height = sh + pad * 2;
+    const fctx = fin.getContext("2d");
+
+    if (sc.outlineW > 0.2) {
+      const sil = document.createElement("canvas");
+      sil.width = sw; sil.height = sh;
+      const silCtx = sil.getContext("2d");
+      silCtx.drawImage(scaled, 0, 0);
+      silCtx.globalCompositeOperation = "source-in";
+      silCtx.fillStyle = sc.outlineCol;
+      silCtx.fillRect(0, 0, sw, sh);
+      const r = sc.outlineW, steps = Math.max(12, Math.ceil(r * 6));
+      for (let i = 0; i < steps; i++) {
+        const a = (i / steps) * Math.PI * 2;
+        fctx.drawImage(sil, pad + Math.cos(a) * r, pad + Math.sin(a) * r);
+      }
+    }
+    fctx.drawImage(scaled, pad, pad);
+
+    tmp[ch] = { canvas: fin, w: fin.width, h: fin.height, baseY: b.baseY || 0 };
+    if (fin.width > maxW) maxW = fin.width;
+    if (fin.height + Math.abs(b.baseY || 0) * 2 > maxH) maxH = fin.height + Math.abs(b.baseY || 0) * 2;
+  }
+
+  const cellW = Math.ceil(maxW + 4), cellH = Math.ceil(maxH + 4);
+  const stripOrder = order.filter(c => tmp[c]);
+  sa.bakedGlyphOrder = stripOrder.join("");
+  if (stripOrder.length) {
+    const strip = document.createElement("canvas");
+    strip.width = cellW * stripOrder.length; strip.height = cellH;
+    const stCtx = strip.getContext("2d");
+    for (let i = 0; i < stripOrder.length; i++) {
+      const ch = stripOrder[i], tg = tmp[ch];
+      stCtx.drawImage(tg.canvas, Math.round(i * cellW + (cellW - tg.w) * 0.5), Math.round(cellH - 2 - tg.h + tg.baseY));
+      const cellCv = document.createElement("canvas");
+      cellCv.width = cellW; cellCv.height = cellH;
+      cellCv.getContext("2d").drawImage(tg.canvas, Math.round((cellW - tg.w) * 0.5), Math.round(cellH - 2 - tg.h + tg.baseY));
+      sa.bakedGlyphs[ch] = { canvas: cellCv, tightCanvas: tg.canvas, w: tg.w, h: tg.h, cellW, cellH, baseY: tg.baseY };
+    }
+    sa.bakedStrip = strip;
+  }
+}
+
+/* ============================================================================
+ * 4. LIVE COMBAT PREVIEW (SHARED BY CREATE & VALIDATE VIEWS)
+ * ============================================================================ */
+
+const easeOutCubic = (t) => { t = clamp(t, 0, 1); const u = 1 - t; return 1 - u * u * u; };
+const easeOutBack = (t, ov = 1.70158) => { t = clamp(t, 0, 1); const u = t - 1; return 1 + (ov + 1) * u * u * u + ov * u * u; };
+
+const procBursts = (() => {
+  const star = () => {
+    const S = 140, cv = document.createElement("canvas"); cv.width = S; cv.height = S;
+    const ctx = cv.getContext("2d"), img = ctx.createImageData(S, S), d = img.data, cx = S * 0.5, maxR = S * 0.47;
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const dx = x - cx, dy = y - cx, dist = Math.hypot(dx, dy), ang = Math.atan2(dy, dx), nd = dist / maxR;
+      const sp = maxR * (0.36 + 0.44 * Math.pow(0.5 + 0.5 * Math.cos(ang * 12), 1.8) + 0.16 * (0.5 + 0.5 * Math.cos(ang * 6 + 0.3)));
+      const a = clamp(Math.max(clamp((sp - dist) * 0.35, 0, 1) * 0.92, Math.exp(-nd * nd * 3.8) * 0.65), 0, 1);
+      if (a < 0.01) continue;
+      const core = clamp((maxR * 0.36 - dist) * 0.16, 0, 1), i = (y * S + x) * 4;
+      d[i] = 255; d[i + 1] = clamp((0.45 + 0.55 * core + 0.25 * (1 - nd)) * 255, 0, 255) | 0;
+      d[i + 2] = clamp((0.08 + 0.85 * core * core) * 255, 0, 255) | 0; d[i + 3] = (a * 255) | 0;
+    }
+    ctx.putImageData(img, 0, 0); return cv;
+  };
+  const slash = () => {
+    const W = 180, H = 120, cv = document.createElement("canvas"); cv.width = W; cv.height = H;
+    const ctx = cv.getContext("2d"), img = ctx.createImageData(W, H), d = img.data, ca = Math.cos(-0.42), sa = Math.sin(-0.42);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const dx = x - W * 0.5, dy = y - H * 0.5, rx = dx * ca - dy * sa, ry = dx * sa + dy * ca;
+      const al = Math.abs(rx) / (W * 0.48), ht = Math.max(0.5, (1 - al * al) * 14);
+      const sl = al < 1 ? Math.exp(-(ry * ry) / (ht * ht * 0.5)) * (1 - al * 0.85) : 0;
+      const rad = Math.hypot(dx / (W * 0.42), dy / (H * 0.42));
+      const a = clamp(Math.max(sl, Math.exp(-rad * rad * 2.6) * 0.55), 0, 1);
+      if (a < 0.01) continue;
+      const core = clamp(sl * 1.15, 0, 1), i = (y * W + x) * 4;
+      d[i] = 255; d[i + 1] = clamp((0.25 + 0.75 * core) * 255, 0, 255) | 0;
+      d[i + 2] = clamp((0.18 + 0.78 * core * core) * 255, 0, 255) | 0; d[i + 3] = (a * 255) | 0;
+    }
+    ctx.putImageData(img, 0, 0); return cv;
+  };
+  const neon = () => {
+    const S = 140, cv = document.createElement("canvas"); cv.width = S; cv.height = S;
+    const ctx = cv.getContext("2d"), img = ctx.createImageData(S, S), d = img.data, cx = S * 0.5, maxR = S * 0.46;
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const dx = x - cx, dy = y - cx, nd = Math.hypot(dx, dy) / maxR, rd = Math.abs(nd - 0.68);
+      const ring = Math.exp(-(rd * rd) / 0.012) * 0.9;
+      const fl = Math.exp(-Math.abs(dy) * 0.18) * Math.exp(-Math.abs(dx) * 0.025) + Math.exp(-Math.abs(dx) * 0.18) * Math.exp(-Math.abs(dy) * 0.025);
+      const gl = Math.exp(-nd * nd * 3) * 0.55;
+      const a = clamp(Math.max(ring, fl * 0.85, gl), 0, 1);
+      if (a < 0.01) continue;
+      const hot = clamp(fl + Math.exp(-nd * nd * 10), 0, 1), i = (y * S + x) * 4;
+      d[i] = clamp((0.95 * ring + hot + 0.65 * gl) * 255, 0, 255) | 0;
+      d[i + 1] = clamp((0.35 * ring + 0.95 * hot + 0.78 * gl) * 255, 0, 255) | 0;
+      d[i + 2] = clamp((0.95 * ring + 0.6 * hot + gl) * 255, 0, 255) | 0; d[i + 3] = (a * 255) | 0;
+    }
+    ctx.putImageData(img, 0, 0); return cv;
+  };
+  return { starburst: star(), slash: slash(), neon: neon() };
+})();
+
+function makeStage(bg = "dungeon") {
+  return { popups: [], bg, auto: true, lastAuto: 0, cycle: 0, lane: 0, lastLane: 0, dragDecos: false, dragging: null, hitBoxes: {} };
+}
+const createStage = makeStage("dungeon");
+const valStage = makeStage("dungeon");
+
+function spawnOn(stage, dmg, slotKey, isCrit, label = "", delayMs = 0, xNorm = 0.5) {
+  const now = performance.now() / 1000;
+  if (now - stage.lastLane > 0.65) stage.lane = 0;
+  const lane = stage.lane++; stage.lastLane = now;
+  stage.popups.push({
+    dmg, slotKey, isCrit, label, xNorm, revealTime: now + delayMs / 1000,
+    lane, arcVx: ((lane % 5) - 2) * 32, seed: (Math.random() * 255) | 0
+  });
+  if (stage.popups.length > 30) stage.popups.shift();
+}
+
+function drawBackdrop(ctx, bg, w, h) {
+  if (bg === "grass") {
+    const g = ctx.createLinearGradient(0, 0, 0, h);
+    g.addColorStop(0, "#74b9ff"); g.addColorStop(0.45, "#a3d977"); g.addColorStop(1, "#6ab04c");
+    ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+  } else if (bg === "snow") {
+    const g = ctx.createLinearGradient(0, 0, 0, h);
+    g.addColorStop(0, "#dce9f5"); g.addColorStop(1, "#f3f7fb");
+    ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+  } else {
+    const g = ctx.createLinearGradient(0, 0, 0, h);
+    g.addColorStop(0, "#121622"); g.addColorStop(1, "#090b11");
+    ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+  }
+  ctx.strokeStyle = bg === "snow" ? "rgba(40,60,90,0.22)" : "rgba(255,235,180,0.18)";
+  ctx.lineWidth = 2; ctx.beginPath(); ctx.ellipse(w * 0.5, h - 32, 46, 12, 0, 0, Math.PI * 2); ctx.stroke();
+}
+
+function drawModelPopup(ctx, model, p, now, w, h, freeze = false, stage = null) {
+  const dur = Math.max(0.35, (model.durationMs || 1020) * 0.001);
+  const el = freeze ? 0.28 : (now - p.revealTime);
+  const t = el / dur;
+  if (t < 0 || t > 1) return false;
+
+  const anim = model.animation || "pop_bounce";
+  let animScale = 1, dx = 0, dy = 0, alpha = 1;
+  const rise = model.risePx || 56;
+  if (!freeze) {
+    if (anim === "pop_bounce" || anim === "maple_bounce") {
+      if (t < 0.14) animScale = 0.46 + 0.54 * easeOutBack(t / 0.14, 2.3);
+      dy = -rise * easeOutCubic(t);
+      if (t > 0.72) alpha = 1 - (t - 0.72) / 0.28;
+    } else if (anim === "crisp_snap" || anim === "modern_mabi") {
+      if (t < 0.12) animScale = 1.48 - 0.48 * easeOutCubic(t / 0.12);
+      dy = -rise * Math.pow(t, 0.72);
+      if (t > 0.65) { const k = (t - 0.65) / 0.35; alpha = 1 - k * k; }
+    } else if (anim === "retro_classic" || anim === "mabi_classic") {
+      animScale = t < 0.125 ? 1.85 : 1.0; dy = -rise * t;
+      if (t > 0.78) alpha = 1 - (t - 0.78) / 0.22;
+    } else {
+      if (t < 0.13) animScale = 0.55 + 0.45 * easeOutBack(t / 0.13, 1.9);
+      dx = p.arcVx * el; dy = -120 * el + 82 * el * el;
+      if (t > 0.68) alpha = 1 - (t - 0.68) / 0.32;
+    }
+  }
+
+  let shakeX = 0, shakeY = 0;
+  if (!freeze && p.isCrit && el < 0.10) {
+    const dec = 1 - el / 0.10;
+    shakeX = Math.sin(el * 190 + p.seed) * 3 * dec;
+    shakeY = Math.cos(el * 230) * 2 * dec;
+  }
+
+  const slotScale = p.isCrit ? 1.24 : 1.0;
+  const baseScale = model.scale || 0.78;
+  const totalScale = baseScale * slotScale * animScale;
+  const firstMul = model.firstDigitScale || 1.0;
+  const glyphs = model.getGlyphs ? model.getGlyphs(p.slotKey) : model.glyphs;
+
+  const hasChar = (c) => glyphs ? !!glyphs[c] : true;
+  const raw = String(Math.abs(Math.round(p.dmg)));
+  const text = (raw.length > 3 && hasChar(",")) ? raw.replace(/\B(?=(\d{3})+(?!\d))/g, ",") : raw;
+
+  let baseH = 56, avgW = 36, cursorX = 0;
+  const laid = [];
+  if (glyphs) {
+    const g0 = glyphs["0"] || Object.values(glyphs)[0];
+    if (!g0) return true;
+    baseH = g0.cellH || g0.h || 56; avgW = g0.w || 36;
+    const kern = avgW * (model.glyphSpacing ?? -0.06);
+    for (let i = 0; i < text.length; i++) {
+      const g = glyphs[text[i]]; if (!g) continue;
+      const cs = laid.length === 0 ? totalScale * firstMul : totalScale;
+      const cv = g.tightCanvas || g.canvas;
+      laid.push({ cv, penX: cursorX, w: cv.width * cs, h: cv.height * cs, cs, baseY: (g.baseY || 0) * cs });
+      cursorX += cv.width * cs + (i + 1 < text.length ? kern * totalScale : 0);
+    }
+  } else {
+    ctx.save();
+    ctx.font = `900 ${model.fontSize || 76}px "${model.fontCss}", "Arial Black", sans-serif`;
+    avgW = ctx.measureText("8").width || 44; baseH = (model.fontSize || 76) * 0.78;
+    const kern = avgW * (model.glyphSpacing ?? -0.06);
+    for (let i = 0; i < text.length; i++) {
+      const cs = laid.length === 0 ? totalScale * firstMul : totalScale;
+      const adv = (ctx.measureText(text[i]).width || avgW) * cs;
+      laid.push({ ch: text[i], penX: cursorX, w: adv, h: baseH * cs, cs });
+      cursorX += adv + (i + 1 < text.length ? kern * totalScale : 0);
+    }
+    ctx.restore();
+  }
+  if (!laid.length) return true;
+
+  if (!freeze) {
+    const bh = baseH * baseScale * slotScale;
+    const stack = model.stackMode || "cascade";
+    if (stack === "cascade") { dy -= (p.lane % 5) * bh * 0.76; dx += (p.lane % 2 ? 5 : -5); }
+    else if (stack === "arc") { if (anim !== "arc_fountain") dx += p.arcVx * el; dy -= (p.lane % 5) * bh * 0.42; }
+    else { dx += ((p.lane % 3) - 1) * 14; dy -= (p.lane % 4) * bh * 0.44; }
+  }
+
+  const cx = w * (freeze ? 0.5 : p.xNorm) + dx + shakeX;
+  const cy = h * (freeze ? 0.56 : 0.76) + dy + shakeY;
+  const startX = cx - cursorX * 0.5;
+  const baselineY = cy + baseH * 0.5 * totalScale;
+
+  ctx.save(); ctx.globalAlpha = clamp(alpha, 0, 1);
+
+  // Crit burst
+  const burst = model.critBurst || "starburst";
+  if (p.isCrit && burst !== "none" && procBursts[burst]) {
+    const bImg = procBursts[burst];
+    const bs = freeze ? 1.0 : (t < 0.18 ? easeOutBack(t / 0.18, 1.5) : 1 + (t - 0.18) * 0.22);
+    const ba = freeze ? 0.9 : (t < 0.55 ? 1 : clamp(1 - (t - 0.55) / 0.35, 0, 1));
+    const sz = baseH * totalScale * 1.65 * bs;
+    const bx = burst === "starburst" ? startX + avgW * totalScale * 0.15 : cx;
+    const by = burst === "starburst" ? baselineY - baseH * totalScale * firstMul * 0.85 : cy;
+    ctx.save(); ctx.globalAlpha *= ba; ctx.globalCompositeOperation = "lighter";
+    ctx.translate(bx, by); ctx.rotate(t * 0.35);
+    ctx.drawImage(bImg, -sz * 0.5, -sz * 0.5, sz, sz * (bImg.height / bImg.width));
+    ctx.restore();
+  }
+
+  // Digits
+  if (glyphs) {
+    for (const lc of laid) ctx.drawImage(lc.cv, startX + lc.penX, baselineY - lc.h + lc.baseY, lc.w, lc.h);
+  } else {
+    const pal = (model.palettes && model.palettes[p.slotKey]) || model.palettes.normal;
+    const passDraw = (pass) => {
+      for (const lc of laid) {
+        ctx.save();
+        ctx.translate(startX + lc.penX + lc.w * 0.5, baselineY);
+        if (Math.abs(model.italicShear || 0) > 0.001) ctx.transform(1, 0, -(model.italicShear || 0), 1, 0, 0);
+        ctx.scale(lc.cs, lc.cs);
+        ctx.font = `900 ${model.fontSize || 76}px "${model.fontCss}", "Arial Black", sans-serif`;
+        ctx.textAlign = "center"; ctx.textBaseline = "alphabetic"; ctx.lineJoin = "round"; ctx.miterLimit = 2;
+        if (pass === "shadow") {
+          ctx.globalAlpha = clamp(alpha, 0, 1) * 0.45;
+          ctx.fillStyle = "#000"; ctx.strokeStyle = "#000"; ctx.lineWidth = (model.outlineWidth || 0) * 2;
+          if ((model.outlineWidth || 0) > 0.1) ctx.strokeText(lc.ch, 2.5, 3.5);
+          ctx.fillText(lc.ch, 2.5, 3.5);
+        } else if (pass === "outline" && (model.outlineWidth || 0) > 0.1) {
+          ctx.lineWidth = model.outlineWidth * 2; ctx.strokeStyle = pal.outline; ctx.strokeText(lc.ch, 0, 0);
+        } else if (pass === "fill") {
+          const g = ctx.createLinearGradient(0, -(model.fontSize || 76) * 0.78, 0, 0);
+          g.addColorStop(0, pal.top); g.addColorStop(0.48, pal.mid); g.addColorStop(1, pal.bottom);
+          ctx.fillStyle = g; ctx.fillText(lc.ch, 0, 0);
+        }
+        ctx.restore();
+      }
+    };
+    passDraw("shadow"); passDraw("outline"); passDraw("fill");
+  }
+
+  // Side decorations
+  const decoScale = animScale * slotScale;
+  const digitTopY = baselineY - baseH * totalScale;
+  const drawDeco = (deco, isBack) => {
+    if (!deco || !deco.canvas) return;
+    const aspect = deco.canvas.width / Math.max(1, deco.canvas.height);
+    const dh = (deco.inGameH || (40 * (deco.scale || 0.92))) * decoScale;
+    const dw = deco.inGameW ? deco.inGameW * decoScale : dh * aspect;
+    const xPos = isBack ? (startX + cursorX + (deco.offsetX || 0) * decoScale) : (startX - dw + (deco.offsetX || 0) * decoScale);
+    const yPos = digitTopY + (deco.offsetY || 0) * decoScale;
+    ctx.drawImage(deco.canvas, xPos, yPos, dw, dh);
+    if (freeze && stage) {
+      stage.hitBoxes[isBack ? "back" : "front"] = { x: xPos, y: yPos, w: dw, h: dh, decoScale };
+      ctx.save(); ctx.strokeStyle = isBack ? "#3ddc84" : "#52a5ff"; ctx.setLineDash([4, 3]); ctx.lineWidth = 1.5;
+      ctx.strokeRect(xPos, yPos, dw, dh); ctx.restore();
+    }
+  };
+  drawDeco(model.frontDeco, false);
+  drawDeco(model.backDeco, true);
+
+  if (p.label) {
+    const ly = baselineY - baseH * totalScale * firstMul - 8;
+    ctx.save(); ctx.font = `800 ${Math.max(11, Math.round(13 * animScale))}px "Segoe UI", sans-serif`;
+    ctx.textAlign = "center"; ctx.textBaseline = "bottom"; ctx.lineJoin = "round"; ctx.lineWidth = 4;
+    ctx.strokeStyle = "rgba(12,10,22,0.95)"; ctx.strokeText(p.label, cx, ly);
+    ctx.fillStyle = p.isCrit ? "#fff3a6" : "#fff"; ctx.fillText(p.label, cx, ly); ctx.restore();
+  }
+  ctx.restore();
+  return true;
+}
+
+function getCreatorPreviewModel() {
+  if (project.mode === "font") {
+    return {
+      animation: project.animation, stackMode: project.stackMode, scale: project.scale,
+      firstDigitScale: project.firstDigitScale, glyphSpacing: project.glyphSpacing,
+      durationMs: project.durationMs, risePx: project.risePx, critBurst: project.critBurst,
+      fontCss: project.customFontCss || project.winFontCss, fontSize: project.fontSize,
+      outlineWidth: project.outlineWidth, italicShear: project.italicShear,
+      palettes: project.palettes, frontDeco: project.frontDeco, backDeco: project.backDeco
+    };
+  }
+  return {
+    animation: project.animation, stackMode: project.stackMode, scale: project.scale,
+    firstDigitScale: project.firstDigitScale, glyphSpacing: project.glyphSpacing,
+    durationMs: project.durationMs, risePx: project.risePx, critBurst: project.critBurst,
+    frontDeco: project.frontDeco, backDeco: project.backDeco,
+    getGlyphs: (slotKey) => {
+      const s = project.slots[slotKey];
+      if (s && Object.keys(s.bakedGlyphs).length) return s.bakedGlyphs;
+      return project.slots.normal.bakedGlyphs;
+    }
+  };
+}
+
+function syncCanvasSize(cv) {
+  const cw = Math.max(240, Math.round(cv.clientWidth || 480));
+  const ch = Math.max(180, Math.round(cv.clientHeight || 270));
+  if (cv.width !== cw || cv.height !== ch) { cv.width = cw; cv.height = ch; }
+}
+
+function tickPreviews() {
+  const now = performance.now() / 1000;
+  if (project.view === "create") {
+    const cv = document.getElementById("previewCanvas"), ctx = cv.getContext("2d");
+    syncCanvasSize(cv);
+    drawBackdrop(ctx, createStage.bg, cv.width, cv.height);
+    const model = getCreatorPreviewModel();
+    if (createStage.dragDecos) {
+      createStage.hitBoxes = {};
+      drawModelPopup(ctx, model, { dmg: 38920, slotKey: "crit", isCrit: true, label: "DRAG ICONS TO POSITION", xNorm: 0.5, revealTime: now, lane: 0, arcVx: 0, seed: 1 }, now, cv.width, cv.height, true, createStage);
+    } else {
+      if (createStage.auto && now - createStage.lastAuto > 0.95) {
+        createStage.lastAuto = now;
+        const step = createStage.cycle++ % 4;
+        if (step === 0) spawnOn(createStage, 12450, "normal", false, "", 0, 0.48);
+        else if (step === 1) spawnOn(createStage, 38920, "crit", true, "", 0, 0.52);
+        else if (step === 2) spawnOn(createStage, 6480, "pet", false, "", 0, 0.38);
+        else spawnOn(createStage, 54210, "crit", true, "CRITICAL FINISH", 0, 0.50);
+      }
+      createStage.popups = createStage.popups.filter(p => now < p.revealTime || drawModelPopup(ctx, model, p, now, cv.width, cv.height));
+    }
+  } else if (project.view === "validate") {
+    const cv = document.getElementById("valPreviewCanvas"), ctx = cv.getContext("2d");
+    syncCanvasSize(cv);
+    drawBackdrop(ctx, valStage.bg, cv.width, cv.height);
+    if (validatedPreview) {
+      if (now - valStage.lastAuto > 1.05) {
+        valStage.lastAuto = now;
+        const step = valStage.cycle++ % 3;
+        if (step === 0) spawnOn(valStage, 12450, "normal", false, "", 0, 0.48);
+        else if (step === 1) spawnOn(valStage, 38920, "crit", true, "", 0, 0.52);
+        else spawnOn(valStage, 54210, "crit", true, "CRITICAL FINISH", 0, 0.50);
+      }
+      valStage.popups = valStage.popups.filter(p => now < p.revealTime || drawModelPopup(ctx, validatedPreview, p, now, cv.width, cv.height));
+    } else {
+      ctx.fillStyle = "rgba(154,167,196,0.55)";
+      ctx.font = '600 13px "Segoe UI", sans-serif'; ctx.textAlign = "center";
+      ctx.fillText("Drop a damage skin on the left to preview it here", cv.width * 0.5, cv.height * 0.5);
+    }
+  }
+  requestAnimationFrame(tickPreviews);
+}
+
+/* ============================================================================
+ * 5. VALIDATOR ENGINE (EXACT KANAN.ASI CHECKS)
+ * ============================================================================ */
+
+function simulateAtlas(rects) {
+  let w = 1024, h = 256, cx = 0, cy = 0, sh = 0;
+  const pow2 = (v) => { let p = 64; while (p < v && p < K_MAX_ATLAS_DIM) p <<= 1; return Math.min(p, K_MAX_ATLAS_DIM); };
+  for (const r of [{ w: 160, h: 160 }, { w: 192, h: 128 }, { w: 160, h: 160 }, { w: 400, h: 90 }, ...rects]) {
+    const pw = Math.max(1, r.w) + K_ATLAS_GUTTER * 2, ph = Math.max(1, r.h) + K_ATLAS_GUTTER * 2;
+    if (pw > K_MAX_ATLAS_DIM || ph > K_MAX_ATLAS_DIM) return { ok: false, w, h };
+    if (pw > w) w = pow2(pw);
+    if (cx + pw > w) { cx = 0; cy += sh; sh = 0; }
+    if (cy + ph > h) {
+      const nh = pow2(cy + ph);
+      if (nh > K_MAX_ATLAS_DIM) {
+        if (w < K_MAX_ATLAS_DIM) { w = Math.min(K_MAX_ATLAS_DIM, w * 2); cx = 0; cy += sh; sh = 0; if (cy + ph > K_MAX_ATLAS_DIM) return { ok: false, w, h }; }
+        else return { ok: false, w, h };
+      } else h = nh;
+    }
+    cx += pw; if (ph > sh) sh = ph;
+  }
+  return { ok: true, w, h };
+}
+
+function inspectRegion(cv, sx, sy, sw, sh) {
+  const x0 = clamp(Math.floor(sx), 0, Math.max(0, cv.width - 1)), y0 = clamp(Math.floor(sy), 0, Math.max(0, cv.height - 1));
+  const w = clamp(Math.floor(sw), 1, cv.width - x0), h = clamp(Math.floor(sh), 1, cv.height - y0);
+  const d = cv.getContext("2d", { willReadFrequently: true }).getImageData(x0, y0, w, h).data;
+  let vis = 0, trans = 0, edgeOp = 0, edgeTot = 0, minX = w, maxX = -1, minY = h, maxY = -1;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const a = d[(y * w + x) * 4 + 3];
+    const border = x === 0 || y === 0 || x === w - 1 || y === h - 1;
+    if (border) { edgeTot++; if (a > 128) edgeOp++; }
+    if (a > 8) { vis++; if (x < minX) minX = x; if (x > maxX) maxX = x; if (y < minY) minY = y; if (y > maxY) maxY = y; }
+    else trans++;
+  }
+  return { empty: vis === 0, opaqueBox: trans === 0, clipped: edgeOp > Math.max(4, edgeTot * 0.18), tightW: maxX >= minX ? maxX - minX + 1 : 0, tightH: maxY >= minY ? maxY - minY + 1 : 0 };
+}
+
+function detectMabiMultiRowSheet(cv, filename = "") {
+  const lower = baseName(filename);
+  if (!cv || cv.width !== 512 || cv.height !== 512 || lower.includes("deco")) {
+    return { isMabiSheet: false, rows: [] };
+  }
+  const d = cv.getContext("2d", { willReadFrequently: true }).getImageData(0, 0, 512, 512).data;
+  // Verified on real GUI_damageskin_1..4.dds: x=480..511 unused right gutter (<2% visible)
+  let marginVis = 0;
+  for (let y = 0; y < 504; y += 2) {
+    for (let x = 480; x < 512; x += 2) {
+      if (d[(y * 512 + x) * 4 + 3] > 8) marginVis++;
+    }
+  }
+  const marginTotal = (504 / 2) * (32 / 2);
+  if (marginVis / marginTotal > 0.02) {
+    return { isMabiSheet: false, rows: [] };
+  }
+  const rows = [];
+  for (let r = 0; r < 9; r++) {
+    let populatedCells = 0;
+    for (let c = 0; c < 10; c++) {
+      let hasPx = false;
+      for (let dy = 0; dy < 56 && !hasPx; dy += 4) {
+        const py = r * 56 + dy;
+        for (let dx = 0; dx < 48; dx += 4) {
+          if (d[(py * 512 + c * 48 + dx) * 4 + 3] > 8) { hasPx = true; break; }
+        }
+      }
+      if (hasPx) populatedCells++;
+    }
+    if (populatedCells >= 9) rows.push(r);
+  }
+  const bottomEmpty = !rows.some(r => r > 0);
+  const isMabi = rows.length >= 2 || (rows.length === 1 && (lower.startsWith("gui_damageskin") || bottomEmpty));
+  return { isMabiSheet: isMabi, rows };
+}
+
+function renderMabiRowPicker(containerId, items, activeIdx, onPick) {
+  const wrap = document.getElementById(containerId);
+  wrap.innerHTML = "";
+  items.forEach((it, idx) => {
+    const btn = document.createElement("button");
+    btn.className = "mabi-row-btn" + (idx === activeIdx ? " active" : "");
+    const thumb = document.createElement("canvas");
+    thumb.width = 240; thumb.height = 28;
+    thumb.className = "checker";
+    thumb.getContext("2d").drawImage(it.sheet, it.x, it.y, it.origW * 10, it.origH, 0, 0, 240, 28);
+    btn.appendChild(thumb);
+    const sp = document.createElement("span");
+    sp.textContent = it.label;
+    btn.appendChild(sp);
+    btn.onclick = () => {
+      wrap.querySelectorAll(".mabi-row-btn").forEach((b, bi) => b.classList.toggle("active", bi === idx));
+      onPick(it, idx);
+    };
+    wrap.appendChild(btn);
+  });
+}
+
+function checkCreatorHealth() {
+  const errs = [], warns = [];
+  currentQuickFix = null;
+  if (project.mode === "strip") {
+    const norm = project.slots.normal;
+    if (!norm.rawCanvas || !norm.bakedStrip) {
+      errs.push("Upload a 10-digit PNG/DDS strip or loose 0–9 PNGs to export.");
+    } else {
+      const missing = [];
+      let clipped = 0;
+      const rects = [];
+      const cleanCv = norm._cleanCanvas || norm.rawCanvas;
+      const sheetOpaque = inspectRegion(cleanCv, 0, 0, cleanCv.width, cleanCv.height).opaqueBox;
+      for (let d = 0; d <= 9; d++) {
+        const ch = String(d);
+        const g = norm.bakedGlyphs[ch];
+        const b = norm.boxes[ch];
+        if (!g || !b) { missing.push(ch); continue; }
+        const st = inspectRegion(cleanCv, b.x, b.y, b.w, b.h);
+        if (st.empty) missing.push(ch);
+        else { if (norm.sliceMode === "grid" && st.clipped) clipped++; rects.push({ w: g.tightCanvas.width, h: g.tightCanvas.height }); }
+      }
+      if (missing.length) errs.push(`Missing digits: ${missing.join(", ")} (open "Adjust Slicing" to fix).`);
+      if (sheetOpaque) {
+        warns.push("Solid background detected — digits will look like colored boxes in-game.");
+        currentQuickFix = {
+          label: "Remove BG",
+          run: () => {
+            const px = norm.rawCanvas.getContext("2d", { willReadFrequently: true }).getImageData(0, 0, 1, 1).data;
+            norm.bgRemove.enabled = true; norm.bgRemove.color = rgbToHex(px[0], px[1], px[2]);
+            bakeSlot(norm); refreshCreateUI(); toast("Removed solid background automatically!");
+          }
+        };
+      } else if (clipped >= 4) {
+        warns.push("Some digits touch cell edges — check 'Adjust Slicing' if anything looks cut off.");
+      }
+      if (!simulateAtlas(rects).ok) errs.push("Images are too large to load cleanly in-game. Try smaller digit images.");
+    }
+  }
+
+  const banner = document.getElementById("createHealthBanner");
+  const pill = document.getElementById("createHealthPill");
+  const msg = document.getElementById("createHealthMsg");
+  const fixBtn = document.getElementById("btnQuickFix");
+
+  if (errs.length) {
+    banner.className = "status-banner err"; pill.className = "pill err"; pill.textContent = "✕ Needs Attention";
+    msg.textContent = errs[0];
+  } else if (warns.length) {
+    banner.className = "status-banner warn"; pill.className = "pill warn"; pill.textContent = "! Warning";
+    msg.textContent = warns[0];
+  } else {
+    banner.className = "status-banner ok"; pill.className = "pill ok"; pill.textContent = "✓ Ready for MabiPro";
+    msg.textContent = project.mode === "font" ? "Font skin looks great — crisp numbers with commas & K/M included." : "All digits 0–9 and transparent background verified.";
+  }
+  fixBtn.style.display = currentQuickFix ? "inline-flex" : "none";
+  if (currentQuickFix) fixBtn.textContent = currentQuickFix.label;
+  return { ok: errs.length === 0, errs, warns };
+}
+
+async function runExternalValidation(fileList) {
+  const files = Array.from(fileList);
+  if (!files.length) return;
+  const checks = [];
+  const add = (level, title, desc) => checks.push({ level, title, desc });
+
+  const rawMap = new Map();
+  let label = files.length === 1 ? files[0].name : `${files.length} files`;
+  let junkCount = 0;
+
+  if (files.length === 1 && files[0].name.toLowerCase().endsWith(".zip")) {
+    if (files[0].size > K_MAX_ZIP_BYTES) add("err", `ZIP exceeds 64 MB limit (${(files[0].size / 1048576).toFixed(1)} MB)`, "Kanan refuses .zip packs over 64 MB.");
+    else add("pass", `ZIP size OK (${(files[0].size / 1024).toFixed(1)} KB)`, files[0].name);
+    try {
+      const entries = await readZip(await files[0].arrayBuffer());
+      let top = "", topValid = true;
+      const kept = [];
+      for (const e of entries) {
+        const n = normalizePath(e.rawName);
+        if (!n || n.includes("..")) continue;
+        if (n.startsWith("__macosx/") || baseName(n) === ".ds_store" || baseName(n) === "thumbs.db") { junkCount++; continue; }
+        if (e.data.length > K_MAX_ENTRY_BYTES) add("err", `File exceeds 32 MB: ${e.rawName}`, "Kanan refuses ZIP entries > 32 MB.");
+        kept.push({ n, data: e.data });
+        const sl = n.indexOf("/");
+        if (sl < 0) topValid = false;
+        else if (topValid) { const t = n.slice(0, sl); if (!top) top = t; else if (top !== t) topValid = false; }
+      }
+      const strip = topValid && top && top !== "data";
+      for (const f of kept) { const k = strip ? f.n.slice(top.length + 1) : f.n; rawMap.set(k, { name: k, bytes: f.data }); }
+      if (junkCount) add("warn", `${junkCount} OS junk file(s) inside ZIP`, "Kanan skips __MACOSX, or click 'Download Clean .zip' to strip them.");
+    } catch (err) {
+      add("err", "Could not read ZIP archive", err.message);
+      renderValidatorUI(checks, label, false, false);
+      return;
+    }
+  } else {
+    for (const f of files) {
+      const rel = normalizePath(f.webkitRelativePath || f.name);
+      if (rel.startsWith("__macosx/") || baseName(rel) === ".ds_store" || baseName(rel) === "thumbs.db") { junkCount++; continue; }
+      rawMap.set(rel, { name: rel, bytes: new Uint8Array(await f.arrayBuffer()) });
+    }
+  }
+
+  const findAsset = (rel) => {
+    const n = normalizePath(rel), b = baseName(n);
+    const cands = [n, n.startsWith("data/") ? n.slice(5) : "", b, "gfx/gui/" + b, "data/gfx/gui/" + b];
+    if (b.endsWith(".dds")) cands.push(b.slice(0, -4) + ".png", "gfx/gui/" + b.slice(0, -4) + ".png");
+    for (const c of cands) if (c && rawMap.has(c)) return rawMap.get(c);
+    for (const [k, v] of rawMap) if (baseName(k) === b) return v;
+    return null;
+  };
+
+  // Validate DDS/PNG decoding
+  const imgs = new Map();
+  for (const [k, v] of rawMap) {
+    if (k.endsWith(".dds")) {
+      const hdr = inspectDdsHeader(v.bytes);
+      if (!hdr.valid) add("err", `Incompatible .dds file: ${k}`, hdr.reason);
+      else {
+        try { imgs.set(k, await decodeAnyImageToCanvas(v.bytes, k)); add("pass", `Valid .dds image: ${k} (${hdr.width}×${hdr.height})`, "Compatible with MabiPro & Kanan."); }
+        catch (err) { add("err", `Corrupted .dds file: ${k}`, err.message); }
+      }
+    } else if (k.endsWith(".png")) {
+      try {
+        const dec = await decodeAnyImageToCanvas(v.bytes, k);
+        imgs.set(k, dec);
+        if (dec.canvas.width > K_MAX_ATLAS_DIM || dec.canvas.height > K_MAX_ATLAS_DIM) add("err", `Image too large: ${k}`, `${dec.canvas.width}×${dec.canvas.height}px — resize under 4096px.`);
+      } catch (err) { add("err", `Invalid .png file: ${k}`, err.message); }
+    }
+  }
+
+  validatedCtx = { rawMap, imgs, label, kind: "unknown", xmlSkins: null, jsonObj: null, mabiRows: null, selectedMabiRow: 0 };
+  validatedPreview = null;
+  document.getElementById("officialXmlCard").style.display = "none";
+  document.getElementById("valMabiRowsCard").style.display = "none";
+
+  let xmlEntry = null;
+  for (const [k, v] of rawMap) if (baseName(k) === "damageskindesc.xml") { xmlEntry = v; break; }
+
+  const checkStrip = (cv, glyphs, cols, rows, ox, oy, cwOpt, chOpt) => {
+    const c = cols > 0 ? cols : glyphs.length, r = Math.max(1, rows || 1);
+    const cw = cwOpt > 0 ? cwOpt : Math.floor((cv.width - ox) / c), ch = chOpt > 0 ? chOpt : Math.floor((cv.height - oy) / r);
+    if (cw <= 0 || ch <= 0) { add("err", "Invalid sprite cell size", `${cw}×${ch}px`); return null; }
+    const missing = [], rects = [], map = {};
+    let opaque = 0, clipped = 0;
+    for (let i = 0; i < glyphs.length; i++) {
+      const chS = glyphs[i], col = i % c, row = Math.floor(i / c);
+      if (row >= r) break;
+      const sx = ox + col * cw, sy = oy + row * ch;
+      const st = inspectRegion(cv, sx, sy, cw, ch);
+      if (chS >= "0" && chS <= "9") {
+        if (st.empty) missing.push(chS);
+        else { if (st.opaqueBox) opaque++; if (st.clipped) clipped++; rects.push({ w: st.tightW, h: st.tightH }); }
+      }
+      if (!st.empty) {
+        const gcv = document.createElement("canvas"); gcv.width = cw; gcv.height = ch;
+        gcv.getContext("2d").drawImage(cv, sx, sy, cw, ch, 0, 0, cw, ch);
+        map[chS] = { canvas: gcv, tightCanvas: gcv, w: cw, h: ch, cellW: cw, cellH: ch, baseY: 0 };
+      }
+    }
+    if (missing.length) add("err", `Missing digits: ${missing.join(", ")}`, "Every skin needs all 10 digits 0–9.");
+    else add("pass", "All 10 digits (0–9) present & visible", `Cell size ${cw}×${ch}px.`);
+    if (opaque >= 3) add("warn", "Opaque solid background detected", "Click 'Edit / Fix in Studio →' to remove the background in 1 click.");
+    if (clipped >= 4) add("warn", `Possible edge clipping on ${clipped}/10 digits`, "Digits touch cell borders — open in Studio if anything looks cut off.");
+    if (!simulateAtlas(rects).ok) add("err", "Too large for Kanan's 4096×4096 GPU atlas", "Shrink images before importing.");
+    return map;
+  };
+
+  if (xmlEntry) {
+    validatedCtx.kind = "official";
+    const skins = parseOfficialDamageSkinXml(xmlEntry.bytes);
+    validatedCtx.xmlSkins = skins;
+    if (!skins.length) add("err", "No <Skin> entries found in DamageSkinDesc.xml", "Check XML structure.");
+    else {
+      let okN = 0, miss = new Set();
+      for (const s of skins) {
+        const a = findAsset(s.imgPath);
+        if (!a || !imgs.has(a.name)) miss.add(baseName(s.imgPath)); else okN++;
+      }
+      if (okN) add("pass", `Official Mabi XML valid: ${okN}/${skins.length} skin(s) ready`, "Name attributes are optional — Kanan loads all entries automatically.");
+      if (miss.size) add("warn", `Missing sheet(s): ${[...miss].join(", ")}`, "Include those GUI_damageskin_*.dds files alongside DamageSkinDesc.xml.");
+
+      const sel = document.getElementById("officialXmlSelect");
+      sel.innerHTML = "";
+      for (const s of skins) {
+        const o = document.createElement("option");
+        o.value = String(s.id); o.textContent = s.name ? `#${String(s.id).padStart(2, "0")} — ${s.name}` : `Official Skin #${String(s.id).padStart(2, "0")}`;
+        sel.appendChild(o);
+      }
+      document.getElementById("officialXmlCard").style.display = "flex";
+      selectOfficialXmlPreview(skins[0].id);
+    }
+  } else if (rawMap.has("skin.json")) {
+    validatedCtx.kind = "json";
+    try {
+      const j = JSON.parse(decUtf8.decode(rawMap.get("skin.json").bytes));
+      validatedCtx.jsonObj = j;
+      add("pass", `Valid skin.json ("${j.name || "Unnamed"}")`, `Format: ${j.type || "strip"}`);
+      if (j.type === "font") {
+        let fontCss = "Arial Black";
+        const fc = j.font || (Array.isArray(j.fonts) ? j.fonts[0] : "");
+        if (fc && rawMap.has(normalizePath(fc))) {
+          add("pass", `Bundled font found: ${fc}`, "Works on every PC.");
+          try {
+            const fn = "ValFont_" + Date.now();
+            const ff = new FontFace(fn, rawMap.get(normalizePath(fc)).bytes);
+            await ff.load(); document.fonts.add(ff); fontCss = fn;
+          } catch {}
+        } else {
+          add("pass", `Uses system font: ${fc || "Segoe UI Bold"}`, "Kanan falls back cleanly if a system font isn't installed.");
+        }
+        const pals = defaultPalettes();
+        for (const k of SLOTS) if (j[k] && typeof j[k] === "object") Object.assign(pals[k], j[k]);
+        validatedPreview = {
+          animation: j.animation || "maple_bounce", stackMode: j.stackMode || "cascade",
+          scale: j.scale || 0.78, firstDigitScale: j.firstDigitScale || 1.15, glyphSpacing: j.glyphSpacing ?? -0.06,
+          critBurst: j.critBurst || "starburst", fontCss, fontSize: j.fontSize || 76, outlineWidth: j.outlineWidth ?? 5, italicShear: j.italicShear || 0, palettes: pals
+        };
+      } else {
+        const nf = typeof j.normal === "string" ? j.normal : (j.normal && j.normal.file) || j.sheet || (rawMap.has("normal.png") ? "normal.png" : "normal.dds");
+        const hit = findAsset(nf);
+        if (!hit || !imgs.has(hit.name)) add("err", `Missing primary digit sheet: ${nf}`, "Skin cannot load without normal digits.");
+        else {
+          const map = checkStrip(imgs.get(hit.name).canvas, j.glyphs || "0123456789", j.cols || 0, j.rows || 1, j.x || 0, j.y || 0, j.cellWidth || 0, j.cellHeight || 0);
+          if (map) validatedPreview = { animation: j.animation || "maple_bounce", scale: j.scale || 0.78, glyphSpacing: j.glyphSpacing ?? -0.04, critBurst: j.critBurst || "starburst", glyphs: map };
+        }
+      }
+    } catch (err) { add("err", "Invalid JSON in skin.json", err.message); }
+  } else if (rawMap.has("normal.png") || rawMap.has("normal.dds") || (rawMap.size === 1 && imgs.size === 1)) {
+    const key = rawMap.has("normal.png") ? "normal.png" : rawMap.has("normal.dds") ? "normal.dds" : [...imgs.keys()][0];
+    const sheetCv = imgs.get(key).canvas;
+    const mabiDet = detectMabiMultiRowSheet(sheetCv, key);
+    if (mabiDet.isMabiSheet) {
+      validatedCtx.kind = "mabi_sheet";
+      validatedCtx.mabiSheetKey = key;
+      validatedCtx.mabiRows = mabiDet.rows;
+      validatedCtx.selectedMabiRow = mabiDet.rows[0];
+      add("pass", `Mabi multi-skin sheet detected: ${key} (${mabiDet.rows.length} skin row${mabiDet.rows.length > 1 ? "s" : ""})`,
+        "Works directly in Kanan even without DamageSkinDesc.xml — or pick any row below to preview or edit in Studio.");
+
+      const items = mabiDet.rows.map((r, i) => ({
+        sheet: sheetCv, row: r, x: 0, y: r * 56, origW: 48, origH: 56, label: `Row #${r + 1}`
+      }));
+      const previewRow = (it) => {
+        validatedCtx.selectedMabiRow = it.row;
+        const glyphs = {};
+        for (let d = 0; d < 10; d++) {
+          const gcv = document.createElement("canvas"); gcv.width = 48; gcv.height = 56;
+          gcv.getContext("2d").drawImage(it.sheet, d * 48, it.y, 48, 56, 0, 0, 48, 56);
+          glyphs[String(d)] = { canvas: gcv, tightCanvas: gcv, w: 48, h: 56, cellW: 48, cellH: 56, baseY: 0 };
+        }
+        validatedPreview = { animation: "modern_mabi", scale: 40 / 56, glyphSpacing: -10 / 34, critBurst: "starburst", glyphs };
+        spawnOn(valStage, 48750, "crit", true, "CRITICAL FINISH", 0, 0.5);
+      };
+      document.getElementById("valMabiRowsCount").textContent = `${mabiDet.rows.length} row${mabiDet.rows.length > 1 ? "s" : ""}`;
+      document.getElementById("valMabiRowsCard").style.display = "flex";
+      renderMabiRowPicker("valMabiRowsList", items, 0, previewRow);
+      previewRow(items[0]);
+    } else {
+      validatedCtx.kind = "strip";
+      add("pass", `Single-row strip detected: ${key}`, "Works directly in Kanan — no extra config file needed.");
+      const map = checkStrip(sheetCv, "0123456789", 10, 1, 0, 0, 0, 0);
+      if (map) validatedPreview = { animation: "maple_bounce", scale: 0.78, glyphSpacing: -0.04, critBurst: "starburst", glyphs: map };
+    }
+  } else if (rawMap.has("0.png") || rawMap.has("0.dds") || rawMap.has("normal/0.png") || rawMap.has("normal/0.dds")) {
+    validatedCtx.kind = "loose";
+    const pfx = (rawMap.has("normal/0.png") || rawMap.has("normal/0.dds")) ? "normal/" : "";
+    const missing = [], map = {};
+    let opaque = 0;
+    for (let d = 0; d <= 9; d++) {
+      const k = rawMap.has(`${pfx}${d}.png`) ? `${pfx}${d}.png` : `${pfx}${d}.dds`;
+      const dec = imgs.get(k);
+      if (!dec) { missing.push(String(d)); continue; }
+      const st = inspectRegion(dec.canvas, 0, 0, dec.canvas.width, dec.canvas.height);
+      if (st.empty) missing.push(String(d));
+      if (st.opaqueBox) opaque++;
+      map[String(d)] = { canvas: dec.canvas, tightCanvas: dec.canvas, w: dec.canvas.width, h: dec.canvas.height, cellW: dec.canvas.width, cellH: dec.canvas.height, baseY: 0 };
+    }
+    if (missing.length) add("err", `Missing loose digits: ${missing.join(", ")}`, `Expected ${pfx}0.png–9.png.`);
+    else add("pass", "All 10 loose digits (0–9) valid", "Zero-config loose digit pack works directly in Kanan.");
+    if (opaque >= 3) add("warn", "Opaque solid background detected", "Open in Studio to strip the background.");
+    if (!missing.length) validatedPreview = { animation: "maple_bounce", scale: 0.78, glyphSpacing: -0.04, critBurst: "starburst", glyphs: map };
+  } else if (files.length === 1 && /\.(ttf|otf)$/i.test(files[0].name)) {
+    add("pass", `Valid font file: ${files[0].name}`, "Kanan supports zero-config .ttf/.otf import directly, or click 'Edit in Studio' to pick custom colors!");
+    validatedCtx.kind = "font_file";
+  } else {
+    add("err", "Not a recognized damage skin", "Expected a .zip, normal.png/.dds strip, loose 0.png–9.png, .ttf/.otf font, or DamageSkinDesc.xml + .dds.");
+  }
+
+  const errs = checks.filter(c => c.level === "err").length;
+  renderValidatorUI(checks, label, imgs.size > 0 || validatedCtx.kind === "font_file" || (validatedCtx.jsonObj && validatedCtx.jsonObj.type === "font"), rawMap.size > 0 && errs === 0);
+  document.getElementById("valPreviewCaption").textContent = validatedPreview ? `Previewing: ${label}` : "No playable digits found to preview";
+}
+
+function selectOfficialXmlPreview(id) {
+  if (!validatedCtx || !validatedCtx.xmlSkins) return;
+  const s = validatedCtx.xmlSkins.find(x => x.id === Number(id));
+  if (!s) return;
+  const findCv = (p) => { const b = baseName(p); for (const [k, v] of validatedCtx.imgs) if (baseName(k) === b) return v.canvas; return null; };
+  const sheet = findCv(s.imgPath);
+  if (!sheet) { validatedPreview = null; document.getElementById("officialXmlInfo").textContent = `Missing ${baseName(s.imgPath)} — drop it with the XML to preview.`; return; }
+
+  const glyphs = {};
+  for (let d = 0; d < 10; d++) {
+    const cv = document.createElement("canvas"); cv.width = s.origW; cv.height = s.origH;
+    cv.getContext("2d").drawImage(sheet, s.x + d * s.origW, s.y, s.origW, s.origH, 0, 0, s.origW, s.origH);
+    glyphs[String(d)] = { canvas: cv, tightCanvas: cv, w: s.origW, h: s.origH, cellW: s.origW, cellH: s.origH, baseY: 0 };
+  }
+  const deco = (dd) => {
+    if (!dd) return null; const img = findCv(dd.imgPath); if (!img) return null;
+    const cv = document.createElement("canvas"); cv.width = dd.origW; cv.height = dd.origH;
+    cv.getContext("2d").drawImage(img, dd.x, dd.y, dd.origW, dd.origH, 0, 0, dd.origW, dd.origH);
+    return { canvas: cv, inGameW: dd.inGameW, inGameH: dd.inGameH, offsetX: dd.offsetX, offsetY: dd.offsetY };
+  };
+  validatedPreview = {
+    animation: "modern_mabi", scale: s.inGameH / Math.max(1, s.origH), glyphSpacing: s.widthSpaceOffset / Math.max(1, s.inGameW),
+    critBurst: "starburst", glyphs, frontDeco: deco(s.frontDeco), backDeco: deco(s.backDeco)
+  };
+  document.getElementById("officialXmlInfo").textContent = `${baseName(s.imgPath)} • ${s.origW}×${s.origH} → ${s.inGameW}×${s.inGameH} • spacing ${s.widthSpaceOffset}`;
+  spawnOn(valStage, 48750, "crit", true, "CRITICAL FINISH", 0, 0.5);
+}
+
+function renderValidatorUI(checks, label, canEdit, canDownloadClean) {
+  const wrap = document.getElementById("valResultWrap");
+  wrap.style.display = "flex";
+  const critCard = document.getElementById("valCriteriaCard");
+  if (critCard) critCard.open = false;
+  const errs = checks.filter(c => c.level === "err").length;
+  const warns = checks.filter(c => c.level === "warn").length;
+  const banner = document.getElementById("valSummaryBanner");
+  banner.className = "status-banner " + (errs ? "err" : warns ? "warn" : "ok");
+  document.getElementById("valSummaryTitle").textContent = errs ? `${label} — Won't work yet (${errs} error${errs > 1 ? "s" : ""})`
+    : warns ? `${label} — Works, with ${warns} warning${warns > 1 ? "s" : ""}` : `${label} — 100% Compatible with Kanan!`;
+  document.getElementById("valSummarySub").textContent = errs ? "Fix the red issues below before importing into MabiPro."
+    : (bridgeState.connected ? "Click 'Import Into MabiPro' to save into KananDamageSkins\\ and equip live!" : "Click 'Save Skin (.zip)...' to save into KananDamageSkins\\ (or launch MabiPro for 1-click import).");
+
+  document.getElementById("btnValImportGame").style.display = canDownloadClean ? "inline-flex" : "none";
+  document.getElementById("btnValEditInStudio").style.display = canEdit ? "inline-flex" : "none";
+  document.getElementById("btnValDownloadClean").style.display = canDownloadClean ? "inline-flex" : "none";
+  document.getElementById("valInstallCard").classList.remove("show");
+  updateBridgeUI();
+
+  const list = document.getElementById("valChecksList");
+  list.innerHTML = "";
+  const ico = { pass: "✓", warn: "!", err: "✕", info: "i" };
+  for (const c of checks) {
+    const el = document.createElement("div");
+    el.className = "val-item";
+    el.innerHTML = `<div class="val-ico ${c.level}">${ico[c.level]}</div><div class="val-body"><div class="vt"></div><div class="vd"></div></div>`;
+    el.querySelector(".vt").textContent = c.title;
+    el.querySelector(".vd").textContent = c.desc;
+    list.appendChild(el);
+  }
+}
+
+/* ============================================================================
+ * 6. JSON BUILDER & EXPORTERS
+ * ============================================================================ */
+
+function buildSkinJson() {
+  const j = {
+    name: project.name.trim() || "My Custom Skin",
+    type: project.mode === "font" ? "font" : "strip",
+    animation: project.animation,
+    stackMode: project.stackMode,
+    scale: Number(project.scale.toFixed(2)),
+    firstDigitScale: Number(project.firstDigitScale.toFixed(2)),
+    glyphSpacing: Number(project.glyphSpacing.toFixed(2)),
+    durationMs: project.durationMs,
+    risePx: project.risePx,
+    critBurst: project.critBurst
+  };
+  if (project.frontDeco.canvas) j.frontDeco = { file: "front_deco.png", scale: project.frontDeco.scale, offsetX: Math.round(project.frontDeco.offsetX), offsetY: Math.round(project.frontDeco.offsetY) };
+  if (project.backDeco.canvas) j.backDeco = { file: "back_deco.png", scale: project.backDeco.scale, offsetX: Math.round(project.backDeco.offsetX), offsetY: Math.round(project.backDeco.offsetY) };
+
+  if (project.mode === "font") {
+    if (project.customFontBytes && project.customFontName) j.font = project.customFontName;
+    else j.fonts = [project.winFontFile, "segoeuib.ttf", "arialbd.ttf"];
+    j.fontSize = project.fontSize;
+    j.outlineWidth = Number(project.outlineWidth.toFixed(1));
+    j.italicShear = Number(project.italicShear.toFixed(2));
+    j.shadowOffset = [2.5, 3.5]; j.shadowAlpha = 0.48;
+    for (const k of SLOTS) {
+      const p = project.palettes[k];
+      j[k] = { top: p.top, mid: p.mid, bottom: p.bottom, outline: p.outline, ...(Math.abs(p.scale - 1) > 0.01 ? { scale: p.scale } : {}) };
+    }
+  } else {
+    j.glyphs = project.slots.normal.bakedGlyphOrder || "0123456789";
+    j.autoTrim = true;
+    j.normal = "normal.png";
+    for (const k of SLOTS.slice(1)) if (project.slots[k].bakedStrip) j[k] = `${k}.png`;
+  }
+  return j;
+}
+
+const KANAN_BRIDGE_URL = "http://127.0.0.1:47392";
+const bridgeState = { connected: false, skin: "", enabled: false, busy: false, initialized: false };
+
+function updateBridgeUI() {
+  const on = bridgeState.connected;
+  document.querySelectorAll("[data-bridge-pill]").forEach(el => {
+    el.classList.toggle("online", on);
+    el.classList.toggle("offline", !on);
+    const txt = el.querySelector(".bp-txt");
+    if (txt) txt.textContent = on ? "MabiPro Connected" : "MabiPro Closed";
+    el.title = on
+      ? `Connected to MabiPro${bridgeState.skin ? " (Active: " + bridgeState.skin + ")" : ""} — clicks import straight into KananDamageSkins\\ and equip live!`
+      : "Start MabiPro for 1-click live import into KananDamageSkins\\, or save straight to your folder offline.";
+  });
+  const btnMain = document.getElementById("btnExportZip");
+  const btnTop = document.getElementById("btnTopExport");
+  const btnVal = document.getElementById("btnValImportGame");
+  const helper = document.getElementById("exportHelperNote");
+  if (btnMain) btnMain.textContent = bridgeState.busy ? "Importing into MabiPro..." : (on ? "Import Into MabiPro" : "Save Skin (.zip)...");
+  if (btnTop) btnTop.textContent = bridgeState.busy ? "Importing..." : (on ? "Import Into MabiPro" : "Save Skin (.zip)");
+  if (btnVal) btnVal.textContent = bridgeState.busy ? "Importing..." : (on ? "Import Into MabiPro" : "Save Skin (.zip)...");
+  if (helper) {
+    helper.innerHTML = on
+      ? "Saves straight into <strong>KananDamageSkins\\</strong> and equips live in MabiPro."
+      : "MabiPro is closed — saves a <code>.zip</code> (choose <strong>KananDamageSkins\\</strong> once to remember it), or launch MabiPro for 1-click live import.";
+  }
+}
+
+async function pollBridgeStatus() {
+  const prev = bridgeState.connected;
+  try {
+    const ctrl = typeof AbortController === "function" ? new AbortController() : null;
+    const tid = ctrl ? setTimeout(() => ctrl.abort(), 850) : null;
+    const resp = await fetch(`${KANAN_BRIDGE_URL}/api/status`, {
+      method: "GET", cache: "no-store", signal: ctrl ? ctrl.signal : undefined
+    });
+    if (tid) clearTimeout(tid);
+    if (resp.ok) {
+      const data = await resp.json();
+      bridgeState.connected = !!(data && data.ok);
+      bridgeState.skin = (data && data.skin) || "";
+      bridgeState.enabled = !!(data && data.enabled);
+    } else {
+      bridgeState.connected = false;
+    }
+  } catch {
+    bridgeState.connected = false;
+  }
+  if (!bridgeState.initialized || prev !== bridgeState.connected) {
+    bridgeState.initialized = true;
+    updateBridgeUI();
+  }
+  return bridgeState.connected;
+}
+
+async function postSkinToMabiPro(bytes, filename, equip = true) {
+  const url = `${KANAN_BRIDGE_URL}/api/import?name=${encodeURIComponent(filename)}&equip=${equip ? 1 : 0}`;
+  const resp = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/octet-stream" },
+    body: bytes
+  });
+  let data = null;
+  try { data = await resp.json(); } catch {}
+  if (!resp.ok || !data || !data.ok) {
+    throw new Error((data && data.error) || `Bridge returned HTTP ${resp.status}`);
+  }
+  return { ok: true, savedAs: data.savedAs || filename, folder: data.folder || "KananDamageSkins" };
+}
+
+async function saveZipToFolderOrDownload(bytes, filename) {
+  if (typeof window.showSaveFilePicker === "function") {
+    try {
+      const handle = await window.showSaveFilePicker({
+        id: "kanan-damage-skins",
+        suggestedName: filename,
+        types: [{ description: "Kanan Damage Skin (.zip)", accept: { "application/zip": [".zip"] } }]
+      });
+      const writable = await handle.createWritable();
+      await writable.write(bytes);
+      await writable.close();
+      return { mode: "picker", savedAs: handle.name || filename };
+    } catch (err) {
+      if (err && err.name === "AbortError") return { mode: "cancelled" };
+    }
+  }
+  downloadBlob(bytes, filename, "application/zip");
+  return { mode: "download", savedAs: filename };
+}
+
+function showFeedbackCard(target, mode, filename) {
+  const isVal = target === "validate";
+  const card = document.getElementById(isVal ? "valInstallCard" : "installStepsCard");
+  const title = document.getElementById(isVal ? "valInstallTitle" : "installStepsTitle");
+  const body = document.getElementById(isVal ? "valInstallBody" : "installStepsBody");
+  if (!card || !title || !body) return;
+  const esc = (s) => String(s || "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" }[c]));
+  if (mode === "imported") {
+    title.textContent = "Imported & equipped in MabiPro!";
+    body.innerHTML = `Saved directly to <code>KananDamageSkins\\${esc(filename)}</code> and equipped live in-game — hit a mob or click <strong>Test Hit</strong> in Kanan to see it immediately!`;
+  } else if (mode === "picker") {
+    title.textContent = "Saved directly to your folder!";
+    body.innerHTML = `Saved <code>${esc(filename)}</code>. Next time you launch MabiPro, select it in <strong>Kanan → Interface → Damage Skins</strong> (if saved inside <code>KananDamageSkins\\</code>).`;
+  } else {
+    title.textContent = "Downloaded! How to install in MabiPro:";
+    body.innerHTML = `<ol><li>Move <code>${esc(filename)}</code> into your <strong>KananDamageSkins\\</strong> folder (or click <strong>Import...</strong> in Kanan)</li><li>In MabiPro, open <strong>Kanan → Interface → Damage Skins</strong> and select it!</li></ol>`;
+  }
+  card.classList.add("show");
+}
+
+async function deliverSkinZip(bytes, filename, target = "create") {
+  if (bridgeState.busy) return;
+  bridgeState.busy = true;
+  updateBridgeUI();
+  try {
+    let connected = bridgeState.connected;
+    if (!connected) connected = await pollBridgeStatus();
+    if (connected) {
+      try {
+        const res = await postSkinToMabiPro(bytes, filename, true);
+        showFeedbackCard(target, "imported", res.savedAs);
+        toast(`Imported & equipped "${res.savedAs}" in MabiPro!`);
+        setTimeout(pollBridgeStatus, 450);
+        return;
+      } catch {
+        bridgeState.connected = false;
+        updateBridgeUI();
+      }
+    }
+    const saved = await saveZipToFolderOrDownload(bytes, filename);
+    if (saved.mode === "cancelled") return;
+    showFeedbackCard(target, saved.mode, saved.savedAs);
+    toast(saved.mode === "picker" ? `Saved ${saved.savedAs}!` : `Downloaded ${saved.savedAs}!`);
+  } finally {
+    bridgeState.busy = false;
+    updateBridgeUI();
+  }
+}
+
+function downloadBlob(bytes, name, mime = "application/octet-stream") {
+  const url = URL.createObjectURL(new Blob([bytes], { type: mime }));
+  const a = document.createElement("a"); a.href = url; a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
+}
+const safeStem = (s) => (s || "MyCustomSkin").replace(/[<>:"/\\|?*]+/g, "").trim().replace(/\s+/g, "_") || "MyCustomSkin";
+
+/* Build a standard Adobe Photoshop (.psd) file with 2 RGBA layers:
+ *   Bottom layer: "GUIDES (Hide Before Saving)"
+ *   Top layer:    "DRAW HERE" (blank transparent)
+ * Compatible with Photoshop, Procreate, Clip Studio Paint, Krita, GIMP, and Photopea. */
+function buildPsd2Layer(width, height, guidesRgba) {
+  const pxCount = width * height;
+  const chDataLen = 2 + pxCount; // 2-byte compression(0=raw) + raw plane
+  const layers = [
+    { name: "GUIDES (Hide Before Saving)", opacity: 195, rgba: guidesRgba },
+    { name: "DRAW HERE", opacity: 255, rgba: new Uint8ClampedArray(pxCount * 4) }
+  ];
+
+  // Build Layer Records
+  const recParts = [];
+  for (const ly of layers) {
+    const nameBytes = encUtf8.encode(ly.name);
+    const pascalLen = (1 + nameBytes.length + 3) & ~3; // padded to multiple of 4
+    const extraLen = 4 + 4 + pascalLen;
+    const rec = new Uint8Array(16 + 2 + 4 * 6 + 12 + 4 + extraLen);
+    const dv = new DataView(rec.buffer);
+    let p = 0;
+    dv.setInt32(p, 0, false); p += 4;      // top
+    dv.setInt32(p, 0, false); p += 4;      // left
+    dv.setInt32(p, height, false); p += 4; // bottom
+    dv.setInt32(p, width, false); p += 4;  // right
+    dv.setUint16(p, 4, false); p += 2;     // 4 channels: A(-1), R(0), G(1), B(2)
+    for (const cid of [-1, 0, 1, 2]) {
+      dv.setInt16(p, cid, false); p += 2;
+      dv.setUint32(p, chDataLen, false); p += 4;
+    }
+    rec.set([0x38, 0x42, 0x49, 0x4D], p); p += 4; // "8BIM"
+    rec.set([0x6E, 0x6F, 0x72, 0x6D], p); p += 4; // "norm"
+    rec[p++] = ly.opacity;
+    rec[p++] = 0; // clipping
+    rec[p++] = 0; // flags (visible)
+    rec[p++] = 0; // filler
+    dv.setUint32(p, extraLen, false); p += 4;
+    dv.setUint32(p, 0, false); p += 4; // layer mask length = 0
+    dv.setUint32(p, 0, false); p += 4; // blending ranges length = 0
+    rec[p++] = nameBytes.length;
+    rec.set(nameBytes, p);
+    recParts.push(rec);
+  }
+
+  // Build Channel Image Data (A, R, G, B for each layer)
+  const chParts = [];
+  for (const ly of layers) {
+    for (const off of [3, 0, 1, 2]) {
+      const plane = new Uint8Array(chDataLen);
+      // bytes 0..1 = 0x0000 (Raw uncompressed)
+      for (let i = 0; i < pxCount; i++) plane[2 + i] = ly.rgba[i * 4 + off];
+      chParts.push(plane);
+    }
+  }
+
+  let layerInfoLen = 2; // int16 layer count
+  for (const r of recParts) layerInfoLen += r.length;
+  for (const c of chParts) layerInfoLen += c.length;
+  const layerInfoPad = layerInfoLen & 1;
+  layerInfoLen += layerInfoPad;
+
+  const layerMaskSectionLen = 4 + layerInfoLen + 4; // layerInfoLen + layerInfo + globalMaskLen(0)
+  const mergedDataLen = 2 + pxCount * 4;
+  const totalLen = 26 + 4 + 4 + 4 + layerMaskSectionLen + mergedDataLen;
+
+  const out = new Uint8Array(totalLen);
+  const dv = new DataView(out.buffer);
+  let p = 0;
+
+  // Header (26 bytes)
+  out.set([0x38, 0x42, 0x50, 0x53], p); p += 4; // "8BPS"
+  dv.setUint16(p, 1, false); p += 2;            // version 1
+  p += 6;                                       // reserved
+  dv.setUint16(p, 4, false); p += 2;            // 4 channels (RGBA)
+  dv.setUint32(p, height, false); p += 4;
+  dv.setUint32(p, width, false); p += 4;
+  dv.setUint16(p, 8, false); p += 2;            // 8-bit depth
+  dv.setUint16(p, 3, false); p += 2;            // RGB color mode
+
+  // Color Mode Data (0) & Image Resources (0)
+  dv.setUint32(p, 0, false); p += 4;
+  dv.setUint32(p, 0, false); p += 4;
+
+  // Layer & Mask Information Section
+  dv.setUint32(p, layerMaskSectionLen, false); p += 4;
+  dv.setUint32(p, layerInfoLen, false); p += 4;
+  dv.setInt16(p, -layers.length, false); p += 2; // negative count = first alpha is transparency
+  for (const r of recParts) { out.set(r, p); p += r.length; }
+  for (const c of chParts) { out.set(c, p); p += c.length; }
+  if (layerInfoPad) p += 1;
+  dv.setUint32(p, 0, false); p += 4; // global layer mask info = 0
+
+  // Merged Composite Image Data (planar R, G, B, A of guide layer for thumbnails)
+  dv.setUint16(p, 0, false); p += 2; // raw uncompressed
+  for (const off of [0, 1, 2, 3]) {
+    for (let i = 0; i < pxCount; i++) out[p++] = guidesRgba[i * 4 + off];
+  }
+  return out;
+}
+
+function makeStripGuideCanvas() {
+  const glyphs = "0123456789,.KM", cw = 64, ch = 76;
+  const cv = document.createElement("canvas");
+  cv.width = cw * glyphs.length; cv.height = ch;
+  const ctx = cv.getContext("2d", { willReadFrequently: true });
+  for (let i = 0; i < glyphs.length; i++) {
+    const x = i * cw;
+    ctx.strokeStyle = i < 10 ? "rgba(82,165,255,0.65)" : "rgba(61,220,132,0.65)";
+    ctx.lineWidth = 1;
+    ctx.strokeRect(x + 0.5, 0.5, cw - 1, ch - 1);
+    ctx.strokeStyle = "rgba(245,158,11,0.55)";
+    ctx.beginPath(); ctx.moveTo(x + 4, ch - 9.5); ctx.lineTo(x + cw - 4, ch - 9.5); ctx.stroke();
+    ctx.fillStyle = "rgba(210,225,255,0.34)";
+    ctx.font = '700 44px "Segoe UI", Arial, sans-serif';
+    ctx.textAlign = "center"; ctx.textBaseline = "alphabetic";
+    ctx.fillText(glyphs[i], x + cw * 0.5, ch - 11);
+  }
+  return cv;
+}
+
+function makeMabi512GuideCanvas() {
+  const cv = document.createElement("canvas");
+  cv.width = 512; cv.height = 512;
+  const ctx = cv.getContext("2d", { willReadFrequently: true });
+  // Mark unused 32px right gutter & 8px bottom strip
+  ctx.fillStyle = "rgba(255,92,108,0.14)";
+  ctx.fillRect(480, 0, 32, 512);
+  ctx.fillRect(0, 504, 480, 8);
+  ctx.font = '700 28px "Segoe UI", Arial, sans-serif';
+  ctx.textAlign = "center"; ctx.textBaseline = "alphabetic";
+  for (let r = 0; r < 9; r++) {
+    for (let c = 0; c < 10; c++) {
+      const x = c * 48, y = r * 56;
+      ctx.strokeStyle = r === 0 ? "rgba(82,165,255,0.65)" : "rgba(154,167,196,0.32)";
+      ctx.strokeRect(x + 0.5, y + 0.5, 47, 55);
+      ctx.strokeStyle = "rgba(245,158,11,0.40)";
+      ctx.beginPath(); ctx.moveTo(x + 3, y + 51.5); ctx.lineTo(x + 45, y + 51.5); ctx.stroke();
+      ctx.fillStyle = r === 0 ? "rgba(210,225,255,0.38)" : "rgba(180,195,220,0.18)";
+      ctx.fillText(String(c), x + 24, y + 46);
+    }
+  }
+  return cv;
+}
+
+function makeSideIconGuideCanvas() {
+  const cv = document.createElement("canvas");
+  cv.width = 64; cv.height = 64;
+  const ctx = cv.getContext("2d");
+  ctx.strokeStyle = "rgba(82,165,255,0.65)";
+  ctx.strokeRect(0.5, 0.5, 63, 63);
+  ctx.strokeStyle = "rgba(245,158,11,0.45)";
+  ctx.setLineDash([3, 3]);
+  ctx.strokeRect(6.5, 6.5, 51, 51);
+  ctx.beginPath(); ctx.moveTo(32, 4); ctx.lineTo(32, 60); ctx.moveTo(4, 32); ctx.lineTo(60, 32); ctx.stroke();
+  return cv;
+}
+
+async function downloadArtistTemplatesZip() {
+  const stripCv = makeStripGuideCanvas();
+  const mabiCv = makeMabi512GuideCanvas();
+  const decoCv = makeSideIconGuideCanvas();
+  const stripRgba = stripCv.getContext("2d", { willReadFrequently: true }).getImageData(0, 0, stripCv.width, stripCv.height).data;
+  const mabiRgba = mabiCv.getContext("2d", { willReadFrequently: true }).getImageData(0, 0, 512, 512).data;
+
+  const howTo = [
+    "MabiPro Damage Skin — Artist Starter Templates & Accepted Formats",
+    "=================================================================",
+    "",
+    "ACCEPTED FORMATS (in Kanan & Damage Skin Studio):",
+    "  • Images  : Transparent .png (recommended, 100% lossless) OR classic .dds",
+    "              (A8R8G8B8, DXT1, DXT3, DXT5 — do NOT save as newer BC7 / DX10 .dds).",
+    "  • Layouts : 1) Horizontal strip (normal.png / normal.dds with digits 0-9 in one row;",
+    "                 optional extra glyphs: , . K M for commas & compact numbers).",
+    "              2) Loose digit files (0.png through 9.png, plus optional comma.png,",
+    "                 dot.png, K.png, M.png — no measuring needed!).",
+    "              3) Mabi 512x512 multi-row sheet (10x 48x56 cells per row, up to 9 rows,",
+    "                 with or without DamageSkinDesc.xml).",
+    "              4) Any custom .ttf or .otf font file (no image drawing required).",
+    "  • Optional: crit.png, pet.png, incoming.png, mana_shield.png, dot.png, crit_burst.png,",
+    "              front_deco.png (left icon), back_deco.png (right icon), skin.json.",
+    "  • Packaging: Place EITHER a flat .zip (max 64 MB) OR an unzipped subfolder directly",
+    "               inside KananDamageSkins\\ (never put a .zip inside a subfolder).",
+    "  • Important: Always export with a TRANSPARENT background (hide guide layers first!).",
+    "",
+    "HOW TO DRAW USING THESE TEMPLATES:",
+    "1) PHOTOSHOP / PROCREATE / CLIP STUDIO / KRITA / GIMP / PHOTOPEA (Recommended):",
+    "   - Open Template_Strip_2Layer_64x76.psd (or Template_MabiSheet_2Layer_512x512.psd)",
+    "   - Draw your digits on the top 'DRAW HERE' layer",
+    "   - Hide (turn off the eye icon on) the 'GUIDES (Hide Before Saving)' layer",
+    "   - Export as a transparent .png (e.g. normal.png) or A8R8G8B8 .dds",
+    "",
+    "2) PAINT.NET / ASEPRITE / QUICK EDITS (Flat .png):",
+    "   - Open Template_Strip_0-9_KM_64x76.png, create a new layer on top to draw,",
+    "     hide the guide layer, and save as a transparent .png.",
+    "   - Or draw one digit per file inside Loose_0-9_Starter/ (0.png through 9.png).",
+    "",
+    "3) SIDE ORNAMENTS (Optional):",
+    "   - Use Template_SideIcon_64x64.png to draw a left (front_deco.png) or right (back_deco.png) icon.",
+    "",
+    "4) IMPORT INTO MABIPRO:",
+    "   - Easiest (1-click while MabiPro is open): Drop your finished art into",
+    "     MabiDamageSkinStudio_Standalone.html -> preview & tweak -> click 'Import Into MabiPro'",
+    "     (saves straight into KananDamageSkins\\ and equips live in-game!).",
+    "   - Offline / Manual: Save the .zip (or place your subfolder) directly into",
+    "     KananDamageSkins\\, or use Kanan -> Interface -> Damage Skins -> Import...",
+    ""
+  ].join("\r\n");
+
+  const entries = [
+    { name: "HOW_TO_DRAW.txt", data: encUtf8.encode(howTo) },
+    { name: "Template_Strip_2Layer_64x76.psd", data: buildPsd2Layer(stripCv.width, stripCv.height, stripRgba) },
+    { name: "Template_MabiSheet_2Layer_512x512.psd", data: buildPsd2Layer(512, 512, mabiRgba) },
+    { name: "Template_Strip_0-9_KM_64x76.png", data: await canvasToPngBytes(stripCv) },
+    { name: "Template_MabiSheet_512x512.png", data: await canvasToPngBytes(mabiCv) },
+    { name: "Template_SideIcon_64x64.png", data: await canvasToPngBytes(decoCv) }
+  ];
+
+  // Add Loose 0.png - 9.png blank transparent starter canvases (64x76)
+  const blankDigit = document.createElement("canvas");
+  blankDigit.width = 64; blankDigit.height = 76;
+  const blankPng = await canvasToPngBytes(blankDigit);
+  for (let d = 0; d <= 9; d++) {
+    entries.push({ name: `Loose_0-9_Starter/${d}.png`, data: blankPng });
+  }
+
+  const zipBytes = buildZip(entries);
+  downloadBlob(zipBytes, "KananDamageSkin_ArtistTemplates.zip", "application/zip");
+  toast("Downloaded Artist Templates (.zip) — includes 2-layer .psd, .png guides & loose 0–9 starter!");
+}
+
+async function buildCreatorZipBytes() {
+  const h = checkCreatorHealth();
+  if (!h.ok) { toast(h.errs[0]); return null; }
+  const j = buildSkinJson();
+  const entries = [{ name: "skin.json", data: encUtf8.encode(JSON.stringify(j, null, 2)) }];
+  if (project.mode === "font") {
+    if (project.customFontBytes && project.customFontName) entries.push({ name: project.customFontName, data: project.customFontBytes });
+  } else {
+    for (const k of SLOTS) if (project.slots[k].bakedStrip) entries.push({ name: `${k}.png`, data: await canvasToPngBytes(project.slots[k].bakedStrip) });
+  }
+  if (project.frontDeco.canvas) entries.push({ name: "front_deco.png", data: await canvasToPngBytes(project.frontDeco.canvas) });
+  if (project.backDeco.canvas) entries.push({ name: "back_deco.png", data: await canvasToPngBytes(project.backDeco.canvas) });
+  return { bytes: buildZip(entries), filename: safeStem(project.name) + ".zip" };
+}
+
+async function exportKananZip(forceDownload = false) {
+  const built = await buildCreatorZipBytes();
+  if (!built) return;
+  if (forceDownload) {
+    downloadBlob(built.bytes, built.filename, "application/zip");
+    showFeedbackCard("create", "downloaded", built.filename);
+    toast(`Downloaded ${built.filename}!`);
+    return;
+  }
+  await deliverSkinZip(built.bytes, built.filename, "create");
+}
+
+function buildValidatedCleanZip() {
+  if (!validatedCtx) return null;
+  const entries = [];
+  const needNormalAlias = validatedCtx.kind === "strip" && !validatedCtx.rawMap.has("normal.png") && !validatedCtx.rawMap.has("normal.dds");
+  let aliased = false;
+  for (const [name, v] of validatedCtx.rawMap.entries()) {
+    let outName = name;
+    if (needNormalAlias && !aliased && (name.endsWith(".png") || name.endsWith(".dds"))) {
+      outName = name.endsWith(".dds") ? "normal.dds" : "normal.png";
+      aliased = true;
+    }
+    entries.push({ name: outName, data: v.bytes });
+  }
+  const stem = safeStem(validatedCtx.label.replace(/\.(zip|png|dds|ttf|otf|xml)$/i, ""));
+  return { bytes: buildZip(entries), filename: stem + ".zip" };
+}
+
+async function exportOfficialDdsZip() {
+  const sheet = document.createElement("canvas"); sheet.width = 512; sheet.height = 512;
+  const ctx = sheet.getContext("2d", { willReadFrequently: true });
+  for (let d = 0; d < 10; d++) {
+    if (project.mode === "font") {
+      const p = project.palettes.normal;
+      ctx.save();
+      ctx.translate(d * 48 + 24, 48);
+      if (Math.abs(project.italicShear) > 0.001) ctx.transform(1, 0, -project.italicShear, 1, 0, 0);
+      ctx.font = `900 40px "${project.customFontCss || project.winFontCss}", "Arial Black", sans-serif`;
+      ctx.textAlign = "center"; ctx.textBaseline = "alphabetic"; ctx.lineJoin = "round";
+      if (project.outlineWidth > 0.1) { ctx.lineWidth = Math.min(6, project.outlineWidth * 1.1); ctx.strokeStyle = p.outline; ctx.strokeText(String(d), 0, 0); }
+      const g = ctx.createLinearGradient(0, -34, 0, 2);
+      g.addColorStop(0, p.top); g.addColorStop(0.5, p.mid); g.addColorStop(1, p.bottom);
+      ctx.fillStyle = g; ctx.fillText(String(d), 0, 0); ctx.restore();
+    } else {
+      const g = project.slots.normal.bakedGlyphs[String(d)];
+      if (!g) continue;
+      const src = g.tightCanvas || g.canvas, sc = Math.min(46 / src.width, 54 / src.height);
+      ctx.drawImage(src, d * 48 + (48 - src.width * sc) * 0.5, 54 - src.height * sc, src.width * sc, src.height * sc);
+    }
+  }
+  const entries = [{ name: "data/gfx/gui/GUI_damageskin_1.dds", data: encodeDdsA8R8G8B8(ctx.getImageData(0, 0, 512, 512).data, 512, 512) }];
+  const safeName = (project.name.trim() || "Custom Skin").replace(/["&<>]/g, "");
+  const xml = `<?xml version="1.0" encoding="utf-16"?>\r\n<DamageSkinDesc>\r\n\t<Skin ID="1" Name="${safeName}" ImgPath="data/gfx/gui/GUI_damageskin_1.dds" RenderingMethod="rs_image_alpha_mod" XOnLayer="0" YOnLayer="0" OriginalWidth="48" OriginalHeight="56" InGameWidth="34" InGameHeight="40" WidthSpaceOffset="${Math.round(project.glyphSpacing * 34)}" />\r\n</DamageSkinDesc>\r\n`;
+  entries.push({ name: "data/db/DamageSkinDesc.xml", data: encodeUtf16LeWithBom(xml) });
+  const fn = safeStem(project.name) + "_OfficialMabiDDS.zip";
+  await deliverSkinZip(buildZip(entries), fn, "create");
+}
+
+/* ============================================================================
+ * 7. SIMPLE UI CONTROLLER, PRESETS & EVENT WIRING
+ * ============================================================================ */
+
+let pickingBg = false;
+let slicerDrag = null;
+const touchup = { ch: "0", tool: "erase", brush: 3, painting: false, rect: null };
+
+function setView(v) {
+  project.view = v;
+  document.querySelectorAll(".view").forEach(el => el.classList.toggle("active", el.id === "view-" + v));
+  if (v === "create") refreshCreateUI();
+}
+
+function activePngSlot() { return project.slots[project.pngEditSlot]; }
+
+function applyFontPreset(key) {
+  project.mode = "font";
+  project.customFontBytes = null; project.customFontName = ""; project.customFontCss = "";
+  project.palettes = defaultPalettes();
+  const presets = {
+    golden_pop:   { name: "Golden Pop",   wf: "ariblk.ttf", css: "Arial Black", anim: "pop_bounce", burst: "starburst", shear: 0.06, out: 5.5, scale: 0.78, sp: -0.06, norm: ["#fffef0", "#ffcf33", "#eb5e00", "#3d1804"], crit: ["#ffffff", "#ff7e29", "#e01a38", "#38070d"] },
+    crisp_silver: { name: "Crisp Silver", wf: "seguibl.ttf", css: "Segoe UI Black", anim: "crisp_snap", burst: "slash", shear: 0.0, out: 4.2, scale: 0.74, sp: -0.03, norm: ["#ffffff", "#e8f2ff", "#a9c8f0", "#111a2e"], crit: ["#fffbe0", "#ff9b3d", "#e6243e", "#2d0710"] },
+    neon_arcade:  { name: "Neon Arcade",  wf: "impact.ttf", css: "Impact", anim: "arc_fountain", burst: "neon", shear: 0.14, out: 4.5, scale: 0.76, sp: -0.04, norm: ["#e0ffff", "#2ee6ff", "#3b82f6", "#081430"], crit: ["#fff0ff", "#ff44d4", "#8b5cf6", "#24062b"] },
+    pastel_candy: { name: "Pastel Candy", wf: "comicbd.ttf", css: "Comic Sans MS", anim: "pop_bounce", burst: "starburst", shear: 0.0, out: 5.0, scale: 0.78, sp: -0.04, norm: ["#ffffff", "#ffc2e2", "#ff7eb6", "#4d1936"], crit: ["#fffef0", "#c4b5fd", "#ec4899", "#3b0a33"] },
+    crimson_boss: { name: "Crimson Boss", wf: "georgiab.ttf", css: "Georgia", anim: "crisp_snap", burst: "slash", shear: 0.04, out: 5.0, scale: 0.78, sp: -0.04, norm: ["#ffe5e5", "#ef4444", "#7f1d1d", "#1c0505"], crit: ["#fff8cc", "#fbbf24", "#dc2626", "#260505"] }
+  };
+  const p = presets[key]; if (!p) return;
+  project.name = p.name; project.winFontFile = p.wf; project.winFontCss = p.css;
+  project.animation = p.anim; project.critBurst = p.burst; project.italicShear = p.shear;
+  project.outlineWidth = p.out; project.scale = p.scale; project.glyphSpacing = p.sp;
+  project.palettes.normal = { top: p.norm[0], mid: p.norm[1], bottom: p.norm[2], outline: p.norm[3], scale: 1.00 };
+  project.palettes.crit = { top: p.crit[0], mid: p.crit[1], bottom: p.crit[2], outline: p.crit[3], scale: 1.26 };
+  document.querySelectorAll("#fontPresetChips .chip").forEach(c => c.classList.toggle("active", c.dataset.preset === key));
+  document.getElementById("winFontSelect").value = `${p.wf}|${p.css}`;
+  refreshCreateUI();
+}
+
+function renderGlyphStrip() {
+  const sa = activePngSlot(), wrap = document.getElementById("glyphStrip");
+  wrap.innerHTML = "";
+  const chars = [...new Set([..."0123456789", ...Object.keys(sa.bakedGlyphs)])];
+  for (const ch of chars) {
+    const g = sa.bakedGlyphs[ch];
+    const tile = document.createElement("div");
+    tile.className = "glyph-tile" + (ch === project.selectedGlyph ? " selected" : "") + (!g ? " missing" : "");
+    const tcv = document.createElement("canvas"); tcv.width = 44; tcv.height = 46;
+    const tctx = tcv.getContext("2d");
+    tctx.strokeStyle = "rgba(245,158,11,0.3)";
+    tctx.beginPath(); tctx.moveTo(2, 41.5); tctx.lineTo(42, 41.5); tctx.stroke();
+    if (g && g.tightCanvas) {
+      const sc = Math.min(40 / g.tightCanvas.width, 38 / g.tightCanvas.height);
+      const dw = g.tightCanvas.width * sc, dh = g.tightCanvas.height * sc;
+      tctx.imageSmoothingEnabled = !sa.sculpt.crisp;
+      tctx.drawImage(g.tightCanvas, (44 - dw) * 0.5, 41 - dh + (g.baseY || 0) * sc, dw, dh);
+    }
+    tile.appendChild(tcv);
+    const lbl = document.createElement("div"); lbl.className = "lbl"; lbl.textContent = ch;
+    tile.appendChild(lbl);
+    tile.onclick = () => {
+      project.selectedGlyph = ch;
+      renderGlyphStrip(); renderSlicerCanvas();
+      if (g) openTouchup(ch);
+    };
+    wrap.appendChild(tile);
+  }
+}
+
+function renderSlicerCanvas() {
+  const sa = activePngSlot(), cv = document.getElementById("slicerCanvas"), ctx = cv.getContext("2d");
+  const zoom = parseFloat(document.getElementById("slicerZoom").value) || 2;
+  const img = sa._cleanCanvas || sa.rawCanvas;
+  if (!img) {
+    cv.width = 440; cv.height = 90; ctx.clearRect(0, 0, cv.width, cv.height);
+    ctx.fillStyle = "#677594"; ctx.font = '600 12.5px "Segoe UI", sans-serif'; ctx.textAlign = "center";
+    ctx.fillText("Upload a PNG or DDS image above to inspect or adjust crop boxes.", cv.width * 0.5, 50);
+    return;
+  }
+  cv.width = Math.max(1, Math.round(img.width * zoom));
+  cv.height = Math.max(1, Math.round(img.height * zoom));
+  ctx.imageSmoothingEnabled = false;
+  ctx.clearRect(0, 0, cv.width, cv.height);
+  ctx.drawImage(img, 0, 0, cv.width, cv.height);
+  for (const [ch, b] of Object.entries(sa.boxes)) {
+    const sel = ch === project.selectedGlyph;
+    const x = b.x * zoom, y = b.y * zoom, w = b.w * zoom, h = b.h * zoom;
+    ctx.strokeStyle = sel ? "#52a5ff" : "rgba(245,158,11,0.85)";
+    ctx.lineWidth = sel ? 2.5 : 1.25;
+    ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+    ctx.fillStyle = sel ? "#52a5ff" : "rgba(14,17,24,0.82)";
+    ctx.fillRect(x, Math.max(0, y), 15, 14);
+    ctx.fillStyle = sel ? "#0e1118" : "#ffd166";
+    ctx.font = '700 10.5px Consolas, monospace'; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText(ch, x + 7.5, Math.max(0, y) + 7.5);
+    if (sa.sliceMode === "manual" && sel) { ctx.fillStyle = "#52a5ff"; ctx.fillRect(x + w - 7, y + h - 7, 7, 7); }
+  }
+}
+
+function drawDecoThumb(id, deco) {
+  const cv = document.getElementById(id), ctx = cv.getContext("2d");
+  ctx.clearRect(0, 0, cv.width, cv.height);
+  if (!deco.canvas) return;
+  const sc = Math.min(34 / deco.canvas.width, 34 / deco.canvas.height);
+  ctx.drawImage(deco.canvas, (40 - deco.canvas.width * sc) * 0.5, (40 - deco.canvas.height * sc) * 0.5, deco.canvas.width * sc, deco.canvas.height * sc);
+}
+
+function refreshCreateUI() {
+  document.getElementById("skinNameInput").value = project.name;
+  const isFont = project.mode === "font";
+  document.getElementById("modeBtnFont").classList.toggle("active", isFont);
+  document.getElementById("modeBtnPng").classList.toggle("active", !isFont);
+  document.getElementById("panelFont").style.display = isFont ? "flex" : "none";
+  document.getElementById("panelPng").style.display = isFont ? "none" : "flex";
+  document.getElementById("pngAdvMotion").style.display = isFont ? "none" : "grid";
+
+  // Font controls
+  const pal = project.palettes[project.fontColorSlot];
+  document.getElementById("btnColorNormal").classList.toggle("active", project.fontColorSlot === "normal");
+  document.getElementById("btnColorCrit").classList.toggle("active", project.fontColorSlot === "crit");
+  document.getElementById("fpTop").value = pal.top;
+  document.getElementById("fpBot").value = pal.bottom;
+  document.getElementById("fpOut").value = pal.outline;
+  document.getElementById("outlineWidth").value = project.outlineWidth;
+  document.getElementById("valOutlineW").textContent = project.outlineWidth + " px";
+  document.getElementById("animPresetFont").value = project.animation;
+  document.getElementById("critBurstFont").value = project.critBurst;
+  document.getElementById("btnClearFont").style.display = project.customFontBytes ? "inline-flex" : "none";
+  const fNote = document.getElementById("loadedFontNote");
+  fNote.style.display = project.customFontBytes ? "block" : "none";
+  if (project.customFontBytes) fNote.textContent = `Using custom font: ${project.customFontName} (bundled inside .zip)`;
+
+  // PNG Sculptor controls
+  const sa = activePngSlot();
+  document.getElementById("btnPngSlotNormal").classList.toggle("active", project.pngEditSlot === "normal");
+  document.getElementById("btnPngSlotCrit").classList.toggle("active", project.pngEditSlot === "crit");
+  document.getElementById("bgRemoveEnabled").checked = sa.bgRemove.enabled;
+  document.getElementById("bgRemoveColor").value = sa.bgRemove.color;
+  document.getElementById("bgTolWrap").style.display = sa.bgRemove.enabled ? "flex" : "none";
+  document.getElementById("bgTol").value = sa.bgRemove.tolerance;
+  document.getElementById("valBgTol").textContent = sa.bgRemove.tolerance;
+  document.getElementById("scOutlineW").value = sa.sculpt.outlineW;
+  document.getElementById("valScOutline").textContent = sa.sculpt.outlineW + " px";
+  document.getElementById("scOutlineCol").value = sa.sculpt.outlineCol;
+  document.getElementById("scCrisp").checked = sa.sculpt.crisp;
+  document.getElementById("btnSliceAuto").classList.toggle("active", sa.sliceMode === "auto");
+  document.getElementById("btnSliceGrid").classList.toggle("active", sa.sliceMode === "grid");
+  document.getElementById("btnSliceManual").classList.toggle("active", sa.sliceMode === "manual");
+  document.getElementById("gridControls").style.display = sa.sliceMode === "grid" ? "grid" : "none";
+  document.getElementById("gridCols").value = sa.grid.cols;
+  document.getElementById("gridRows").value = sa.grid.rows;
+  document.getElementById("gridGlyphs").value = sa.grid.glyphs;
+
+  // Shared Advanced & Decos
+  document.getElementById("baseScale").value = project.scale;
+  document.getElementById("valBaseScale").textContent = project.scale.toFixed(2);
+  document.getElementById("glyphSpacing").value = project.glyphSpacing;
+  document.getElementById("valGlyphSpacing").textContent = project.glyphSpacing.toFixed(2);
+  document.getElementById("firstDigitScale").value = project.firstDigitScale;
+  document.getElementById("valFirstDigit").textContent = project.firstDigitScale.toFixed(2) + "x";
+  document.getElementById("animPresetAdv").value = project.animation;
+  document.getElementById("critBurstAdv").value = project.critBurst;
+  document.getElementById("stackMode").value = project.stackMode;
+  document.getElementById("italicShear").value = project.italicShear;
+  document.getElementById("valItalic").textContent = project.italicShear.toFixed(2);
+  document.getElementById("btnClearFrontDeco").style.display = project.frontDeco.canvas ? "inline-flex" : "none";
+  document.getElementById("btnClearBackDeco").style.display = project.backDeco.canvas ? "inline-flex" : "none";
+  drawDecoThumb("frontDecoThumb", project.frontDeco);
+  drawDecoThumb("backDecoThumb", project.backDeco);
+
+  renderGlyphStrip();
+  renderSlicerCanvas();
+  document.getElementById("jsonPreview").textContent = JSON.stringify(buildSkinJson(), null, 2);
+  checkCreatorHealth();
+}
+
+// Pixel Eraser Modal
+function openTouchup(ch) {
+  const sa = activePngSlot();
+  if (!sa.rawCanvas || !sa.boxes[ch]) return;
+  touchup.ch = ch;
+  document.getElementById("touchupTitle").textContent = `Clean Up Digit "${ch}"`;
+  document.getElementById("tuBaseY").value = Math.round(sa.boxes[ch].baseY || 0);
+  document.getElementById("touchupModal").classList.add("open");
+  drawTouchup();
+}
+function drawTouchup() {
+  const sa = activePngSlot(), b = sa.boxes[touchup.ch], clean = sa._cleanCanvas || sa.rawCanvas;
+  if (!b || !clean) return;
+  const cv = document.getElementById("touchupCanvas"), ctx = cv.getContext("2d");
+  ctx.clearRect(0, 0, cv.width, cv.height);
+  const rw = Math.max(1, Math.round(b.w)), rh = Math.max(1, Math.round(b.h));
+  const tmp = document.createElement("canvas"); tmp.width = rw; tmp.height = rh;
+  const tctx = tmp.getContext("2d");
+  tctx.drawImage(clean, Math.round(b.x), Math.round(b.y), rw, rh, 0, 0, rw, rh);
+  if (sa.eraseMasks[touchup.ch]) {
+    tctx.save(); tctx.globalCompositeOperation = "destination-out";
+    tctx.drawImage(sa.eraseMasks[touchup.ch], 0, 0, rw, rh); tctx.restore();
+  }
+  const sc = Math.min((cv.width - 16) / rw, (cv.height - 16) / rh);
+  const dw = rw * sc, dh = rh * sc, ox = (cv.width - dw) * 0.5, oy = (cv.height - dh) * 0.5;
+  touchup.rect = { ox, oy, dw, dh, rw, rh };
+  ctx.imageSmoothingEnabled = false; ctx.drawImage(tmp, ox, oy, dw, dh);
+}
+function paintTouchup(ev) {
+  if (!touchup.painting || !touchup.rect) return;
+  const sa = activePngSlot(), { ox, oy, dw, dh, rw, rh } = touchup.rect;
+  const cv = document.getElementById("touchupCanvas"), r = cv.getBoundingClientRect();
+  const gx = (((ev.clientX - r.left) * (cv.width / r.width) - ox) / dw) * rw;
+  const gy = (((ev.clientY - r.top) * (cv.height / r.height) - oy) / dh) * rh;
+  let mask = sa.eraseMasks[touchup.ch];
+  if (!mask) { mask = document.createElement("canvas"); mask.width = rw; mask.height = rh; sa.eraseMasks[touchup.ch] = mask; }
+  const mctx = mask.getContext("2d");
+  mctx.save(); mctx.globalCompositeOperation = touchup.tool === "erase" ? "source-over" : "destination-out";
+  mctx.fillStyle = "#fff"; mctx.beginPath(); mctx.arc(gx, gy, touchup.brush * 0.5, 0, Math.PI * 2); mctx.fill(); mctx.restore();
+  drawTouchup(); bakeSlot(sa); renderGlyphStrip(); checkCreatorHealth();
+}
+
+function applyMabiRowToCreator(item, slotKey = project.pngEditSlot) {
+  const rowCv = document.createElement("canvas");
+  rowCv.width = item.origW * 10; rowCv.height = item.origH;
+  rowCv.getContext("2d").drawImage(item.sheet, item.x, item.y, item.origW * 10, item.origH, 0, 0, item.origW * 10, item.origH);
+  const sa = project.slots[slotKey];
+  sa.rawCanvas = rowCv; sa.sourceName = item.label;
+  sa.sliceMode = "grid"; sa.grid = { cols: 10, rows: 1, glyphs: "0123456789" };
+  sa.eraseMasks = {}; sa.bgRemove.enabled = false;
+  bakeSlot(sa);
+  if (slotKey === "normal") {
+    project.name = item.skinName || project.name;
+    project.animation = "modern_mabi";
+    if (typeof item.scale === "number") project.scale = item.scale;
+    if (typeof item.spacing === "number") project.glyphSpacing = item.spacing;
+    if (item.frontDeco !== undefined) project.frontDeco.canvas = item.frontDeco;
+    if (item.backDeco !== undefined) project.backDeco.canvas = item.backDeco;
+  }
+  project.mode = "strip";
+  refreshCreateUI();
+}
+
+async function fileToBytes(f) {
+  return (f.bytes instanceof Uint8Array) ? f.bytes : new Uint8Array(await f.arrayBuffer());
+}
+
+async function importPngFilesIntoSlot(files, slotKey = project.pngEditSlot) {
+  const arr = Array.from(files);
+  if (!arr.length) return;
+  document.getElementById("creatorMabiPicker").style.display = "none";
+
+  // Check if user dropped Mabi's DamageSkinDesc.xml (+ .dds sheets) or a .zip directly into Creator!
+  const hasXml = arr.some(f => baseName(f.name) === "damageskindesc.xml");
+  const isSingleZip = arr.length === 1 && arr[0].name.toLowerCase().endsWith(".zip");
+  if (hasXml || isSingleZip) {
+    const rawMap = new Map();
+    if (isSingleZip) {
+      try {
+        for (const e of await readZip(await arr[0].arrayBuffer())) rawMap.set(normalizePath(e.rawName), e.data);
+      } catch (err) { toast(err.message); return; }
+    } else {
+      for (const f of arr) rawMap.set(normalizePath(f.name), await fileToBytes(f));
+    }
+    let xmlBytes = null;
+    for (const [k, b] of rawMap) if (baseName(k) === "damageskindesc.xml") { xmlBytes = b; break; }
+    if (xmlBytes) {
+      const skins = parseOfficialDamageSkinXml(xmlBytes);
+      const imgCache = new Map();
+      for (const [k, b] of rawMap) {
+        if (k.endsWith(".dds") || k.endsWith(".png")) {
+          try { imgCache.set(baseName(k), (await decodeAnyImageToCanvas(b, k)).canvas); } catch {}
+        }
+      }
+      const items = [];
+      for (const s of skins) {
+        const sh = imgCache.get(baseName(s.imgPath));
+        if (!sh) continue;
+        const cutDeco = (dd) => {
+          if (!dd) return null;
+          const dc = imgCache.get(baseName(dd.imgPath)); if (!dc) return null;
+          const o = document.createElement("canvas"); o.width = dd.origW; o.height = dd.origH;
+          o.getContext("2d").drawImage(dc, dd.x, dd.y, dd.origW, dd.origH, 0, 0, dd.origW, dd.origH);
+          return o;
+        };
+        items.push({
+          sheet: sh, x: s.x, y: s.y, origW: s.origW, origH: s.origH,
+          label: s.name ? `#${String(s.id).padStart(2, "0")} — ${s.name}` : `Skin #${String(s.id).padStart(2, "0")}`,
+          skinName: s.name || `Mabi Skin #${s.id}`,
+          scale: Number((s.inGameH / Math.max(1, s.origH)).toFixed(2)),
+          spacing: Number((s.widthSpaceOffset / Math.max(1, s.inGameW)).toFixed(2)),
+          frontDeco: cutDeco(s.frontDeco), backDeco: cutDeco(s.backDeco)
+        });
+      }
+      if (!items.length) { toast("Drop the matching GUI_damageskin_*.dds sheets together with DamageSkinDesc.xml!"); return; }
+      document.getElementById("creatorMabiPickerTitle").textContent = `DamageSkinDesc.xml Loaded (${items.length} skins) — Pick One`;
+      document.getElementById("creatorMabiPicker").style.display = "flex";
+      renderMabiRowPicker("creatorMabiRowsList", items, 0, (it) => applyMabiRowToCreator(it, slotKey));
+      applyMabiRowToCreator(items[0], slotKey);
+      toast(`Loaded ${items.length} skins from DamageSkinDesc.xml!`);
+      return;
+    }
+    // Non-XML .zip dropped into Creator: delegate cleanly to Validator then open in Studio!
+    await runExternalValidation(arr);
+    await openValidatedInStudio();
+    return;
+  }
+
+  if (arr.length === 1) {
+    try {
+      const bytes = await fileToBytes(arr[0]);
+      const dec = await decodeAnyImageToCanvas(bytes, arr[0].name);
+      const mabiDet = detectMabiMultiRowSheet(dec.canvas, arr[0].name);
+      if (mabiDet.isMabiSheet) {
+        const stem = arr[0].name.replace(/\.(dds|png)$/i, "");
+        const items = mabiDet.rows.map(r => ({
+          sheet: dec.canvas, x: 0, y: r * 56, origW: 48, origH: 56,
+          label: `Row #${r + 1}`, skinName: `${stem} Row ${r + 1}`,
+          scale: Number((40 / 56).toFixed(2)), spacing: Number((-10 / 34).toFixed(2))
+        }));
+        document.getElementById("creatorMabiPickerTitle").textContent = `Mabi Sheet Detected (${items.length} skins) — Pick a Row`;
+        document.getElementById("creatorMabiPicker").style.display = "flex";
+        renderMabiRowPicker("creatorMabiRowsList", items, 0, (it) => applyMabiRowToCreator(it, slotKey));
+        applyMabiRowToCreator(items[0], slotKey);
+        toast(`Detected ${items.length}-row Mabi sheet — click any row to switch!`);
+        return;
+      }
+      const sa = project.slots[slotKey];
+      sa.rawCanvas = dec.canvas; sa.sourceName = arr[0].name;
+      sa.sliceMode = "auto"; sa.eraseMasks = {}; sa.bgRemove.enabled = false;
+      bakeSlot(sa);
+      if (slotKey === "normal" && sa.bakedAvgH > 0) {
+        project.scale = Number(clamp(44 / Math.max(16, sa.bakedAvgH), 0.18, 1.80).toFixed(2));
+      }
+      project.mode = "strip";
+      refreshCreateUI();
+      toast(`Loaded ${arr[0].name} (${dec.canvas.width}×${dec.canvas.height} — 1:1 native resolution)`);
+    } catch (err) { toast(err.message); }
+    return;
+  }
+  // Combine loose 0.png..9.png
+  const nameToCh = (fn) => {
+    const b = baseName(fn).replace(/\.(png|dds)$/i, "");
+    if (/^[0-9]$/.test(b)) return b;
+    if (b === "comma") return ","; if (b === "dot" || b === "period") return ".";
+    if (b === "k") return "K"; if (b === "m") return "M";
+    return null;
+  };
+  const items = [];
+  for (const f of arr) {
+    const ch = nameToCh(f.name); if (!ch) continue;
+    try { items.push({ ch, cv: (await decodeAnyImageToCanvas(await fileToBytes(f), f.name)).canvas }); } catch {}
+  }
+  if (!items.length) { toast("No 0.png–9.png digit files found."); return; }
+  const order = "0123456789,.KM";
+  items.sort((a, b) => order.indexOf(a.ch) - order.indexOf(b.ch));
+  const cw = Math.max(...items.map(i => i.cv.width)) + 6, ch = Math.max(...items.map(i => i.cv.height)) + 6;
+  const sheet = document.createElement("canvas"); sheet.width = cw * items.length; sheet.height = ch;
+  const ctx = sheet.getContext("2d");
+  for (let i = 0; i < items.length; i++) ctx.drawImage(items[i].cv, Math.round(i * cw + (cw - items[i].cv.width) * 0.5), Math.round(ch - 3 - items[i].cv.height));
+  const sa = project.slots[slotKey];
+  sa.rawCanvas = sheet; sa.sourceName = `${items.length}_digits.png`;
+  sa.sliceMode = "grid"; sa.grid = { cols: items.length, rows: 1, glyphs: items.map(x => x.ch).join("") };
+  sa.eraseMasks = {}; bakeSlot(sa);
+  if (slotKey === "normal" && sa.bakedAvgH > 0) {
+    project.scale = Number(clamp(44 / Math.max(16, sa.bakedAvgH), 0.18, 1.80).toFixed(2));
+  }
+  project.mode = "strip";
+  refreshCreateUI();
+  toast(`Combined ${items.length} loose digit images (1:1 native resolution)!`);
+}
+
+async function openValidatedInStudio() {
+  if (!validatedCtx) return;
+  for (const k of SLOTS) project.slots[k] = makeEmptySlot();
+  project.frontDeco.canvas = null; project.backDeco.canvas = null;
+
+  if (validatedCtx.kind === "official" && validatedPreview) {
+    const id = Number(document.getElementById("officialXmlSelect").value);
+    const s = validatedCtx.xmlSkins.find(x => x.id === id);
+    const hit = [...validatedCtx.imgs.entries()].find(([k]) => baseName(k) === baseName(s.imgPath));
+    if (s && hit) {
+      const row = document.createElement("canvas"); row.width = s.origW * 10; row.height = s.origH;
+      row.getContext("2d").drawImage(hit[1].canvas, s.x, s.y, s.origW * 10, s.origH, 0, 0, s.origW * 10, s.origH);
+      project.name = s.name || `Official Skin #${s.id}`; project.mode = "strip";
+      project.animation = "modern_mabi"; project.scale = Number((s.inGameH / Math.max(1, s.origH)).toFixed(2));
+      project.glyphSpacing = Number((s.widthSpaceOffset / Math.max(1, s.inGameW)).toFixed(2));
+      const norm = project.slots.normal;
+      norm.rawCanvas = row; norm.sliceMode = "grid"; norm.grid = { cols: 10, rows: 1, glyphs: "0123456789" };
+      bakeSlot(norm);
+      if (validatedPreview.frontDeco) project.frontDeco.canvas = validatedPreview.frontDeco.canvas;
+      if (validatedPreview.backDeco) project.backDeco.canvas = validatedPreview.backDeco.canvas;
+      setView("create"); toast(`Opened "${project.name}" in Studio!`); return;
+    }
+  }
+  if (validatedCtx.kind === "mabi_sheet" && validatedCtx.mabiSheetKey) {
+    const sh = validatedCtx.imgs.get(validatedCtx.mabiSheetKey).canvas;
+    const r = validatedCtx.selectedMabiRow || 0;
+    const stem = validatedCtx.label.replace(/\.(dds|png|zip)$/i, "");
+    const items = (validatedCtx.mabiRows || [r]).map(rowIdx => ({
+      sheet: sh, x: 0, y: rowIdx * 56, origW: 48, origH: 56,
+      label: `Row #${rowIdx + 1}`, skinName: `${stem} Row ${rowIdx + 1}`,
+      scale: Number((40 / 56).toFixed(2)), spacing: Number((-10 / 34).toFixed(2))
+    }));
+    const activeIdx = Math.max(0, items.findIndex(i => i.y === r * 56));
+    document.getElementById("creatorMabiPickerTitle").textContent = `Mabi Sheet (${items.length} skins) — Pick a Row`;
+    document.getElementById("creatorMabiPicker").style.display = "flex";
+    renderMabiRowPicker("creatorMabiRowsList", items, activeIdx, (it) => applyMabiRowToCreator(it, "normal"));
+    project.pngEditSlot = "normal";
+    applyMabiRowToCreator(items[activeIdx], "normal");
+    setView("create"); toast(`Opened Row #${r + 1} in Studio!`); return;
+  }
+  if (validatedCtx.kind === "font_file") {
+    const [k, v] = [...validatedCtx.rawMap.entries()][0];
+    await loadCustomFont({ name: baseName(k), bytes: v.bytes });
+    setView("create"); return;
+  }
+  if (validatedCtx.jsonObj && validatedCtx.jsonObj.type === "font") {
+    const j = validatedCtx.jsonObj;
+    project.name = j.name || "Imported Font Skin"; project.mode = "font";
+    if (j.animation) project.animation = j.animation;
+    if (typeof j.outlineWidth === "number") project.outlineWidth = j.outlineWidth;
+    if (typeof j.italicShear === "number") project.italicShear = j.italicShear;
+    for (const k of SLOTS) if (j[k] && typeof j[k] === "object") Object.assign(project.palettes[k], j[k]);
+    const fc = j.font || (Array.isArray(j.fonts) ? j.fonts[0] : "");
+    if (fc && validatedCtx.rawMap.has(normalizePath(fc))) await loadCustomFont({ name: baseName(fc), bytes: validatedCtx.rawMap.get(normalizePath(fc)).bytes });
+    setView("create"); toast(`Opened "${project.name}" in Studio!`); return;
+  }
+  if (validatedCtx.kind === "loose") {
+    const loose = [...validatedCtx.rawMap.entries()].filter(([k]) => k.endsWith(".png") || k.endsWith(".dds")).map(([k, v]) => ({ name: baseName(k), bytes: v.bytes }));
+    project.name = validatedCtx.label.replace(/\.zip$/i, "");
+    project.pngEditSlot = "normal";
+    await importPngFilesIntoSlot(loose, "normal");
+    setView("create"); return;
+  }
+  const imgKey = validatedCtx.imgs.has("normal.png") ? "normal.png" : validatedCtx.imgs.has("normal.dds") ? "normal.dds" : [...validatedCtx.imgs.keys()][0];
+  if (imgKey) {
+    const norm = project.slots.normal;
+    norm.rawCanvas = validatedCtx.imgs.get(imgKey).canvas; norm.sourceName = imgKey; norm.sliceMode = "auto";
+    bakeSlot(norm);
+    if (validatedCtx.jsonObj && typeof validatedCtx.jsonObj.scale === "number") project.scale = validatedCtx.jsonObj.scale;
+    else if (norm.bakedAvgH > 0) project.scale = Number(clamp(44 / Math.max(16, norm.bakedAvgH), 0.18, 1.80).toFixed(2));
+    project.name = (validatedCtx.jsonObj && validatedCtx.jsonObj.name) || validatedCtx.label.replace(/\.(zip|png|dds)$/i, "");
+    project.mode = "strip"; project.pngEditSlot = "normal";
+    setView("create"); toast(`Opened "${project.name}" in Studio!`);
+  }
+}
+
+async function loadCustomFont(file) {
+  try {
+    const bytes = await fileToBytes(file);
+    const css = "CustomSkinFont_" + Date.now();
+    const ff = new FontFace(css, bytes); await ff.load(); document.fonts.add(ff);
+    project.customFontName = file.name; project.customFontCss = css; project.customFontBytes = bytes;
+    project.mode = "font"; refreshCreateUI(); toast(`Loaded font: ${file.name}`);
+  } catch (err) { toast("Font load failed: " + err.message); }
+}
+
+function wireEvents() {
+  // Home choices
+  const goCreate = () => setView("create");
+  const goValidate = () => setView("validate");
+  document.getElementById("homeCreateCard").addEventListener("click", goCreate);
+  document.getElementById("homeValidateCard").addEventListener("click", goValidate);
+  document.getElementById("btnValHome").addEventListener("click", () => setView("home"));
+  document.getElementById("btnCreateHome").addEventListener("click", () => setView("home"));
+  document.getElementById("btnValSwitchCreate").addEventListener("click", goCreate);
+  document.getElementById("btnCreateSwitchValidate").addEventListener("click", goValidate);
+
+  // Drop directly onto Home Validate card
+  const hVal = document.getElementById("homeValidateCard");
+  hVal.addEventListener("dragover", e => { e.preventDefault(); hVal.classList.add("dragover"); });
+  hVal.addEventListener("dragleave", () => hVal.classList.remove("dragover"));
+  hVal.addEventListener("drop", e => {
+    e.preventDefault(); hVal.classList.remove("dragover");
+    if (e.dataTransfer.files.length) { setView("validate"); runExternalValidation(e.dataTransfer.files); }
+  });
+
+  // Validator view controls
+  const vInp = document.getElementById("validatorFileInput");
+  const vDrop = document.getElementById("validatorDrop");
+  document.getElementById("btnValBrowse").addEventListener("click", () => vInp.click());
+  vDrop.addEventListener("click", () => vInp.click());
+  vInp.addEventListener("change", e => { if (e.target.files.length) runExternalValidation(e.target.files); e.target.value = ""; });
+  vDrop.addEventListener("dragover", e => { e.preventDefault(); vDrop.classList.add("dragover"); });
+  vDrop.addEventListener("dragleave", () => vDrop.classList.remove("dragover"));
+  vDrop.addEventListener("drop", e => { e.preventDefault(); vDrop.classList.remove("dragover"); runExternalValidation(e.dataTransfer.files); });
+  document.getElementById("officialXmlSelect").addEventListener("change", e => selectOfficialXmlPreview(e.target.value));
+  document.getElementById("btnValEditInStudio").addEventListener("click", openValidatedInStudio);
+  document.getElementById("btnValImportGame").addEventListener("click", async () => {
+    const built = buildValidatedCleanZip();
+    if (!built) return;
+    await deliverSkinZip(built.bytes, built.filename, "validate");
+  });
+  document.getElementById("btnCloseValInstallCard").addEventListener("click", () => document.getElementById("valInstallCard").classList.remove("show"));
+  document.getElementById("btnValDownloadClean").addEventListener("click", () => {
+    const built = buildValidatedCleanZip();
+    if (!built) return;
+    const fn = built.filename.replace(/\.zip$/i, "_Clean.zip");
+    downloadBlob(built.bytes, fn, "application/zip");
+    toast(`Downloaded clean ${fn}`);
+  });
+  document.querySelectorAll("[data-vbg]").forEach(b => b.addEventListener("click", () => {
+    valStage.bg = b.dataset.vbg;
+    document.querySelectorAll("[data-vbg]").forEach(x => x.classList.toggle("active", x === b));
+  }));
+  document.getElementById("btnValTestHit").addEventListener("click", () => spawnOn(valStage, 12480, "normal", false));
+  document.getElementById("btnValTestCrit").addEventListener("click", () => spawnOn(valStage, 48750, "crit", true, "CRITICAL FINISH"));
+  document.getElementById("btnValTestCombo").addEventListener("click", () => [8420, 11290, 29540, 13810, 52600].forEach((v, i) => spawnOn(valStage, v, i === 2 || i === 4 ? "crit" : "normal", i === 2 || i === 4, i === 4 ? "CRITICAL FINISH" : "", i * 90)));
+
+  // Creator: Mode switch & Name
+  document.getElementById("skinNameInput").addEventListener("input", e => {
+    project.name = e.target.value;
+    document.getElementById("jsonPreview").textContent = JSON.stringify(buildSkinJson(), null, 2);
+  });
+  document.getElementById("modeBtnFont").addEventListener("click", () => { project.mode = "font"; refreshCreateUI(); });
+  document.getElementById("modeBtnPng").addEventListener("click", () => {
+    project.mode = "strip";
+    if (!project.slots.normal.rawCanvas) {
+      project.slots.normal.rawCanvas = createStarterPngStrip();
+      project.slots.normal.grid.glyphs = "0123456789,.KM";
+      bakeSlot(project.slots.normal);
+    }
+    refreshCreateUI();
+  });
+
+  // Creator: Font mode
+  document.querySelectorAll("#fontPresetChips .chip").forEach(c => c.addEventListener("click", () => applyFontPreset(c.dataset.preset)));
+  document.getElementById("winFontSelect").addEventListener("change", e => {
+    const [wf, css] = e.target.value.split("|");
+    project.winFontFile = wf; project.winFontCss = css;
+    project.customFontBytes = null; project.customFontName = ""; project.customFontCss = "";
+    refreshCreateUI();
+  });
+  document.getElementById("btnUploadFont").addEventListener("click", () => document.getElementById("uploadFontInput").click());
+  document.getElementById("uploadFontInput").addEventListener("change", e => { if (e.target.files[0]) loadCustomFont(e.target.files[0]); e.target.value = ""; });
+  document.getElementById("btnClearFont").addEventListener("click", () => { project.customFontBytes = null; project.customFontName = ""; project.customFontCss = ""; refreshCreateUI(); });
+  document.getElementById("btnColorNormal").addEventListener("click", () => { project.fontColorSlot = "normal"; refreshCreateUI(); });
+  document.getElementById("btnColorCrit").addEventListener("click", () => { project.fontColorSlot = "crit"; refreshCreateUI(); });
+  document.getElementById("fpTop").addEventListener("input", e => {
+    const p = project.palettes[project.fontColorSlot]; p.top = e.target.value; p.mid = blendHex(p.top, p.bottom, 0.48); refreshCreateUI();
+  });
+  document.getElementById("fpBot").addEventListener("input", e => {
+    const p = project.palettes[project.fontColorSlot]; p.bottom = e.target.value; p.mid = blendHex(p.top, p.bottom, 0.48); refreshCreateUI();
+  });
+  document.getElementById("fpOut").addEventListener("input", e => { project.palettes[project.fontColorSlot].outline = e.target.value; refreshCreateUI(); });
+  document.getElementById("outlineWidth").addEventListener("input", e => { project.outlineWidth = +e.target.value; refreshCreateUI(); });
+  document.getElementById("animPresetFont").addEventListener("change", e => { project.animation = e.target.value; refreshCreateUI(); });
+  document.getElementById("critBurstFont").addEventListener("change", e => { project.critBurst = e.target.value; refreshCreateUI(); });
+
+  // Creator: PNG mode
+  const pInp = document.getElementById("pngUploadInput"), pDrop = document.getElementById("pngDrop");
+  pDrop.addEventListener("click", () => pInp.click());
+  pInp.addEventListener("change", e => { if (e.target.files.length) importPngFilesIntoSlot(e.target.files); e.target.value = ""; });
+  pDrop.addEventListener("dragover", e => { e.preventDefault(); pDrop.classList.add("dragover"); });
+  pDrop.addEventListener("dragleave", () => pDrop.classList.remove("dragover"));
+  pDrop.addEventListener("drop", e => { e.preventDefault(); pDrop.classList.remove("dragover"); importPngFilesIntoSlot(e.dataTransfer.files); });
+  document.getElementById("btnPngSlotNormal").addEventListener("click", () => { project.pngEditSlot = "normal"; refreshCreateUI(); });
+  document.getElementById("btnPngSlotCrit").addEventListener("click", () => { project.pngEditSlot = "crit"; refreshCreateUI(); });
+
+  document.getElementById("btnHomeTemplates").addEventListener("click", downloadArtistTemplatesZip);
+  document.getElementById("btnTemplatePng").addEventListener("click", downloadArtistTemplatesZip);
+
+  document.getElementById("btnAutoVariants").addEventListener("click", () => {
+    const norm = project.slots.normal;
+    if (!norm.rawCanvas) { toast("Upload a Normal sheet first!"); return; }
+    const clone = (c) => { const o = document.createElement("canvas"); o.width = c.width; o.height = c.height; o.getContext("2d").drawImage(c, 0, 0); return o; };
+    const tints = {
+      crit: { top: "#ffffff", bottom: "#e01a38" }, pet: { top: "#e8fff0", bottom: "#15803d" },
+      incoming: { top: "#ffe4f2", bottom: "#be123c" }, mana_shield: { top: "#e0f7ff", bottom: "#1d4ed8" }, dot: { top: "#f4ffe0", bottom: "#3f8f11" }
+    };
+    for (const [k, tint] of Object.entries(tints)) {
+      const d = project.slots[k];
+      d.rawCanvas = clone(norm.rawCanvas); d.sliceMode = norm.sliceMode; d.grid = { ...norm.grid };
+      d.boxes = JSON.parse(JSON.stringify(norm.boxes)); d.bgRemove = { ...norm.bgRemove };
+      d.sculpt = { ...norm.sculpt, tint }; d.eraseMasks = {};
+      bakeSlot(d);
+    }
+    refreshCreateUI();
+    toast("Generated color-matched Crit, Pet, Incoming & Mana Shield variants!");
+  });
+
+  const rebake = () => { bakeSlot(activePngSlot()); refreshCreateUI(); };
+  document.getElementById("bgRemoveEnabled").addEventListener("change", e => {
+    const sa = activePngSlot(); sa.bgRemove.enabled = e.target.checked;
+    if (e.target.checked && sa.rawCanvas && sa.bgRemove.color === "#000000") {
+      const px = sa.rawCanvas.getContext("2d", { willReadFrequently: true }).getImageData(0, 0, 1, 1).data;
+      sa.bgRemove.color = rgbToHex(px[0], px[1], px[2]);
+    }
+    rebake();
+  });
+  document.getElementById("bgRemoveColor").addEventListener("input", e => { activePngSlot().bgRemove.color = e.target.value; activePngSlot().bgRemove.enabled = true; rebake(); });
+  document.getElementById("bgTol").addEventListener("input", e => { activePngSlot().bgRemove.tolerance = +e.target.value; rebake(); });
+  document.getElementById("btnPickBgColor").addEventListener("click", () => {
+    document.getElementById("accSlicing").open = true;
+    pickingBg = !pickingBg;
+    document.getElementById("btnPickBgColor").classList.toggle("active", pickingBg);
+    document.getElementById("slicerCanvas").classList.toggle("eyedropper", pickingBg);
+    if (pickingBg) toast("Click the background color on the image inside 'Adjust Slicing' below.");
+  });
+  document.getElementById("scOutlineW").addEventListener("input", e => { activePngSlot().sculpt.outlineW = +e.target.value; rebake(); });
+  document.getElementById("scOutlineCol").addEventListener("input", e => { activePngSlot().sculpt.outlineCol = e.target.value; rebake(); });
+  document.getElementById("scCrisp").addEventListener("change", e => { activePngSlot().sculpt.crisp = e.target.checked; rebake(); });
+
+  // Slicer accordion controls
+  document.getElementById("btnSliceAuto").addEventListener("click", () => { activePngSlot().sliceMode = "auto"; rebake(); });
+  document.getElementById("btnSliceGrid").addEventListener("click", () => { activePngSlot().sliceMode = "grid"; rebake(); });
+  document.getElementById("btnSliceManual").addEventListener("click", () => { activePngSlot().sliceMode = "manual"; rebake(); });
+  document.getElementById("slicerZoom").addEventListener("change", renderSlicerCanvas);
+  document.getElementById("gridCols").addEventListener("input", e => { activePngSlot().grid.cols = parseInt(e.target.value, 10) || 10; rebake(); });
+  document.getElementById("gridRows").addEventListener("input", e => { activePngSlot().grid.rows = parseInt(e.target.value, 10) || 1; rebake(); });
+  document.getElementById("gridGlyphs").addEventListener("input", e => { activePngSlot().grid.glyphs = e.target.value; rebake(); });
+
+  const sCv = document.getElementById("slicerCanvas");
+  sCv.addEventListener("mousedown", e => {
+    const sa = activePngSlot(); if (!sa.rawCanvas) return;
+    const zoom = parseFloat(document.getElementById("slicerZoom").value) || 2;
+    const r = sCv.getBoundingClientRect(), px = (e.clientX - r.left) / zoom, py = (e.clientY - r.top) / zoom;
+    if (pickingBg) {
+      const p = sa.rawCanvas.getContext("2d", { willReadFrequently: true }).getImageData(clamp(px | 0, 0, sa.rawCanvas.width - 1), clamp(py | 0, 0, sa.rawCanvas.height - 1), 1, 1).data;
+      sa.bgRemove.color = rgbToHex(p[0], p[1], p[2]); sa.bgRemove.enabled = true;
+      pickingBg = false; document.getElementById("btnPickBgColor").classList.remove("active"); sCv.classList.remove("eyedropper");
+      rebake(); toast(`Removed background color ${sa.bgRemove.color}`); return;
+    }
+    for (const [ch, b] of Object.entries(sa.boxes)) {
+      if (px >= b.x && px <= b.x + b.w && py >= b.y && py <= b.y + b.h) {
+        project.selectedGlyph = ch;
+        if (sa.sliceMode === "manual") {
+          const se = px >= b.x + b.w - 8 / zoom && py >= b.y + b.h - 8 / zoom;
+          slicerDrag = { ch, mode: se ? "se" : "move", sx: px, sy: py, orig: { ...b } };
+        }
+        renderGlyphStrip(); renderSlicerCanvas(); return;
+      }
+    }
+  });
+  window.addEventListener("mousemove", e => {
+    if (slicerDrag) {
+      const sa = activePngSlot(), b = sa.boxes[slicerDrag.ch], zoom = parseFloat(document.getElementById("slicerZoom").value) || 2;
+      const r = sCv.getBoundingClientRect(), dx = (e.clientX - r.left) / zoom - slicerDrag.sx, dy = (e.clientY - r.top) / zoom - slicerDrag.sy;
+      if (slicerDrag.mode === "move") { b.x = clamp(Math.round(slicerDrag.orig.x + dx), 0, sa.rawCanvas.width - b.w); b.y = clamp(Math.round(slicerDrag.orig.y + dy), 0, sa.rawCanvas.height - b.h); }
+      else { b.w = clamp(Math.round(slicerDrag.orig.w + dx), 4, sa.rawCanvas.width - b.x); b.h = clamp(Math.round(slicerDrag.orig.h + dy), 4, sa.rawCanvas.height - b.y); }
+      renderSlicerCanvas();
+    }
+    if (createStage.dragging) {
+      const pCv = document.getElementById("previewCanvas"), r = pCv.getBoundingClientRect();
+      const mx = (e.clientX - r.left) * (pCv.width / r.width), my = (e.clientY - r.top) * (pCv.height / r.height);
+      const st = createStage.dragging, d = st.side === "front" ? project.frontDeco : project.backDeco;
+      d.offsetX = clamp(Math.round(st.ox + (mx - st.mx) / st.sc), -64, 64);
+      d.offsetY = clamp(Math.round(st.oy + (my - st.my) / st.sc), -64, 64);
+      document.getElementById("jsonPreview").textContent = JSON.stringify(buildSkinJson(), null, 2);
+    }
+  });
+  window.addEventListener("mouseup", () => {
+    if (slicerDrag) { slicerDrag = null; rebake(); }
+    touchup.painting = false; createStage.dragging = null;
+  });
+
+  // Touch-up modal
+  const tuCv = document.getElementById("touchupCanvas");
+  tuCv.addEventListener("mousedown", e => { touchup.painting = true; paintTouchup(e); });
+  tuCv.addEventListener("mousemove", paintTouchup);
+  document.getElementById("btnCloseTouchup").addEventListener("click", () => { document.getElementById("touchupModal").classList.remove("open"); refreshCreateUI(); });
+  document.getElementById("btnToolErase").addEventListener("click", () => { touchup.tool = "erase"; document.getElementById("btnToolErase").classList.add("active"); document.getElementById("btnToolRestore").classList.remove("active"); });
+  document.getElementById("btnToolRestore").addEventListener("click", () => { touchup.tool = "restore"; document.getElementById("btnToolRestore").classList.add("active"); document.getElementById("btnToolErase").classList.remove("active"); });
+  document.getElementById("touchupBrush").addEventListener("input", e => { touchup.brush = +e.target.value; });
+  document.getElementById("btnClearTouchup").addEventListener("click", () => { delete activePngSlot().eraseMasks[touchup.ch]; drawTouchup(); bakeSlot(activePngSlot()); renderGlyphStrip(); });
+  document.getElementById("tuBaseY").addEventListener("input", e => { const b = activePngSlot().boxes[touchup.ch]; if (b) { b.baseY = parseInt(e.target.value, 10) || 0; bakeSlot(activePngSlot()); renderGlyphStrip(); } });
+
+  // Decos & Drag on Preview
+  const wireDeco = (btn, inp, clr, target) => {
+    document.getElementById(btn).addEventListener("click", () => document.getElementById(inp).click());
+    document.getElementById(inp).addEventListener("change", async e => {
+      const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+      try { target.canvas = (await decodeAnyImageToCanvas(new Uint8Array(await f.arrayBuffer()), f.name)).canvas; refreshCreateUI(); toast(`Loaded ${f.name}`); }
+      catch (err) { toast(err.message); }
+    });
+    document.getElementById(clr).addEventListener("click", () => { target.canvas = null; refreshCreateUI(); });
+  };
+  wireDeco("btnUploadFrontDeco", "uploadFrontDecoInput", "btnClearFrontDeco", project.frontDeco);
+  wireDeco("btnUploadBackDeco", "uploadBackDecoInput", "btnClearBackDeco", project.backDeco);
+
+  const pCv = document.getElementById("previewCanvas");
+  document.getElementById("btnToggleDragDecos").addEventListener("click", e => {
+    createStage.dragDecos = !createStage.dragDecos;
+    e.target.classList.toggle("active", createStage.dragDecos);
+    pCv.classList.toggle("drag-decos", createStage.dragDecos);
+    if (createStage.dragDecos) toast("Drag the blue/green icon boxes directly on the preview!");
+  });
+  pCv.addEventListener("mousedown", e => {
+    if (!createStage.dragDecos) return;
+    const r = pCv.getBoundingClientRect(), mx = (e.clientX - r.left) * (pCv.width / r.width), my = (e.clientY - r.top) * (pCv.height / r.height);
+    for (const side of ["front", "back"]) {
+      const box = createStage.hitBoxes[side];
+      if (box && mx >= box.x && mx <= box.x + box.w && my >= box.y && my <= box.y + box.h) {
+        const d = side === "front" ? project.frontDeco : project.backDeco;
+        createStage.dragging = { side, mx, my, ox: d.offsetX, oy: d.offsetY, sc: box.decoScale || 1 };
+        return;
+      }
+    }
+  });
+
+  // Advanced & Preview controls
+  document.getElementById("baseScale").addEventListener("input", e => { project.scale = +e.target.value; refreshCreateUI(); });
+  document.getElementById("glyphSpacing").addEventListener("input", e => { project.glyphSpacing = +e.target.value; refreshCreateUI(); });
+  document.getElementById("firstDigitScale").addEventListener("input", e => { project.firstDigitScale = +e.target.value; refreshCreateUI(); });
+  document.getElementById("animPresetAdv").addEventListener("change", e => { project.animation = e.target.value; refreshCreateUI(); });
+  document.getElementById("critBurstAdv").addEventListener("change", e => { project.critBurst = e.target.value; refreshCreateUI(); });
+  document.getElementById("stackMode").addEventListener("change", e => { project.stackMode = e.target.value; refreshCreateUI(); });
+  document.getElementById("italicShear").addEventListener("input", e => { project.italicShear = +e.target.value; refreshCreateUI(); });
+  document.getElementById("btnToggleJson").addEventListener("click", e => {
+    const pre = document.getElementById("jsonPreview");
+    const show = pre.style.display === "none";
+    pre.style.display = show ? "block" : "none";
+    e.target.textContent = show ? "Hide skin.json" : "Show skin.json";
+  });
+
+  document.querySelectorAll("[data-bg]").forEach(b => b.addEventListener("click", () => {
+    createStage.bg = b.dataset.bg;
+    document.querySelectorAll("[data-bg]").forEach(x => x.classList.toggle("active", x === b));
+  }));
+  document.getElementById("previewAuto").addEventListener("change", e => { createStage.auto = e.target.checked; });
+  document.getElementById("btnTestHit").addEventListener("click", () => spawnOn(createStage, 12480, "normal", false));
+  document.getElementById("btnTestCrit").addEventListener("click", () => spawnOn(createStage, 48750, "crit", true, "CRITICAL FINISH"));
+  document.getElementById("btnTestCombo").addEventListener("click", () => [8420, 11290, 29540, 13810, 52600].forEach((v, i) => spawnOn(createStage, v, i === 2 || i === 4 ? "crit" : "normal", i === 2 || i === 4, i === 4 ? "CRITICAL FINISH" : "", i * 90)));
+
+  document.getElementById("btnQuickFix").addEventListener("click", () => { if (currentQuickFix) currentQuickFix.run(); });
+  document.getElementById("btnCloseInstallCard").addEventListener("click", () => document.getElementById("installStepsCard").classList.remove("show"));
+  document.getElementById("btnHideCreatorMabiPicker").addEventListener("click", () => { document.getElementById("creatorMabiPicker").style.display = "none"; });
+  document.getElementById("btnExportZip").addEventListener("click", () => exportKananZip(false));
+  document.getElementById("btnTopExport").addEventListener("click", () => exportKananZip(false));
+  document.getElementById("btnDownloadZipOnly").addEventListener("click", () => exportKananZip(true));
+  document.getElementById("btnExportOfficial").addEventListener("click", exportOfficialDdsZip);
+
+  // Global drag anywhere
+  let depth = 0; const gd = document.getElementById("globalDrop");
+  window.addEventListener("dragenter", e => { e.preventDefault(); if (++depth === 1) gd.classList.add("show"); });
+  window.addEventListener("dragover", e => e.preventDefault());
+  window.addEventListener("dragleave", () => { if (--depth <= 0) { depth = 0; gd.classList.remove("show"); } });
+  window.addEventListener("drop", e => {
+    e.preventDefault(); depth = 0; gd.classList.remove("show");
+    if (e.target.closest("#homeValidateCard") || e.target.closest("#validatorDrop") || e.target.closest("#pngDrop")) return;
+    if (e.dataTransfer.files && e.dataTransfer.files.length) {
+      setView("validate");
+      runExternalValidation(e.dataTransfer.files);
+    }
+  });
+}
+
+wireEvents();
+applyFontPreset("golden_pop");
+setView("home");
+updateBridgeUI();
+pollBridgeStatus();
+setInterval(() => { if (!document.hidden) pollBridgeStatus(); }, 3500);
+window.addEventListener("focus", () => pollBridgeStatus());
+document.addEventListener("visibilitychange", () => { if (!document.hidden) pollBridgeStatus(); });
+requestAnimationFrame(tickPreviews);
+})();
+</script>
+</body>
+</html>

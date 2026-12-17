@@ -1,0 +1,45 @@
+MabiPro Fireball FX — Artist Starter Templates & Accepted Formats
+=================================================================
+
+ACCEPTED FORMATS (in Kanan & Fireball FX Studio):
+  • Images  : Transparent .png (recommended, 100% lossless), .webp/.jpg on pure black
+              (#000000), OR classic .dds (A8R8G8B8, DXT1, DXT3, DXT5 — do NOT use BC7/DX10).
+  • Layouts : 1) Single 2x2 sprite sheet (512x512 or 1024x1024) — upload via 'Upload 2x2 Sheet...'
+              2) Four loose individual sprites (256x256 each) — drag onto each slot in Studio.
+  • Packaging: Place EITHER a flat .zip OR an unpacked subfolder directly inside
+               KananFireballFX\ (never put a .zip inside a subfolder).
+  • Important: Always HIDE the guide layer before exporting! Keep artwork centered
+               inside the safe box so edges never clip in-game.
+
+WHAT EACH OF THE 4 SPRITES DOES IN-GAME:
+  1. Core Orb (Top-Left 0,0)     : Floats on your staff tip while charging, flies along
+                                   the Fireball arc, and blooms at the center of the blast.
+  2. Particle (Top-Right 1,0)    : Orbits while charging, trails behind the flying orb,
+                                   and bursts outward in a 3D dome + secondary waves.
+  3. Magic Ring (Bottom-Left 0,1): Spins around the orb and expands into a huge 1150u
+                                   rotating ground magic circle on explosion!
+  4. Glow / Cloud (Bottom-Right) : Soft radial halo behind the orb and luminous clouds.
+                                   Keep edges soft/feathered so clouds never look boxy.
+
+HOW TO DRAW USING THESE TEMPLATES:
+1) PHOTOSHOP / PROCREATE / CLIP STUDIO / KRITA / GIMP / PHOTOPEA (Recommended — 2-Layer .psd):
+   - Open Template_2x2_Sheet_2Layer_512x512.psd (or 1024x1024 for hi-res, or SingleSprite 256x256)
+   - Paint your artwork on the top 'DRAW HERE' layer
+   - Hide (turn off the eye icon on) the 'GUIDES (Hide Before Saving)' layer
+   - Export as a transparent .png (or solid #000000 black background)
+
+2) PAINT.NET / ASEPRITE / CANVA / QUICK EDITS (Flat .png & Loose 4-Slot Starter):
+   - Open Template_2x2_Sheet_512x512.png (or 1024x1024), add a new layer on top, hide guides, save .png.
+   - OR draw one sprite per file inside Loose_4Slots_Starter/ (zero measuring needed!):
+       1_core_orb.png, 2_particle.png, 3_magic_ring.png, 4_glow_cloud.png
+
+3) PRO TIP FOR DARK CORES (e.g. Black Hole / Eclipse Orbs):
+   - If drawing on pure black (#000000) with a dark center surrounded by a bright ring,
+     check 'Keep dark orb center solid' inside Fireball FX Studio so the dark core stays opaque!
+
+4) IMPORT INTO MABIPRO:
+   - Easiest (1-click while MabiPro is open): Open MabiFireballFXStudio_Standalone.html ->
+     Create a Fireball FX Pack -> upload your 2x2 sheet (or 4 loose PNGs) -> preview live in 3D ->
+     click 'Save & Equip in KananFireballFX' (reloads live in-game, no restart needed!).
+   - Offline / Manual: Click 'Download Fireball FX Pack (.zip)' and drop the .zip straight
+     into your MabiPro\KananFireballFX\ folder, then click Reload in Kanan -> Fireball Effect.

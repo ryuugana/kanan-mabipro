@@ -29,6 +29,8 @@
 #include "MaxFrameRate.hpp"
 #include "EntityHP.hpp"
 #include "BuffIndicators.hpp"
+#include "DamageSkins.hpp"
+#include "FireballEffect.hpp"
 #include "SkillHotkey.hpp"
 #include "MeditationTint.hpp"
 #include "ChainCylinderTint.hpp"
@@ -68,6 +70,7 @@
 #include "ShowTrueDurability.hpp"
 #include "ShowTrueFoodQuality.hpp"
 #include "ShowTrueHP.hpp"
+#include "HailstormCharges.hpp"
 #include "TargetProps.hpp"
 #include "TimeAlarm.hpp"
 #include "UserCommands.hpp"
@@ -237,6 +240,7 @@ namespace kanan {
         addPatchMod(ui, make_unique<ShowPoisonDurability>());
         addPatchMod(ui, make_unique<ShowTrueFoodQuality>());
         addPatchMod(ui, make_unique<ShowTrueHP>());
+        addPatchMod(ui, make_unique<HailstormCharges>());
         addPatchMod(combat, make_unique<TargetProps>());
         addPatchMod(chat, make_unique<UserCommands>());
 
@@ -278,6 +282,10 @@ namespace kanan {
             "display scaling (DPI) above 100%.");
         addMod(make_unique<MaxFrameRate>(), system, "Max Frame Rate", "Limits the frame rate (FPS cap), also in the background.");
         addMod(make_unique<EntityHP>(), ui, "Entity HP", "Shows HP numbers over monsters and characters.");
+        addMod(make_unique<DamageSkins>(), ui, "Damage Skins",
+            "Replaces floating combat damage numbers with customizable damage skins, crit effects, anti-overlap stacking, and custom PNG/DDS/font packs.");
+        addMessageMod(make_unique<FireballEffect>(), graphics, "Fireball Effect",
+            "Replaces Fireball's visual effects with live Mabinogi Fireball Effect Change Cards or the McWaffles 2nd Title (Cookie Witch's Shooting Star).");
         addMod(make_unique<BuffIndicators>(), ui, "Buff Indicators",
             "Shows active buffs, debuffs, toggles, food buffs, and potion timers in a movable, resizable icon bar.");
         addMod(make_unique<MeditationTint>(), ui, "Meditation Tint",

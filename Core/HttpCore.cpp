@@ -72,25 +72,40 @@ namespace kanan
         try
         {
             std::string kananReleaseString = GetKananRelease();
+            if (kananReleaseString.empty()) {
+                return hash;
+            }
             json j = json::parse(kananReleaseString);
+            if (!j.is_object()) {
+                return hash;
+            }
 
-            std::cout << j.at("name").get<std::string>() << std::endl;
+            if (j.count("name") != 0 && j["name"].is_string()) {
+                std::cout << j["name"].get<std::string>() << std::endl;
+            }
 
-            for (const auto& asset : j.at("assets")) {
-                if (asset.at("name").get<std::string>() == assetName)
-                {
-                    hash = asset.at("digest").get<std::string>();
+            if (j.count("assets") != 0 && j["assets"].is_array()) {
+                for (const auto& asset : j["assets"]) {
+                    if (asset.is_object() &&
+                        asset.count("name") != 0 && asset["name"].is_string() &&
+                        asset["name"].get<std::string>() == assetName &&
+                        asset.count("digest") != 0 && asset["digest"].is_string())
+                    {
+                        hash = asset["digest"].get<std::string>();
+                        break;
+                    }
                 }
             }
         }
-        catch (const json::parse_error& e)
+        catch (const std::exception& e)
         {
             std::cout << "Failed to get Kanan release hash: " << e.what() << std::endl;
         }
 
-        if (hash.length() > 0)
+        if (!hash.empty())
         {
-            return hash.substr(hash.find(':') + 1);
+            auto colon = hash.find(':');
+            return colon != std::string::npos ? hash.substr(colon + 1) : hash;
         }
 
         return hash;

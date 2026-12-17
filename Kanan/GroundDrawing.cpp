@@ -796,6 +796,63 @@ namespace ground {
         }
     }
 
+    bool viewProjectionMatrix(float (&out)[16]) {
+        if (!g_isReady && !init()) {
+            return false;
+        }
+
+        return viewProjection(out);
+    }
+
+    bool worldToScreen(float wx, float wy, float wz, float& sx, float& sy,
+        float width, float height, float* outDepth)
+    {
+        float m[16]{};
+
+        if (!viewProjectionMatrix(m)) {
+            return false;
+        }
+
+        float originX = 0.0f;
+        float originY = 0.0f;
+        float vw = width;
+        float vh = height;
+
+        if (vw <= 0.0f || vh <= 0.0f) {
+            auto d3d9 = g_kanan != nullptr ? g_kanan->getD3D9Hook() : nullptr;
+            auto device = d3d9 != nullptr ? d3d9->getDevice() : nullptr;
+            D3DVIEWPORT9 vp{};
+
+            if (device == nullptr || FAILED(device->GetViewport(&vp)) || vp.Width == 0 || vp.Height == 0) {
+                return false;
+            }
+
+            originX = (float)vp.X;
+            originY = (float)vp.Y;
+            vw = (float)vp.Width;
+            vh = (float)vp.Height;
+        }
+
+        const float cx = wx * m[0] + wy * m[4] + wz * m[8] + m[12];
+        const float cy = wx * m[1] + wy * m[5] + wz * m[9] + m[13];
+        const float cz = wx * m[2] + wy * m[6] + wz * m[10] + m[14];
+        const float cw = wx * m[3] + wy * m[7] + wz * m[11] + m[15];
+
+        if (cw <= 0.001f) {
+            return false;
+        }
+
+        const float invW = 1.0f / cw;
+        sx = originX + (cx * invW * 0.5f + 0.5f) * vw;
+        sy = originY + (0.5f - cy * invW * 0.5f) * vh;
+
+        if (outDepth != nullptr) {
+            *outDepth = cz * invW;
+        }
+
+        return true;
+    }
+
     Painter::~Painter() {
         end();
     }
