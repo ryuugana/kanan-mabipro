@@ -1105,7 +1105,7 @@ namespace kanan {
     //6A 08 B8 D9 34 D4 63 E8 67 89 3F 00 8B 0D 38 DF
     void Kanan::housingBoard() {
 
-        static auto housing = (char(__thiscall*)())scan("Pleione.dll", "6A 08 B8 D9 34 D4 63 E8 67 89 3F 00 8B 0D 38 DF").value_or(0);
+        static auto housing = (char(__thiscall*)())scan("Pleione.dll", "6A 08 B8 ? ? ? ? E8 ? ? ? ? 8B 0D ? ? ? ? 68 25 00 00 80 E8 ? ? ? ? 85 C0 75 4C").value_or(0);
         housing();
     }
 

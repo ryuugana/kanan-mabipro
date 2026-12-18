@@ -33,7 +33,7 @@ namespace kanan {
         m_style{ DEFAULT }
     {
         // TrueType: skip the check that only allows it for some client languages.
-        auto isTrueTypeFound = addJumpRemoval(m_trueTypePatches, "Pleione.dll", "83 F8 01 75 43 8B 44 24 04 32 C9", 3);
+        auto isTrueTypeFound = addJumpRemoval(m_trueTypePatches, "Pleione.dll", "83 F8 01 75 ? 8B 44 24 04 33 C9 38 88 80 00 00 00", 3);
 
         // Bitmap: the three places the renderer picks between vector and bitmap fonts.
         auto isBitmapFound = addJumpRemoval(m_bitmapPatches, "Renderer2.dll", "80 BB 80 00 00 00 00 53 FF 75 08 8B CE 74 07", 13) &&

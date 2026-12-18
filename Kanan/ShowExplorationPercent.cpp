@@ -14,7 +14,7 @@ namespace kanan {
     //   +00  PUSH L"code.interface.window.character.explo_level"   <- we push our own text instead
     //        key = CStringT(that)
     //        formatter = CLocalizer::Instance().GetLocalText(key)  (stored in [EBP-18h])
-    //   +37  CALL IParameterBase2::GetExploLevel                   <- we call explorationPercent instead
+    //   +36  CALL [IParameterBase2::GetExploLevel]                 <- we call explorationPercent instead
     //        formatter << level
     //
     // As in AstralWorld, the localizer gives back unknown text as-is, so our text becomes the format:
@@ -51,8 +51,8 @@ namespace kanan {
         }
     }
 
-    static uintptr_t callTarget(uintptr_t call) {
-        return call + 5 + *(int32_t*)(call + 1);
+    static uintptr_t iatCallTarget(uintptr_t call) {
+        return **(uintptr_t**)(call + 2);
     }
 
     static void addDword(std::vector<int16_t>& bytes, uint32_t value) {
@@ -80,8 +80,8 @@ namespace kanan {
         }
 
         auto address = scan("Pleione.dll",
-            "68 ? ? ? ? 8D 4D EC 90 E8 ? ? ? ? 8D 45 EC 50 8D 45 B8 50 C6 45 FC 46 90 E8 ? ? ? ? "
-            "8B C8 90 E8 ? ? ? ? 89 45 E8 8B 4D DC 8D 45 E4 50 C6 45 FC 47 90 E8");
+            "68 ? ? ? ? 8D 4D EC FF 15 ? ? ? ? 8D 45 EC 50 8D 45 B8 50 C6 45 FC 46 FF 15 ? ? ? ? "
+            "8B C8 FF 15 ? ? ? ? 89 45 E8 8B 4D DC 8D 45 E4 50 C6 45 FC 47 FF 15");
 
         if (!address) {
             log("[ShowExplorationPercent] Failed to find the exploration level text.");
@@ -89,10 +89,10 @@ namespace kanan {
         }
 
         auto keyText = *(const wchar_t**)(*address + 1);
-        auto levelCall = *address + 0x37;
+        auto levelCall = *address + 0x36;
 
         if (wcscmp(keyText, L"code.interface.window.character.explo_level") != 0 ||
-            callTarget(levelCall) != g_getExploLevel) {
+            iatCallTarget(levelCall) != g_getExploLevel) {
             log("[ShowExplorationPercent] Exploration level text is not as expected, not patching.");
             return;
         }
@@ -103,9 +103,10 @@ namespace kanan {
         m_textPatch.address = *address + 1;
         addDword(m_textPatch.bytes, (uint32_t)(uintptr_t)&g_explorationText);
 
-        // CALL explorationPercent
-        m_callPatch.address = levelCall + 1;
-        addDword(m_callPatch.bytes, (uint32_t)((uintptr_t)&explorationPercent - (levelCall + 5)));
+        // NOP / CALL explorationPercent (6 bytes replacing FF 15 [IAT])
+        m_callPatch.address = levelCall;
+        m_callPatch.bytes = { 0x90, 0xE8 };
+        addDword(m_callPatch.bytes, (uint32_t)((uintptr_t)&explorationPercent - (levelCall + 6)));
     }
 
     void ShowExplorationPercent::apply() {

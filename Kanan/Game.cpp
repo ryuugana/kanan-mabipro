@@ -16,19 +16,9 @@ namespace kanan {
     {
         log("Entering Game constructor.");
 
-        LPVOID CPleioneInstance = NULL;
-
-        // CPleione instance
-        auto pleioneAddress = getModuleBase("Pleione.dll");
-        DWORD CPleioneInstanceAddress = (*pleioneAddress + 0x5becec);
-        CPleioneInstance = (void*)*(LONG*)(void*)(&CPleioneInstanceAddress);
-
-        // Find the games global renderer pointer.
-        auto rendererAddress = getModuleBase("Renderer2.dll");
-
-        if (rendererAddress) {
-            // Always at the same static memory address relative to Renderer2.dll
-            m_rendererPtr = (CRenderer*)(*rendererAddress + 0x30E9D4);
+        // Find the game's global renderer pointer (g_cRenderer2 + 0x24 = m_pCamera).
+        if (auto rendererInit = scan("Renderer2.dll", "83 3D ? ? ? ? 00 75 17 B9 ? ? ? ? 89 0D ? ? ? ? 89 4D F0 83 65 FC 00")) {
+            m_rendererPtr = (CRenderer*)(*(uintptr_t*)(*rendererInit + 10) + 0x24);
 
             log("Got CRendererPtr %p", m_rendererPtr);
         }
@@ -48,12 +38,21 @@ namespace kanan {
             log("Failed to find CEntityListPtr.");
         }
 
-        // Find the games global world pointer.
-        auto worldAddress = scan("Pleione.dll", "A1 60 DF FB 63 C3");
+        // Find the game's global world pointer via Pleione's exported TSingleton<CWorld> block.
+        HMODULE hPleione = GetModuleHandleA("Pleione.dll");
+        if (hPleione != nullptr) {
+            if (auto pWorldBlock = GetProcAddress(hPleione, "?s_pInstanceBlock@?$TSingleton@VCWorld@pleione@@@esl@@0PAEA")) {
+                m_worldPtr = reinterpret_cast<CWorldPtr*>(pWorldBlock);
+            }
+            else if (auto pGetWorld = GetProcAddress(hPleione, "?GetInstance@?$TSingleton@VCWorld@pleione@@@esl@@SAAAVCWorld@pleione@@XZ")) {
+                auto bytes = reinterpret_cast<const uint8_t*>(pGetWorld);
+                if (bytes[0] == 0xA1 && bytes[5] == 0xC3) {
+                    m_worldPtr = *(CWorldPtr**)(bytes + 1);
+                }
+            }
+        }
 
-        if (worldAddress) {
-            m_worldPtr = *(CWorldPtr**)(*worldAddress + 1);
-
+        if (m_worldPtr != nullptr) {
             log("Got CWorldPtr %p", m_worldPtr);
         }
         else {

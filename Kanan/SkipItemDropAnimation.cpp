@@ -16,18 +16,18 @@ namespace kanan {
     namespace {
         // G13 client (Renderer2.dll), the animation manager's add. It wraps the .ani file the game read
         // into memory in a CFixedMemoryFile, names it, and hands it to pleione::CAnimation::Read:
-        //   lea ecx, [ebp-40h] / call CFixedMemoryFile::CFixedMemoryFile
+        //   lea ecx, [ebp-44h] / call CFixedMemoryFile::CFixedMemoryFile
         //   push 1 / push [ebp+10h] / push [ebp+0Ch] / call CFixedMemoryFile::Open
-        //   push [ebp+8] / lea ecx, [ebp-40h] / call CFileBase::SetName
-        // Every .ani the game loads comes through it, the item appearance ones too. Its call to the
-        // manager's name lookup at 0x100d7f5f (E8 DA 86 F9 FF) is what tells it apart from the four
-        // other add functions that are otherwise the same; the import slots it calls through are
-        // wildcarded.
+        //   push [ebp+8] / lea ecx, [ebp-44h] / call CFileBase::SetName
+        // Every .ani the game loads comes through it, the item appearance ones too. Five resource
+        // manager template instantiations share this exact prologue; we identify the animation one by
+        // checking that its call at +0xD6 targets the exported pleione::CAnimation::Read.
         constexpr auto addAnimationPattern =
-            "6A 34 B8 ? ? ? ? E8 ? ? ? ? 8B F1 8D 4D C0 FF 15 ? ? ? ? 83 65 FC 00 8D 4D F0 FF 15 ? ? ? ? "
-            "83 65 EC 00 6A 01 FF 75 10 8D 4D C0 FF 75 0C C6 45 FC 01 32 DB FF 15 ? ? ? ? FF 75 08 "
-            "8D 4D C0 FF 15 ? ? ? ? FF 75 08 8D 4D F0 FF 15 ? ? ? ? 8B 06 8D 4D F0 51 8B CE FF 50 0C "
-            "8D 45 F0 50 8D 45 08 8D 7E 24 50 8B CF E8 DA 86 F9 FF";
+            "6A 38 B8 ? ? ? ? E8 ? ? ? ? 8B F1 8D 4D BC FF 15 ? ? ? ? 33 DB 8D 4D EC 89 5D FC FF 15 ? ? ? ? "
+            "6A 01 FF 75 10 8D 4D BC FF 75 0C C6 45 FC 01 89 5D E8 88 5D F3 FF 15 ? ? ? ? FF 75 08 "
+            "8D 4D BC FF 15 ? ? ? ? FF 75 08 8D 4D EC FF 15 ? ? ? ? 8B 06 8D 4D EC 51 8B CE FF 50 0C "
+            "8D 45 EC 50 8D 45 08 8D 7E 24 50 8B CF E8";
+        constexpr uintptr_t readCallOffset = 0xD6;
 
         // esl::CStringT<wchar_t>: a single pointer. GetSafeContent is what the game itself uses to read
         // one, so the animation's name arrives as a plain string.
@@ -93,11 +93,33 @@ namespace kanan {
             log("[SkipItemDropAnimation] Failed to find esl::CStringT::GetSafeContent");
         }
 
-        if (auto add = scan("Renderer2.dll", addAnimationPattern)) {
-            m_hook = make_unique<FunctionHook>(*add, (uintptr_t)&SkipItemDropAnimation::addAnimation);
+        uintptr_t animationAdd{ 0 };
+        auto renderer2 = GetModuleHandleA("Renderer2.dll");
+        auto animationRead = renderer2
+            ? (uintptr_t)GetProcAddress(renderer2, "?Read@CAnimation@pleione@@QAE_NPAVCFileBase@esl@@@Z")
+            : 0;
+
+        if (animationRead != 0) {
+            auto candidate = scan("Renderer2.dll", addAnimationPattern);
+
+            while (candidate) {
+                auto readCall = *candidate + readCallOffset;
+
+                if (*(uint8_t*)readCall == 0xE8 &&
+                    readCall + 5 + *(int32_t*)(readCall + 1) == animationRead) {
+                    animationAdd = *candidate;
+                    break;
+                }
+
+                candidate = scan("Renderer2.dll", *candidate + 1, addAnimationPattern);
+            }
+        }
+
+        if (animationAdd != 0) {
+            m_hook = make_unique<FunctionHook>(animationAdd, (uintptr_t)&SkipItemDropAnimation::addAnimation);
 
             log("[SkipItemDropAnimation] %s the animation add %p", m_hook->isValid() ? "Hooked" : "Failed to hook",
-                (void*)*add);
+                (void*)animationAdd);
         }
         else {
             log("[SkipItemDropAnimation] Failed to find the animation add");

@@ -97,7 +97,7 @@ namespace kanan {
             mov     g_isCharge, 1
         notCharge:
             movzx   edi, ax                     // replaced instructions
-            XOR     eax, eax
+            push    1
             jmp     g_chargeReturn
         }
     }
@@ -141,17 +141,17 @@ namespace kanan {
             g_messageWriteU16 = (uintptr_t)GetProcAddress(mint, "?WriteU16@CMessage@mint@@QAEAAV12@G@Z");
         }
 
-        // Combat attack: push 7D00h; lea ecx, [ebp-30h]; call CMessage::CMessage; push [ebp+0Ch];
-        // and [ebp-4], 0; push [ebp+8]; lea ecx, [ebp-30h]; call CMessage::WriteU64; lea eax, [ebp+14h]
-        auto attack = scan("Pleione.dll", "68 00 7D 00 00 8D 4D D0 90 E8 ? ? ? ? FF 75 0C 83 65 FC 00 FF 75 08 8D 4D D0 90 E8 ? ? ? ? 8D 45 14");
+        // Combat attack: push 7D00h; lea ecx, [ebp-30h]; call [CMessage::CMessage]; push [ebp+0Ch];
+        // and [ebp-4], 0; push [ebp+8]; lea ecx, [ebp-30h]; call [CMessage::WriteU64]; lea eax, [ebp+14h]
+        auto attack = scan("Pleione.dll", "68 00 7D 00 00 8D 4D D0 FF 15 ? ? ? ? FF 75 0C 83 65 FC 00 FF 75 08 8D 4D D0 FF 15 ? ? ? ? 8D 45 14");
         // Received skill cancel: push 6989h
         auto cancel = scan("Pleione.dll", "68 89 69 00 00 E8 ? ? ? ? 8D 45 08 50 8D 4D");
         // core::ISkillMgr::Complete: push 6987h
         auto complete = scan("Standard.dll", "68 87 69 00 00 8D 4D 0C");
-        // Received skill use: push 6986h; call; lea ecx, [ebp+8]; call CMessage::ReadU16; movzx edi, ax; xor eax, eax
-        auto use = scan("Pleione.dll", "68 86 69 00 00 E8 ? ? ? ? 8D 4D 08 90 E8 ? ? ? ? 0F B7 F8 33 C0");
+        // Received skill use: push 6986h; call; lea ecx, [ebp+8]; mov [ebp-48h], 1; call [CMessage::ReadU16]; movzx edi, ax; push 1
+        auto use = scan("Pleione.dll", "68 86 69 00 00 E8 ? ? ? ? 8D 4D 08 C7 45 B8 01 00 00 00 FF 15 ? ? ? ? 0F B7 F8 6A 01");
         // Received skill prepare: push 6982h
-        auto prepare = scan("Pleione.dll", "68 82 69 00 00 E8 ? ? ? ? 8D 4D 08 90 E8 ? ? ? ? 53");
+        auto prepare = scan("Pleione.dll", "68 82 69 00 00 E8 ? ? ? ? 8D 4D 08 FF 15 ? ? ? ? 53");
 
         if (g_messageCtor == 0 || g_messageWriteU16 == 0 || !attack || !cancel || !complete || !use || !prepare) {
             log("[CombatMasterySwap] Failed to find everything needed (message %d, attack %d, cancel %d, complete %d, use %d, prepare %d)",
@@ -165,14 +165,14 @@ namespace kanan {
         g_cancelReturn = *cancel + 5;
         g_completeReturn = *complete + 5;
         g_useReturn = *use + 5;
-        g_chargeReturn = *use + 0x13 + 5;
+        g_chargeReturn = *use + 0x1A + 5;
         g_prepareReturn = *prepare + 5;
 
         m_patches.emplace_back(makeJmp(*attack, &hookCombatAttack));
         m_patches.emplace_back(makeJmp(*cancel, &hookSkillCancel));
         m_patches.emplace_back(makeJmp(*complete, &hookSkillComplete));
         m_patches.emplace_back(makeJmp(*use, &hookSkillUse));
-        m_patches.emplace_back(makeJmp(*use + 0x13, &hookSkillUseCharge));
+        m_patches.emplace_back(makeJmp(*use + 0x1A, &hookSkillUseCharge));
         m_patches.emplace_back(makeJmp(*prepare, &hookSkillPrepare));
 
         m_isFound = true;

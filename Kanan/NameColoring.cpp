@@ -14,12 +14,11 @@ namespace kanan {
     //   mov dword ptr [esi+58h], FF3366FFh   (everyone else)
     //   mov dword ptr [esi+5Ch], 303366FFh
     //   mov ecx, edi
-    //   nop
-    //   call core::ICharacter::IsNPC
+    //   call [core::ICharacter::IsNPC]
     // The call is pointed at our hook, which sets the colors and then calls IsNPC itself.
     namespace {
-        constexpr auto namePattern = "EB 0E C7 46 58 FF 66 33 FF C7 46 5C FF 66 33 30 8B CF 90 E8";
-        constexpr uintptr_t callOffset = 0x13;
+        constexpr auto namePattern = "EB 0E C7 46 58 FF 66 33 FF C7 46 5C FF 66 33 30 8B CF FF 15";
+        constexpr uintptr_t callOffset = 0x12;
         constexpr uintptr_t textColorOffset = 0x58;
         constexpr uintptr_t outlineColorOffset = 0x5C;
 
@@ -115,7 +114,7 @@ namespace kanan {
         }
 
         auto call = *address + callOffset;
-        auto target = call + 5 + *(int32_t*)(call + 1);
+        auto target = **(uintptr_t**)(call + 2);
 
         // Only take over the call if it is the IsNPC call expected.
         if (target != (uintptr_t)g_nameIsNPC) {
@@ -124,10 +123,11 @@ namespace kanan {
             return;
         }
 
-        auto rel = (int32_t)((uintptr_t)&hookNameColor - (call + 5));
+        auto rel = (int32_t)((uintptr_t)&hookNameColor - (call + 6));
 
-        m_patch.address = call + 1;
+        m_patch.address = call;
         m_patch.bytes = {
+            0x90, 0xE8,
             (int16_t)(rel & 0xFF), (int16_t)((rel >> 8) & 0xFF), (int16_t)((rel >> 16) & 0xFF), (int16_t)((rel >> 24) & 0xFF)
         };
         m_isReady = true;

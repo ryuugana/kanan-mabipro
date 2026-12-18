@@ -443,14 +443,15 @@ namespace kanan {
         auto standard = GetModuleHandleA("Standard.dll");
 
         if (standard != nullptr) {
-            // Resolve IsTurnedOn from Standard.dll (core::ISkillMgr::IsTurnedOn)
-            // at runtime so the mod works across reloads.
-            // Symbol Standard.core::ISkillMgr::IsTurnedOn resolves to 0x100ED61C;
-            // Standard.dll base is 0x10000000, so the offset is 0xED61C.
-            auto isTurnedOn = (uint8_t*)standard + 0xED61C;
-            if (isTurnedOn) {
+            // Resolve core::ISkillMgr::IsTurnedOn by AOB in Standard.dll so client rebuilds don't break it.
+            if (auto isTurnedOn = scan("Standard.dll",
+                "FF 74 24 04 E8 ? ? ? ? 85 C0 74 09 8B C8 E8 ? ? ? ? EB 02 32 C0 C2 04 00 56 57 8B F9 8B 07 FF 50 04"))
+            {
                 typedef bool(__thiscall* IsTurnedOnFn_t)(void*, uint16_t);
-                g_isTurnedOn = (IsTurnedOnFn_t)isTurnedOn;
+                g_isTurnedOn = (IsTurnedOnFn_t)(*isTurnedOn);
+            }
+            else {
+                log("[ChainCylinderTint] Failed to find ISkillMgr::IsTurnedOn in Standard.dll");
             }
 
             g_conditionDescMgr = (uintptr_t)GetProcAddress(standard, "?g_cConditionMgrBlock@core@@3PAEA");

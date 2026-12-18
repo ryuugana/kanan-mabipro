@@ -25,13 +25,13 @@ namespace kanan {
         };
 
         const Site sites[] = {
-            // Capture of part of the screen: PUSH 5Ah / PUSH [EDX+4] / PUSH [EBP+8] / CALL [EAX+148h]
-            { "6A 5A FF 72 04 FF 75 08 FF 90 48 01 00 00", 1 },
-            // The three callers that pass quality 90 to the full-screen capture helper (Pleione+0x645D):
+            // Capture of part of the screen: PUSH 5Ah / PUSH [EDX+8] / PUSH [EBP+8] / CALL [EAX+148h]
+            { "6A 5A FF 72 08 FF 75 08 FF 90 48 01 00 00", 1 },
+            // The three callers that pass quality 90 to the full-screen capture helper (Pleione+0x6D6C):
             // two in a network message handler, one elsewhere.
             { "8B 4E 2C 6A 5A 50 8D 45 EC 50 C6 45 FC 02 E8", 4 },
             { "8B 4E 2C 6A 5A 50 8D 45 E4 50 C6 45 FC 03 E8", 4 },
-            { "8B 4D F0 6A 5A 50 8D 45 EC 50 C7 45 FC 07 00 00 00 E8", 4 },
+            { "8B 4D F0 6A 5A 50 8D 45 D0 50 C7 45 FC 0A 00 00 00 E8", 4 },
         };
 
         for (const auto& site : sites) {

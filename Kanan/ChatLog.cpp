@@ -202,7 +202,7 @@ namespace kanan {
 			g_stringAssign = (StringAssignFn)GetProcAddress(esl, "??4?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@QAEAAV01@PB_W@Z");
 		}
 
-		auto lineText = scan("Pleione.dll", "8D 4D F0 90 E8 ? ? ? ? 83 7D 74 00 75 11 FF 75 14 8B 0D ? ? ? ? E8");
+		auto lineText = scan("Pleione.dll", "8D 4D F0 FF 15 ? ? ? ? 83 7D 74 00 75 11 FF 75 14 8B 0D ? ? ? ? E8");
 
 		if (lineText && g_stringContent != nullptr && g_stringAssign != nullptr) {
 			auto at = *lineText + 9;    // the cmp dword ptr [ebp+74h], 0 (4 bytes) and jne (2 bytes)

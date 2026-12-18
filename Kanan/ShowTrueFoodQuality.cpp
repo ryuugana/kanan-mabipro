@@ -41,8 +41,8 @@ namespace kanan {
     {
         log("[ShowTrueFoodQuality] Entering constructor...");
 
-        // mov ecx, ebx / nop / call CStringT::operator+= / cmp byte ptr [ebp+18h], 0 / je ... / cmp dword ptr [ebp+0Ch], 50h
-        auto address = scan("Pleione.dll", "8B CB 90 E8 ? ? ? ? 80 7D 18 00 0F 84 ? ? ? ? 83 7D 0C 50");
+        // mov ecx, ebx / call [CStringT::operator+=] / cmp byte ptr [ebp+18h], 0 / je ... / cmp dword ptr [ebp+0Ch], 50h
+        auto address = scan("Pleione.dll", "8B CB FF 15 ? ? ? ? 80 7D 18 00 0F 84 ? ? ? ? 83 7D 0C 50");
         auto esl = GetModuleHandleA("ESL.dll");
         auto appendText = esl ? (uintptr_t)GetProcAddress(esl, "??Y?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@QAEAAV01@PB_W@Z") : 0;
 
@@ -51,7 +51,7 @@ namespace kanan {
         }
         else {
             auto site = *address;
-            auto callTarget = site + 8 + *(int32_t*)(site + 4);
+            auto callTarget = **(uintptr_t**)(site + 4);
 
             if (appendText == 0 || callTarget != appendText) {
                 log("[ShowTrueFoodQuality] Unexpected code at %p, not patching.", site);

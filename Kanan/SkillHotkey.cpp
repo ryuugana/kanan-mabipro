@@ -758,9 +758,9 @@ namespace kanan {
                 "?GetSafeContent@?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@QBEPB_WXZ");
         }
 
-        // CUISkillMgr::UseSkill: push 8Ch; mov eax, <handler>; call _EH_prolog3; mov [ebp-54h], ecx;
-        // mov eax, [ebp+10h]; lea ecx, [ebp-44h]; mov [ebp-58h], eax
-        auto useSkill = scan("Pleione.dll", "68 8C 00 00 00 B8 ? ? ? ? E8 ? ? ? ? 89 4D AC 8B 45 10 8D 4D BC 89 45 A8");
+        // CUISkillMgr::UseSkill: push 8Ch; mov eax, <handler>; call _EH_prolog3; mov eax, [ebp+10h];
+        // mov [ebp-54h], ecx; lea ecx, [ebp-44h]; mov [ebp-58h], eax
+        auto useSkill = scan("Pleione.dll", "68 8C 00 00 00 B8 ? ? ? ? E8 ? ? ? ? 8B 45 10 89 4D AC 8D 4D BC 89 45 A8");
 
         // CCharacter::CommandProcessSkill: push 10h; mov eax, <handler>; call _EH_prolog3; mov edi, ecx;
         // mov eax, [edi]; and [ebp-4], 0; call [eax+208h]; test al, al; jz ...

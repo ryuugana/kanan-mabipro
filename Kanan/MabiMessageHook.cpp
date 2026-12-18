@@ -240,9 +240,13 @@ namespace kanan {
 			local.swap(mabiMessagesR);
 		}
 
+		const bool canRecv = (mintMessageConstructor != nullptr && mintGetReceiverId != nullptr &&
+			vmGetInstance != nullptr && mintPost != nullptr);
 		for (auto& msg : local)
 		{
-			Recv(msg.buffer, msg.size);
+			if (canRecv) {
+				Recv(msg.buffer, msg.size);
+			}
 			delete[] msg.buffer;
 		}
 	}
@@ -258,9 +262,12 @@ namespace kanan {
 			local.swap(mabiMessagesS);
 		}
 
+		const bool canSend = (mintMessageConstructor != nullptr && pleioneSend != nullptr);
 		for (auto& msg : local)
 		{
-			Send(msg.buffer, msg.size);
+			if (canSend) {
+				Send(msg.buffer, msg.size);
+			}
 			delete[] msg.buffer;
 		}
 	}
@@ -270,69 +277,82 @@ namespace kanan {
 	//
 
 	BOOL MabiMessageHook::PatchReadFromNetworkBuffer() {
-		std::optional<uintptr_t> ReadFromNetworkBufferFunctionAddressPtr = kanan::scan("Mint.dll", "55 8B EC 83 EC 1C 53 8B D9");
-		DWORD ReadFromNetworkBufferFunctionAddress = *ReadFromNetworkBufferFunctionAddressPtr;
-		LONG ReadFromNetworkBufferFunctionAddressLong = *(LONG*)(void*)(&ReadFromNetworkBufferFunctionAddress);
-		ReadFromNetworkBufferHookContinueAddress = ReadFromNetworkBufferFunctionAddressLong + 6;
-
-		return Hookjmp((void*)(ReadFromNetworkBufferFunctionAddressLong), ReadFromNetworkBufferHookTrap, 6);
+		uintptr_t fnAddr = 0;
+		if (HMODULE hMint = GetModuleHandleA("Mint.dll")) {
+			fnAddr = reinterpret_cast<uintptr_t>(GetProcAddress(hMint, "?ReadFromNetworkBuffer@CMessage@mint@@QAE_NPBXK@Z"));
+		}
+		if (fnAddr == 0) {
+			if (auto found = kanan::scan("Mint.dll", "55 8B EC 83 EC 1C 53 8B D9")) {
+				fnAddr = *found;
+			}
+		}
+		if (fnAddr == 0) {
+			log("[MabiMessageHook] Failed to find ReadFromNetworkBuffer.");
+			return FALSE;
+		}
+		const auto* p = reinterpret_cast<const uint8_t*>(fnAddr);
+		if (p[0] != 0x55 || p[1] != 0x8B || p[2] != 0xEC || p[3] != 0x83 || p[4] != 0xEC || p[5] != 0x1C) {
+			log("[MabiMessageHook] Unexpected ReadFromNetworkBuffer prologue at %p.", (void*)fnAddr);
+			return FALSE;
+		}
+		ReadFromNetworkBufferHookContinueAddress = static_cast<LONG>(fnAddr + 6);
+		return Hookjmp(reinterpret_cast<void*>(fnAddr), ReadFromNetworkBufferHookTrap, 6);
 	}
 
 	BOOL MabiMessageHook::PatchWriteToNetworkBuffer() {
-		int hookOffset = 385;
-		DWORD WriteToNetworkBufferFunctionAddress = (mintAddress + 0x60dc5);
-		LONG WriteToNetworkBufferFunctionAddressLong = *(LONG*)(void*)(&WriteToNetworkBufferFunctionAddress);
-
-		// Returning at end of function
-		// No need for a continue address
-
-		return Hookjmp((void*)(WriteToNetworkBufferFunctionAddressLong + hookOffset), WriteToNetworkBufferHookTrap,7);
+		uintptr_t fnAddr = 0;
+		if (HMODULE hMint = GetModuleHandleA("Mint.dll")) {
+			fnAddr = reinterpret_cast<uintptr_t>(GetProcAddress(hMint, "?WriteToNetworkBuffer@CMessage@mint@@QAEKPAXK@Z"));
+		}
+		if (fnAddr == 0) {
+			log("[MabiMessageHook] Failed to find WriteToNetworkBuffer.");
+			return FALSE;
+		}
+		auto epilogue = kanan::scan(fnAddr, 0x300, "5F 5E 5B C9 C2 08 00");
+		if (!epilogue) {
+			log("[MabiMessageHook] Failed to find WriteToNetworkBuffer epilogue at %p.", (void*)fnAddr);
+			return FALSE;
+		}
+		// Returning at end of function; no continue address needed.
+		return Hookjmp(reinterpret_cast<void*>(*epilogue), WriteToNetworkBufferHookTrap, 7);
 	}
 
 	BOOL MabiMessageHook::PatchRun() {
-		DWORD RunFunctionAddress = (mintAddress + 0x66a9b);
-		LONG RunFunctionAddressLong = *(LONG*)(void*)(&RunFunctionAddress);
-		RunHookContinueAddress = RunFunctionAddressLong + 6;
-
-		return Hookjmp((void*)(RunFunctionAddressLong), RunHookTrap, 6);
+		uintptr_t fnAddr = 0;
+		if (HMODULE hMint = GetModuleHandleA("Mint.dll")) {
+			fnAddr = reinterpret_cast<uintptr_t>(GetProcAddress(hMint, "?Process@CVirtualMachine@mint@@QAEXXZ"));
+		}
+		if (fnAddr == 0) {
+			log("[MabiMessageHook] Failed to find CVirtualMachine::Process.");
+			return FALSE;
+		}
+		RunHookContinueAddress = static_cast<LONG>(fnAddr + 6);
+		return Hookjmp(reinterpret_cast<void*>(fnAddr), RunHookTrap, 6);
 	}
 
 	void MabiMessageHook::FindMessageFunctions() {
-		// typedef DWORD(__thiscall* mintMessageConstructorSignature)(LPVOID cmsg, LPVOID Buffer, LONG Size);
-		DWORD mintMessageConsturctorFunctionAddress = (mintAddress + 0x61666);
-		LONG mintMessageConsturctorFunctionAddressLong = *(LONG*)(void*)(&mintMessageConsturctorFunctionAddress);
+		HMODULE hMint = GetModuleHandleA("Mint.dll");
+		if (hMint != nullptr) {
+			mintMessageConstructor = reinterpret_cast<mintMessageConstructorSignature>(
+				GetProcAddress(hMint, "??0CMessage@mint@@QAE@PBXK@Z"));
+			mintMessageDestructor = reinterpret_cast<mintMessageDestructorSignature>(
+				GetProcAddress(hMint, "??1CMessage@mint@@UAE@XZ"));
+			mintGetReceiverId = reinterpret_cast<mintGetReceiverIdSignature>(
+				GetProcAddress(hMint, "?GetReceiverId@CMessage@mint@@QBE_KXZ"));
+			vmGetInstance = reinterpret_cast<vmGetInstanceSignature>(
+				GetProcAddress(hMint, "?GetInstance@?$TSingleton@VCVirtualMachine@mint@@@esl@@SAAAVCVirtualMachine@mint@@XZ"));
+			mintPost = reinterpret_cast<mintPostSignature>(
+				GetProcAddress(hMint, "?Post@CVirtualMachine@mint@@QAE_N_KVCMessage@2@@Z"));
+		}
 
-		mintMessageConstructor = (mintMessageConstructorSignature)mintMessageConsturctorFunctionAddressLong;
-
-		// typedef DWORD(__thiscall* mintMessageDestructorSignature)(LPVOID mintPointer);
-		DWORD mintMessageDestructorFunctionAddress = (mintAddress + 0x6170a);
-		LONG mintMessageDestructorFunctionAddressLong = *(LONG*)(void*)(&mintMessageDestructorFunctionAddress);
-
-		mintMessageDestructor = (mintMessageDestructorSignature)mintMessageDestructorFunctionAddressLong;
-		
-		// typedef DWORD(__thiscall* mintGetReceiverIdSignature)(LPVOID mintPointer);
-		DWORD mintGetReceiverIdAddress = (mintAddress + 0x60d86);
-		LONG mintGetReceiverIdAddressLong = *(LONG*)(void*)(&mintGetReceiverIdAddress);
-
-		mintGetReceiverId = (mintGetReceiverIdSignature)mintGetReceiverIdAddressLong;
-
-		// typedef LPVOID(__thiscall* vmGetInstanceSignature)();
-		DWORD vmGetInstanceFunctionAddress = (mintAddress + 0x12be);
-		LONG vmGetInstanceFunctionAddressLong = *(LONG*)(void*)(&vmGetInstanceFunctionAddress);
-
-		vmGetInstance = (vmGetInstanceSignature)vmGetInstanceFunctionAddressLong;
-
-		// typedef void(__thiscall* mintPostSignature)(LPVOID mintPointer);
-		DWORD mintPostFunctionAddress = (mintAddress + 0x65a7a);
-		LONG mintPostFunctionAddressLong = *(LONG*)(void*)(&mintPostFunctionAddress);
-
-		mintPost = (mintPostSignature)mintPostFunctionAddressLong;
-
-		// typedef void(__thiscall* pleioneSendSignature)(LPVOID mintPointer);
-		DWORD pleioneSendFunctionAddress = (pleioneAddress + 0x4F988);
-		LONG pleioneSendFunctionAddressLong = *(LONG*)(void*)(&pleioneSendFunctionAddress);
-
-		pleioneSend = (pleioneSendSignature)pleioneSendFunctionAddressLong;
+		if (auto sendAddr = kanan::scan("Pleione.dll",
+			"6A 04 B8 ? ? ? ? E8 ? ? ? ? 83 65 FC 00 83 EC 0C 8D 45 08 8B CC 89 65 F0 50 FF 15 ? ? ? ? B9 ? ? ? ? E8"))
+		{
+			pleioneSend = reinterpret_cast<pleioneSendSignature>(*sendAddr);
+		}
+		else {
+			log("[MabiMessageHook] Failed to find Pleione send function.");
+		}
 	}
 
 	void AddToRecvQ(MabiMessage mabiMessage)
