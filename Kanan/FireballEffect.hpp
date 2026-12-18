@@ -125,6 +125,7 @@ namespace kanan {
         bool m_emittersLoaded{ false };
         bool m_presetsVerified{ false };
         bool m_forceReinject{ false };
+        bool m_everAppliedCustomCast{ false };
         int m_readyPresetCount{ 0 };
         int m_loadedTexCount{ 0 };
         int m_verifyRetryCount{ 0 };
@@ -146,6 +147,7 @@ namespace kanan {
         std::atomic<bool> m_bridgeStop{ false };
         std::atomic<bool> m_bridgeRunning{ false };
         std::atomic<bool> m_hasPendingBridgeImport{ false };
+        void* m_bridgeOwnerEvent{ nullptr };
         uintptr_t m_bridgeListenSock{ ~uintptr_t(0) };
         std::thread m_bridgeThread;
         std::mutex m_bridgeMutex;

@@ -570,10 +570,10 @@ details.acc summary:hover { background: rgba(255,255,255,0.03); }
           <div class="dim" id="officialXmlInfo"></div>
         </div>
 
-        <!-- Bare Mabi 512x512 multi-row sheet picker (shown if GUI_damageskin_*.dds dropped without XML) -->
+        <!-- Multi-row skin sheet picker (shown for official 512x512 Mabi sheets or cropped/custom multi-row sheets) -->
         <div id="valMabiRowsCard" class="card" style="display:none">
           <div class="card-title">
-            <span>Mabi Multi-Skin Sheet Detected — Click a Row to Preview</span>
+            <span id="valMabiRowsTitle">Mabi Multi-Skin Sheet Detected — Click a Row to Preview</span>
             <span class="mute" id="valMabiRowsCount"></span>
           </div>
           <div id="valMabiRowsList" class="mabi-rows"></div>
@@ -778,7 +778,7 @@ details.acc summary:hover { background: rgba(255,255,255,0.03); }
             <summary style="padding:9px 12px;font-size:12.5px">Accepted Formats &amp; Tips</summary>
             <div class="acc-body" style="padding:10px 12px;gap:6px;font-size:12px;color:var(--dim)">
               <div>• <b>Transparent <code>.png</code> (recommended)</b> or <b>classic <code>.dds</code></b> (<code>A8R8G8B8</code>, <code>DXT1</code>/<code>DXT3</code>/<code>DXT5</code> — not <code>BC7</code>/<code>DX10</code>).</div>
-              <div>• <b>Horizontal strip</b> (digits <code>0–9</code>, plus optional <code>, . K M</code>), <b>loose <code>0.png–9.png</code></b>, or <b>Mabi <code>512×512</code> <code>.dds</code> + <code>DamageSkinDesc.xml</code></b>.</div>
+              <div>• <b>Horizontal strip</b> (digits <code>0–9</code>, plus optional <code>, . K M</code>), <b>loose <code>0.png–9.png</code></b>, <b>multi-row skin sheets</b>, or <b>Mabi <code>512×512</code> <code>.dds</code> + <code>DamageSkinDesc.xml</code></b>.</div>
               <div>• <b>1:1 native sharpness:</b> Your art is kept at native resolution without downscaling; solid backgrounds can be removed in 1 click below.</div>
             </div>
           </details>
@@ -850,29 +850,63 @@ details.acc summary:hover { background: rgba(255,255,255,0.03); }
 
       <!-- ===== SHARED COLLAPSIBLE EXTRAS (CLOSED BY DEFAULT) ===== -->
       <details class="acc" id="accDecos">
-        <summary>Optional: Side Decorations (Icons Left / Right of Damage)</summary>
+        <summary>Optional: Decorations &amp; Symbols (Left, Right, or Behind Numbers)</summary>
         <div class="acc-body">
           <div class="row-between">
-            <span class="dim">Just like Official Mabi skins (paws, wings, stars, etc.)</span>
-            <button id="btnToggleDragDecos" class="sm">Drag on Preview</button>
+            <span class="dim">Add side icons or a centered backdrop symbol (paws, wings, stars, crests, halos)</span>
+            <div class="row" style="gap:6px">
+              <button id="btnResetDecoPos" class="sm" title="Reset all decoration drag positions back to (0, 0)">Reset Pos</button>
+              <button id="btnToggleDragDecos" class="sm">Drag on Preview</button>
+            </div>
           </div>
           <div class="grid-2">
-            <div class="field">
-              <label>Left Icon (Front Deco)</label>
+            <div class="field" style="background:var(--card-soft);padding:8px 10px;border-radius:8px;border:1px solid var(--border)">
+              <label>Left Symbol (Front Deco)</label>
               <div class="row">
                 <canvas id="frontDecoThumb" width="40" height="40" class="checker" style="border:1px solid var(--border);border-radius:6px"></canvas>
                 <button id="btnUploadFrontDeco" class="sm">Choose PNG/DDS</button>
                 <button id="btnClearFrontDeco" class="sm danger" style="display:none">✕</button>
                 <input type="file" id="uploadFrontDecoInput" accept=".png,.dds" style="display:none">
               </div>
+              <label style="margin-top:4px">Size Scale <span class="val" id="valFrontDecoScale">0.92x</span></label>
+              <input type="range" id="frontDecoScale" min="0.15" max="4.00" step="0.05" value="0.92">
+              <div class="row" style="gap:10px;margin-top:2px;flex-wrap:wrap">
+                <label class="check"><input type="checkbox" id="frontDecoBehind"> Behind numbers</label>
+                <label class="check"><input type="checkbox" id="frontDecoCritOnly"> Crit only</label>
+              </div>
             </div>
-            <div class="field">
-              <label>Right Icon (Back Deco)</label>
+            <div class="field" style="background:var(--card-soft);padding:8px 10px;border-radius:8px;border:1px solid var(--border)">
+              <label>Right Symbol (Back Deco)</label>
               <div class="row">
                 <canvas id="backDecoThumb" width="40" height="40" class="checker" style="border:1px solid var(--border);border-radius:6px"></canvas>
                 <button id="btnUploadBackDeco" class="sm">Choose PNG/DDS</button>
                 <button id="btnClearBackDeco" class="sm danger" style="display:none">✕</button>
                 <input type="file" id="uploadBackDecoInput" accept=".png,.dds" style="display:none">
+              </div>
+              <label style="margin-top:4px">Size Scale <span class="val" id="valBackDecoScale">0.92x</span></label>
+              <input type="range" id="backDecoScale" min="0.15" max="4.00" step="0.05" value="0.92">
+              <div class="row" style="gap:10px;margin-top:2px;flex-wrap:wrap">
+                <label class="check"><input type="checkbox" id="backDecoBehind"> Behind numbers</label>
+                <label class="check"><input type="checkbox" id="backDecoCritOnly"> Crit only</label>
+              </div>
+            </div>
+          </div>
+          <div class="field" style="background:var(--card-soft);padding:8px 10px;border-radius:8px;border:1px solid var(--border)">
+            <div class="row-between" style="flex-wrap:wrap;gap:6px">
+              <label style="margin:0">Behind Numbers / Center Symbol (Backdrop)</label>
+              <div class="row" style="gap:10px">
+                <label class="check"><input type="checkbox" id="behindDecoBehind" checked> Behind numbers</label>
+                <label class="check"><input type="checkbox" id="behindDecoCritOnly"> Crit only</label>
+              </div>
+            </div>
+            <div class="row" style="margin-top:4px">
+              <canvas id="behindDecoThumb" width="40" height="40" class="checker" style="border:1px solid var(--border);border-radius:6px"></canvas>
+              <button id="btnUploadBehindDeco" class="sm">Choose PNG/DDS</button>
+              <button id="btnClearBehindDeco" class="sm danger" style="display:none">✕</button>
+              <input type="file" id="uploadBehindDecoInput" accept=".png,.dds" style="display:none">
+              <div class="field" style="flex:1;margin-left:8px">
+                <label>Size Scale <span class="val" id="valBehindDecoScale">1.65x</span></label>
+                <input type="range" id="behindDecoScale" min="0.15" max="4.00" step="0.05" value="1.65">
               </div>
             </div>
           </div>
@@ -1392,8 +1426,9 @@ const project = {
   palettes: defaultPalettes(),
 
   slots: Object.fromEntries(SLOTS.map(k => [k, makeEmptySlot()])),
-  frontDeco: { canvas: null, scale: 0.92, offsetX: 0, offsetY: 0 },
-  backDeco:  { canvas: null, scale: 0.92, offsetX: 0, offsetY: 0 }
+  frontDeco:  { canvas: null, scale: 0.92, offsetX: 0, offsetY: 0, behind: false, critOnly: false },
+  backDeco:   { canvas: null, scale: 0.92, offsetX: 0, offsetY: 0, behind: false, critOnly: false },
+  behindDeco: { canvas: null, scale: 1.65, offsetX: 0, offsetY: 0, behind: true,  critOnly: false }
 };
 
 let validatedCtx = null;
@@ -1475,14 +1510,24 @@ function autoDetectBoxes(clean, order = "0123456789,.KM") {
 
   const found = [];
   for (const [y0, y1] of rows) {
-    const colHas = new Uint8Array(w);
-    for (let x = 0; x < w; x++) for (let y = y0; y <= y1; y++) if (d[(y * w + x) * 4 + 3] > 8) { colHas[x] = 1; break; }
+    const colCnt = new Uint16Array(w);
+    for (let x = 0; x < w; x++) {
+      let c = 0;
+      for (let y = y0; y <= y1; y++) if (d[(y * w + x) * 4 + 3] > 8) c++;
+      colCnt[x] = c;
+    }
+    const rowBlobs = [];
     let inC = false, c0 = 0;
     for (let x = 0; x < w; x++) {
-      if (colHas[x] && !inC) { inC = true; c0 = x; }
-      else if (!colHas[x] && inC) { inC = false; if (x - c0 >= 2) found.push({ x: c0, y: y0, w: x - c0, h: y1 - y0 + 1 }); }
+      if (colCnt[x] > 0 && !inC) { inC = true; c0 = x; }
+      else if (colCnt[x] === 0 && inC) { inC = false; if (x - c0 >= 2) rowBlobs.push([c0, x - 1]); }
     }
-    if (inC && w - c0 >= 2) found.push({ x: c0, y: y0, w: w - c0, h: y1 - y0 + 1 });
+    if (inC && w - c0 >= 2) rowBlobs.push([c0, w - 1]);
+    // If a single-row strip has 2+ touching digits (e.g. 6..9 blobs), split wide blobs at their inner valley
+    if (rows.length === 1 && rowBlobs.length >= 6 && rowBlobs.length < 10) {
+      splitWideHorizontalBlobs(rowBlobs, colCnt, 10);
+    }
+    for (const [x0, x1] of rowBlobs) found.push({ x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 });
   }
 
   const tight = found.map(b => {
@@ -1823,6 +1868,49 @@ function drawModelPopup(ctx, model, p, now, w, h, freeze = false, stage = null) 
     ctx.restore();
   }
 
+  // Decoration placement helper (Left / Right / Center-Behind) — mirrors Kanan/DamageSkins.cpp 1:1
+  const decoScale = animScale * slotScale;
+  const digitTopY = baselineY - baseH * totalScale;
+  const decoEntries = [
+    { key: "behind", deco: model.behindDeco, anchor: "center", color: "#f5b041", defaultBehind: true },
+    { key: "front",  deco: model.frontDeco,  anchor: "left",   color: "#52a5ff", defaultBehind: false },
+    { key: "back",   deco: model.backDeco,   anchor: "right",  color: "#3ddc84", defaultBehind: false }
+  ];
+  const decoRect = (entry) => {
+    const deco = entry.deco;
+    if (!deco || !deco.canvas) return null;
+    const aspect = deco.canvas.width / Math.max(1, deco.canvas.height);
+    const dh = (deco.inGameH || (40 * (deco.scale || (entry.anchor === "center" ? 1.65 : 0.92)))) * decoScale;
+    const dw = deco.inGameW ? deco.inGameW * decoScale : dh * aspect;
+    let xPos = 0, yPos = 0;
+    if (entry.anchor === "center") {
+      xPos = cx - dw * 0.5 + (deco.offsetX || 0) * decoScale;
+      yPos = cy - dh * 0.5 + (deco.offsetY || 0) * decoScale;
+    } else if (entry.anchor === "right") {
+      xPos = startX + cursorX + (deco.offsetX || 0) * decoScale;
+      yPos = digitTopY + (deco.offsetY || 0) * decoScale;
+    } else {
+      xPos = startX - dw + (deco.offsetX || 0) * decoScale;
+      yPos = digitTopY + (deco.offsetY || 0) * decoScale;
+    }
+    return { x: xPos, y: yPos, w: dw, h: dh, decoScale };
+  };
+  const drawDecoPass = (behindPass) => {
+    for (const entry of decoEntries) {
+      if (!entry.deco || !entry.deco.canvas) continue;
+      if (entry.deco.critOnly && !p.isCrit && !freeze) continue;
+      const isBehind = (typeof entry.deco.behind === "boolean") ? entry.deco.behind : entry.defaultBehind;
+      if (isBehind !== behindPass) continue;
+      const rc = decoRect(entry);
+      if (!rc) continue;
+      ctx.drawImage(entry.deco.canvas, rc.x, rc.y, rc.w, rc.h);
+      if (freeze && stage) stage.hitBoxes[entry.key] = rc;
+    }
+  };
+
+  // Pass 1b: Decorations layered behind digits
+  drawDecoPass(true);
+
   // Digits
   if (glyphs) {
     for (const lc of laid) ctx.drawImage(lc.cv, startX + lc.penX, baselineY - lc.h + lc.baseY, lc.w, lc.h);
@@ -1854,25 +1942,18 @@ function drawModelPopup(ctx, model, p, now, w, h, freeze = false, stage = null) 
     passDraw("shadow"); passDraw("outline"); passDraw("fill");
   }
 
-  // Side decorations
-  const decoScale = animScale * slotScale;
-  const digitTopY = baselineY - baseH * totalScale;
-  const drawDeco = (deco, isBack) => {
-    if (!deco || !deco.canvas) return;
-    const aspect = deco.canvas.width / Math.max(1, deco.canvas.height);
-    const dh = (deco.inGameH || (40 * (deco.scale || 0.92))) * decoScale;
-    const dw = deco.inGameW ? deco.inGameW * decoScale : dh * aspect;
-    const xPos = isBack ? (startX + cursorX + (deco.offsetX || 0) * decoScale) : (startX - dw + (deco.offsetX || 0) * decoScale);
-    const yPos = digitTopY + (deco.offsetY || 0) * decoScale;
-    ctx.drawImage(deco.canvas, xPos, yPos, dw, dh);
-    if (freeze && stage) {
-      stage.hitBoxes[isBack ? "back" : "front"] = { x: xPos, y: yPos, w: dw, h: dh, decoScale };
-      ctx.save(); ctx.strokeStyle = isBack ? "#3ddc84" : "#52a5ff"; ctx.setLineDash([4, 3]); ctx.lineWidth = 1.5;
-      ctx.strokeRect(xPos, yPos, dw, dh); ctx.restore();
+  // Pass 3b: Decorations layered in front of digits
+  drawDecoPass(false);
+
+  // When Drag-on-Preview is enabled, draw dashed selection frames on top so even behind-number symbols are easy to grab
+  if (freeze && stage) {
+    for (const entry of decoEntries) {
+      const rc = stage.hitBoxes[entry.key];
+      if (!rc) continue;
+      ctx.save(); ctx.strokeStyle = entry.color; ctx.setLineDash([4, 3]); ctx.lineWidth = 1.5;
+      ctx.strokeRect(rc.x, rc.y, rc.w, rc.h); ctx.restore();
     }
-  };
-  drawDeco(model.frontDeco, false);
-  drawDeco(model.backDeco, true);
+  }
 
   if (p.label) {
     const ly = baselineY - baseH * totalScale * firstMul - 8;
@@ -1893,14 +1974,14 @@ function getCreatorPreviewModel() {
       durationMs: project.durationMs, risePx: project.risePx, critBurst: project.critBurst,
       fontCss: project.customFontCss || project.winFontCss, fontSize: project.fontSize,
       outlineWidth: project.outlineWidth, italicShear: project.italicShear,
-      palettes: project.palettes, frontDeco: project.frontDeco, backDeco: project.backDeco
+      palettes: project.palettes, frontDeco: project.frontDeco, backDeco: project.backDeco, behindDeco: project.behindDeco
     };
   }
   return {
     animation: project.animation, stackMode: project.stackMode, scale: project.scale,
     firstDigitScale: project.firstDigitScale, glyphSpacing: project.glyphSpacing,
     durationMs: project.durationMs, risePx: project.risePx, critBurst: project.critBurst,
-    frontDeco: project.frontDeco, backDeco: project.backDeco,
+    frontDeco: project.frontDeco, backDeco: project.backDeco, behindDeco: project.behindDeco,
     getGlyphs: (slotKey) => {
       const s = project.slots[slotKey];
       if (s && Object.keys(s.bakedGlyphs).length) return s.bakedGlyphs;
@@ -1997,41 +2078,318 @@ function inspectRegion(cv, sx, sy, sw, sh) {
   return { empty: vis === 0, opaqueBox: trans === 0, clipped: edgeOp > Math.max(4, edgeTot * 0.18), tightW: maxX >= minX ? maxX - minX + 1 : 0, tightH: maxY >= minY ? maxY - minY + 1 : 0 };
 }
 
-function detectMabiMultiRowSheet(cv, filename = "") {
-  const lower = baseName(filename);
-  if (!cv || cv.width !== 512 || cv.height !== 512 || lower.includes("deco")) {
-    return { isMabiSheet: false, rows: [] };
+function splitWideHorizontalBlobs(blobs, colCnt, targetCount = 10) {
+  while (blobs.length >= 2 && blobs.length < targetCount) {
+    const ws = blobs.map(b => b[1] - b[0] + 1).sort((a, b) => a - b);
+    const refW = ws.length >= 7 ? ws[Math.floor(ws.length / 2)] : ws[Math.min(ws.length - 1, 1)];
+    let widestIdx = 0, widestW = 0;
+    for (let i = 0; i < blobs.length; i++) {
+      const bw = blobs[i][1] - blobs[i][0] + 1;
+      if (bw > widestW) { widestW = bw; widestIdx = i; }
+    }
+    const [a, b] = blobs[widestIdx];
+    if (refW < 4 || widestW < refW * 1.50 || widestW < 8) break;
+    const parts = Math.max(2, Math.round(widestW / Math.max(1, refW)));
+    const target = a + Math.round(widestW / parts);
+    const margin = Math.max(3, parts >= 3 ? Math.floor(refW * 0.55) : Math.floor(widestW * 0.25));
+    const lo = a + margin, hi = b - margin;
+    if (lo >= hi) break;
+    let bestX = -1, bestCost = 1e9;
+    for (let sx = lo; sx <= hi; sx++) {
+      const cost = colCnt[sx] + Math.abs(sx - target) * 0.15;
+      if (cost < bestCost) { bestCost = cost; bestX = sx; }
+    }
+    let leftPk = 0, rightPk = 0;
+    for (let x = a; x < bestX; x++) if (colCnt[x] > leftPk) leftPk = colCnt[x];
+    for (let x = bestX + 1; x <= b; x++) if (colCnt[x] > rightPk) rightPk = colCnt[x];
+    const minPk = Math.min(leftPk, rightPk);
+    if (minPk <= 0 || colCnt[bestX] > 0.50 * minPk) break;
+    const leftEnd = (bestX > a && bestX < b && colCnt[bestX - 1] >= colCnt[bestX + 1]) ? bestX - 1 : bestX;
+    const rightStart = leftEnd + 1;
+    if (leftEnd < a || rightStart > b) break;
+    blobs.splice(widestIdx, 1, [a, leftEnd], [rightStart, b]);
   }
-  const d = cv.getContext("2d", { willReadFrequently: true }).getImageData(0, 0, 512, 512).data;
-  // Verified on real GUI_damageskin_1..4.dds: x=480..511 unused right gutter (<2% visible)
-  let marginVis = 0;
-  for (let y = 0; y < 504; y += 2) {
-    for (let x = 480; x < 512; x += 2) {
-      if (d[(y * 512 + x) * 4 + 3] > 8) marginVis++;
+}
+
+function extractRowDigitBoxes(d, w, h, y0, y1, alphaThr = 20, refSpanW = w, minRowY = 0, maxRowY = h - 1) {
+  const rowH = y1 - y0 + 1;
+  if (rowH < 6) return null;
+  const colCnt = new Uint16Array(w);
+  for (let y = y0; y <= y1; y++) {
+    const rowOff = y * w * 4;
+    for (let x = 0; x < w; x++) if (d[rowOff + x * 4 + 3] > alphaThr) colCnt[x]++;
+  }
+  const blobs = [];
+  let inC = false, c0 = 0;
+  for (let x = 0; x < w; x++) {
+    if (colCnt[x] > 0 && !inC) { inC = true; c0 = x; }
+    else if (colCnt[x] === 0 && inC) {
+      inC = false;
+      const bw = x - c0;
+      let mx = 0; for (let k = c0; k < x; k++) if (colCnt[k] > mx) mx = colCnt[k];
+      if (bw >= 2 || mx >= 3) blobs.push([c0, x - 1]);
     }
   }
-  const marginTotal = (504 / 2) * (32 / 2);
-  if (marginVis / marginTotal > 0.02) {
-    return { isMabiSheet: false, rows: [] };
+  if (inC) {
+    const bw = w - c0;
+    let mx = 0; for (let k = c0; k < w; k++) if (colCnt[k] > mx) mx = colCnt[k];
+    if (bw >= 2 || mx >= 3) blobs.push([c0, w - 1]);
   }
-  const rows = [];
-  for (let r = 0; r < 9; r++) {
-    let populatedCells = 0;
-    for (let c = 0; c < 10; c++) {
-      let hasPx = false;
-      for (let dy = 0; dy < 56 && !hasPx; dy += 4) {
-        const py = r * 56 + dy;
-        for (let dx = 0; dx < 48; dx += 4) {
-          if (d[(py * 512 + c * 48 + dx) * 4 + 3] > 8) { hasPx = true; break; }
+  if (blobs.length < 2 || blobs.length > 36) return null;
+
+  // Merge tiny detached satellite/ringing pieces when > 10 blobs
+  if (blobs.length > 10) {
+    for (let iter = 0; iter < 30 && blobs.length > 10; iter++) {
+      const bigWs = blobs.map(b => b[1] - b[0] + 1).filter(bw => bw >= 4).sort((a, b) => a - b);
+      if (!bigWs.length) break;
+      const medW = bigWs[Math.floor(bigWs.length / 2)];
+      let bestI = -1, bestScore = 1e9;
+      for (let i = 0; i < blobs.length - 1; i++) {
+        const w1 = blobs[i][1] - blobs[i][0] + 1;
+        const w2 = blobs[i + 1][1] - blobs[i + 1][0] + 1;
+        const gap = blobs[i + 1][0] - blobs[i][1] - 1;
+        const mergedW = blobs[i + 1][1] - blobs[i][0] + 1;
+        if (Math.min(w1, w2) < medW * 0.45 && mergedW <= medW * 1.45 && gap <= Math.max(4, medW * 0.35)) {
+          const score = gap + Math.min(w1, w2) * 0.5;
+          if (score < bestScore) { bestScore = score; bestI = i; }
         }
       }
-      if (hasPx) populatedCells++;
+      if (bestI < 0) break;
+      blobs[bestI][1] = blobs[bestI + 1][1];
+      blobs.splice(bestI + 1, 1);
     }
-    if (populatedCells >= 9) rows.push(r);
   }
-  const bottomEmpty = !rows.some(r => r > 0);
-  const isMabi = rows.length >= 2 || (rows.length === 1 && (lower.startsWith("gui_damageskin") || bottomEmpty));
-  return { isMabiSheet: isMabi, rows };
+
+  // Split wide horizontally-touching digits (guards against 5x2 grids via refW + inner valley)
+  if (blobs.length >= 2 && blobs.length < 10) {
+    splitWideHorizontalBlobs(blobs, colCnt, 10);
+  }
+  if (blobs.length !== 10) return null;
+
+  const spanW = blobs[9][1] - blobs[0][0] + 1;
+  if (spanW < refSpanW * 0.45 || spanW / Math.max(1, rowH) < 2.8) return null;
+
+  const ws = blobs.map(b => b[1] - b[0] + 1).sort((a, b) => a - b);
+  const medW = ws[5];
+  if (medW < 4) return null;
+  let normalCnt = 0;
+  for (const bw of ws) if (bw >= medW * 0.35 && bw <= medW * 1.85) normalCnt++;
+  if (normalCnt < 8) return null;
+
+  // Compute tight box per digit using gentle alpha > 8 (expanding up to 2px into free space to preserve soft shadows)
+  const boxes = [];
+  const sy0 = Math.max(minRowY, y0 - 2), sy1 = Math.min(maxRowY, y1 + 2);
+  for (let i = 0; i < 10; i++) {
+    const [bx0, bx1] = blobs[i];
+    const leftLim = i === 0 ? Math.max(0, bx0 - 2) : Math.max(bx0 - 2, Math.floor((blobs[i - 1][1] + bx0) / 2) + 1);
+    const rightLim = i === 9 ? Math.min(w - 1, bx1 + 2) : Math.min(bx1 + 2, Math.floor((bx1 + blobs[i + 1][0]) / 2));
+    let minX = bx0, maxX = bx1, minY = sy1 + 1, maxY = sy0 - 1;
+    for (let y = sy0; y <= sy1; y++) {
+      const rowOff = y * w * 4;
+      for (let x = leftLim; x <= rightLim; x++) {
+        if (d[rowOff + x * 4 + 3] > 8) {
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+        }
+      }
+    }
+    if (maxY < minY) return null;
+    boxes.push({ x: minX, y: minY, w: maxX - minX + 1, h: maxY - minY + 1 });
+  }
+  return boxes;
+}
+
+function detectCustomMultiRowSheet(cv, filename = "") {
+  const lower = baseName(filename);
+  if (!cv || cv.width < 80 || cv.height < 24 || lower.includes("deco")) {
+    return { isMabiSheet: false, isOfficial512: false, rows: [] };
+  }
+  const w = cv.width, h = cv.height;
+  const d = cv.getContext("2d", { willReadFrequently: true }).getImageData(0, 0, w, h).data;
+  const alphaThr = 20;
+  const rowCnt = new Uint16Array(h);
+  const seam = new Uint16Array(Math.max(1, h - 1));
+  let prev = new Uint8Array(w);
+  let cur = new Uint8Array(w);
+  let contentMinX = w, contentMaxX = -1;
+
+  for (let y = 0; y < h; y++) {
+    let c = 0;
+    const rowOff = y * w * 4;
+    for (let x = 0; x < w; x++) {
+      const v = d[rowOff + x * 4 + 3] > alphaThr ? 1 : 0;
+      cur[x] = v;
+      if (v) {
+        c++;
+        if (x < contentMinX) contentMinX = x;
+        if (x > contentMaxX) contentMaxX = x;
+      }
+    }
+    rowCnt[y] = c;
+    if (y > 0) {
+      let ov = 0;
+      for (let x = 0; x < w; x++) {
+        if (prev[x] && (cur[x] || (x > 0 && cur[x - 1]) || (x + 1 < w && cur[x + 1]))) ov++;
+      }
+      seam[y - 1] = ov;
+    }
+    const tmp = prev; prev = cur; cur = tmp;
+  }
+  if (contentMaxX < contentMinX) return { isMabiSheet: false, isOfficial512: false, rows: [] };
+  const contentW = Math.max(1, contentMaxX - contentMinX + 1);
+
+  const rawBands = [];
+  let inB = false, b0 = 0;
+  for (let y = 0; y < h; y++) {
+    if (rowCnt[y] > 0 && !inB) { inB = true; b0 = y; }
+    else if (rowCnt[y] === 0 && inB) { inB = false; if (y - b0 >= 6) rawBands.push([b0, y - 1]); }
+  }
+  if (inB && h - b0 >= 6) rawBands.push([b0, h - 1]);
+
+  const splitBand = (y0, y1, depth, minYLim, maxYLim) => {
+    const bh = y1 - y0 + 1;
+    if (bh < 6) return [];
+    if (depth < 8 && bh >= 16) {
+      // 1) Zero-overlap horizontal cuts (exact lossless separation when staggered glyphs have no blank row)
+      for (let cy = y0 + 7; cy <= y1 - 8; cy++) {
+        if (seam[cy] === 0) {
+          const left = splitBand(y0, cy, depth + 1, minYLim, cy);
+          const right = splitBand(cy + 1, y1, depth + 1, cy + 1, maxYLim);
+          if (left.length && right.length) return left.concat(right);
+        }
+      }
+      // 2) Deep-valley horizontal cuts for rows where 1–2 tall glyphs collide vertically
+      let bandPk = 0;
+      for (let y = y0; y <= y1; y++) if (rowCnt[y] > bandPk) bandPk = rowCnt[y];
+      if (bandPk >= 20) {
+        const pref = new Uint16Array(bh);
+        const suff = new Uint16Array(bh);
+        let m = 0;
+        for (let i = 0; i < bh; i++) { if (rowCnt[y0 + i] > m) m = rowCnt[y0 + i]; pref[i] = m; }
+        m = 0;
+        for (let i = bh - 1; i >= 0; i--) { if (rowCnt[y0 + i] > m) m = rowCnt[y0 + i]; suff[i] = m; }
+        let bestY = -1, bestScore = 1e9;
+        for (let cy = y0 + 7; cy <= y1 - 8; cy++) {
+          const mp = Math.min(pref[cy - y0], suff[cy + 1 - y0]);
+          if (mp < bandPk * 0.45) continue;
+          const ov = seam[cy];
+          const rc = Math.min(rowCnt[cy], rowCnt[cy + 1]);
+          if (ov <= mp * 0.14 && rc <= mp * 0.18) {
+            const score = ov * 2 + rc;
+            if (score < bestScore) { bestScore = score; bestY = cy; }
+          }
+        }
+        if (bestY >= 0) {
+          const left = splitBand(y0, bestY, depth + 1, minYLim, bestY);
+          const right = splitBand(bestY + 1, y1, depth + 1, bestY + 1, maxYLim);
+          if (left.length && right.length) return left.concat(right);
+        }
+      }
+    }
+    const digitBoxes = extractRowDigitBoxes(d, w, h, y0, y1, alphaThr, contentW, minYLim, maxYLim);
+    if (digitBoxes) {
+      let minY = y1, maxY = y0, maxW = 0;
+      for (const b of digitBoxes) {
+        if (b.y < minY) minY = b.y;
+        if (b.y + b.h - 1 > maxY) maxY = b.y + b.h - 1;
+        if (b.w > maxW) maxW = b.w;
+      }
+      const srcX = digitBoxes[0].x;
+      const srcW = digitBoxes[9].x + digitBoxes[9].w - srcX;
+      return [{
+        y0: minY, y1: maxY, srcX, srcY: minY, srcW, srcH: maxY - minY + 1,
+        cellW: maxW + 4, cellH: (maxY - minY + 1) + 4, digitBoxes
+      }];
+    }
+    return [];
+  };
+
+  const rows = [];
+  for (let bi = 0; bi < rawBands.length; bi++) {
+    const [y0, y1] = rawBands[bi];
+    const minYLim = bi === 0 ? 0 : Math.floor((rawBands[bi - 1][1] + y0) / 2) + 1;
+    const maxYLim = bi === rawBands.length - 1 ? h - 1 : Math.floor((y1 + rawBands[bi + 1][0]) / 2);
+    rows.push(...splitBand(y0, y1, 0, minYLim, maxYLim));
+  }
+  if (rows.length < 2) return { isMabiSheet: false, isOfficial512: false, rows: [] };
+  rows.forEach((r, idx) => { r.rowIndex = idx; });
+  return { isMabiSheet: true, isOfficial512: false, rows };
+}
+
+function buildRowStripCanvas(item) {
+  if (item.digitBoxes && item.digitBoxes.length === 10) {
+    const pad = 2;
+    const rowH = Math.max(1, (item.y1 - item.y0 + 1));
+    const maxW = Math.max(...item.digitBoxes.map(b => b.w));
+    const cellW = maxW + pad * 2;
+    const cellH = rowH + pad * 2;
+    const cv = document.createElement("canvas");
+    cv.width = cellW * 10;
+    cv.height = cellH;
+    const ctx = cv.getContext("2d");
+    for (let d = 0; d < 10; d++) {
+      const b = item.digitBoxes[d];
+      const dx = d * cellW + Math.floor((cellW - b.w) / 2);
+      const dy = pad + (b.y - item.y0);
+      ctx.drawImage(item.sheet, b.x, b.y, b.w, b.h, dx, dy, b.w, b.h);
+    }
+    return { canvas: cv, cellW, cellH, rawH: rowH };
+  }
+  const cv = document.createElement("canvas");
+  cv.width = item.origW * 10;
+  cv.height = item.origH;
+  cv.getContext("2d").drawImage(item.sheet, item.x, item.y, item.origW * 10, item.origH, 0, 0, item.origW * 10, item.origH);
+  return { canvas: cv, cellW: item.origW, cellH: item.origH, rawH: item.origH };
+}
+
+function detectMabiMultiRowSheet(cv, filename = "") {
+  const lower = baseName(filename);
+  if (!cv || lower.includes("deco")) {
+    return { isMabiSheet: false, isOfficial512: false, rows: [] };
+  }
+  if (cv.width === 512 && cv.height === 512) {
+    const d = cv.getContext("2d", { willReadFrequently: true }).getImageData(0, 0, 512, 512).data;
+    // Verified on real GUI_damageskin_1..4.dds: x=480..511 unused right gutter (<2% visible)
+    let marginVis = 0;
+    for (let y = 0; y < 504; y += 2) {
+      for (let x = 480; x < 512; x += 2) {
+        if (d[(y * 512 + x) * 4 + 3] > 8) marginVis++;
+      }
+    }
+    const marginTotal = (504 / 2) * (32 / 2);
+    if (marginVis / marginTotal <= 0.02) {
+      const rows = [];
+      for (let r = 0; r < 9; r++) {
+        let populatedCells = 0;
+        for (let c = 0; c < 10; c++) {
+          let hasPx = false;
+          for (let dy = 0; dy < 56 && !hasPx; dy += 4) {
+            const py = r * 56 + dy;
+            for (let dx = 0; dx < 48; dx += 4) {
+              if (d[(py * 512 + c * 48 + dx) * 4 + 3] > 8) { hasPx = true; break; }
+            }
+          }
+          if (hasPx) populatedCells++;
+        }
+        if (populatedCells >= 9) rows.push(r);
+      }
+      const bottomEmpty = !rows.some(r => r > 0);
+      const isMabi = rows.length >= 2 || (rows.length === 1 && (lower.startsWith("gui_damageskin") || bottomEmpty));
+      if (isMabi) {
+        return {
+          isMabiSheet: true,
+          isOfficial512: true,
+          rows: rows.map(r => ({
+            rowIndex: r, x: 0, y: r * 56, y0: r * 56, y1: r * 56 + 55,
+            srcX: 0, srcY: r * 56, srcW: 480, srcH: 56, origW: 48, origH: 56, digitBoxes: null
+          }))
+        };
+      }
+    }
+  }
+  return detectCustomMultiRowSheet(cv, filename);
 }
 
 function renderMabiRowPicker(containerId, items, activeIdx, onPick) {
@@ -2043,7 +2401,14 @@ function renderMabiRowPicker(containerId, items, activeIdx, onPick) {
     const thumb = document.createElement("canvas");
     thumb.width = 240; thumb.height = 28;
     thumb.className = "checker";
-    thumb.getContext("2d").drawImage(it.sheet, it.x, it.y, it.origW * 10, it.origH, 0, 0, 240, 28);
+    const sx = it.srcX ?? it.x ?? 0;
+    const sy = it.srcY ?? it.y ?? 0;
+    const sw = it.srcW ?? (it.origW * 10);
+    const sh = it.srcH ?? it.origH;
+    const sc = Math.min(236 / Math.max(1, sw), 26 / Math.max(1, sh));
+    const dw = Math.max(1, Math.round(sw * sc));
+    const dh = Math.max(1, Math.round(sh * sc));
+    thumb.getContext("2d").drawImage(it.sheet, sx, sy, sw, sh, Math.floor((240 - dw) / 2), Math.floor((28 - dh) / 2), dw, dh);
     btn.appendChild(thumb);
     const sp = document.createElement("span");
     sp.textContent = it.label;
@@ -2254,6 +2619,29 @@ async function runExternalValidation(fileList) {
       const j = JSON.parse(decUtf8.decode(rawMap.get("skin.json").bytes));
       validatedCtx.jsonObj = j;
       add("pass", `Valid skin.json ("${j.name || "Unnamed"}")`, `Format: ${j.type || "strip"}`);
+      const loadJsonDeco = (jsonKey, defPng, defDds, defBehind, defScale) => {
+        let file = "", scale = defScale, offsetX = 0, offsetY = 0, behind = defBehind, critOnly = false;
+        if (j[jsonKey]) {
+          if (typeof j[jsonKey] === "string") file = j[jsonKey];
+          else if (typeof j[jsonKey] === "object") {
+            const o = j[jsonKey];
+            if (typeof o.file === "string") file = o.file;
+            if (typeof o.scale === "number") scale = clamp(o.scale, 0.15, 4.0);
+            if (typeof o.offsetX === "number") offsetX = o.offsetX;
+            if (typeof o.offsetY === "number") offsetY = o.offsetY;
+            if (typeof o.behind === "boolean") behind = o.behind;
+            if (typeof o.critOnly === "boolean") critOnly = o.critOnly;
+          }
+        } else if (findAsset(defPng)) file = defPng;
+        else if (findAsset(defDds)) file = defDds;
+        if (!file) return null;
+        const h = findAsset(file);
+        if (!h || !imgs.has(h.name)) return null;
+        return { canvas: imgs.get(h.name).canvas, scale, offsetX, offsetY, behind, critOnly };
+      };
+      const valFrontDeco = loadJsonDeco("frontDeco", "front_deco.png", "front_deco.dds", false, 0.92);
+      const valBackDeco = loadJsonDeco("backDeco", "back_deco.png", "back_deco.dds", false, 0.92);
+      const valBehindDeco = loadJsonDeco("behindDeco", "behind_deco.png", "behind_deco.dds", true, 1.65);
       if (j.type === "font") {
         let fontCss = "Arial Black";
         const fc = j.font || (Array.isArray(j.fonts) ? j.fonts[0] : "");
@@ -2272,7 +2660,8 @@ async function runExternalValidation(fileList) {
         validatedPreview = {
           animation: j.animation || "maple_bounce", stackMode: j.stackMode || "cascade",
           scale: j.scale || 0.78, firstDigitScale: j.firstDigitScale || 1.15, glyphSpacing: j.glyphSpacing ?? -0.06,
-          critBurst: j.critBurst || "starburst", fontCss, fontSize: j.fontSize || 76, outlineWidth: j.outlineWidth ?? 5, italicShear: j.italicShear || 0, palettes: pals
+          critBurst: j.critBurst || "starburst", fontCss, fontSize: j.fontSize || 76, outlineWidth: j.outlineWidth ?? 5, italicShear: j.italicShear || 0, palettes: pals,
+          frontDeco: valFrontDeco, backDeco: valBackDeco, behindDeco: valBehindDeco
         };
       } else {
         const nf = typeof j.normal === "string" ? j.normal : (j.normal && j.normal.file) || j.sheet || (rawMap.has("normal.png") ? "normal.png" : "normal.dds");
@@ -2280,7 +2669,10 @@ async function runExternalValidation(fileList) {
         if (!hit || !imgs.has(hit.name)) add("err", `Missing primary digit sheet: ${nf}`, "Skin cannot load without normal digits.");
         else {
           const map = checkStrip(imgs.get(hit.name).canvas, j.glyphs || "0123456789", j.cols || 0, j.rows || 1, j.x || 0, j.y || 0, j.cellWidth || 0, j.cellHeight || 0);
-          if (map) validatedPreview = { animation: j.animation || "maple_bounce", scale: j.scale || 0.78, glyphSpacing: j.glyphSpacing ?? -0.04, critBurst: j.critBurst || "starburst", glyphs: map };
+          if (map) validatedPreview = {
+            animation: j.animation || "maple_bounce", scale: j.scale || 0.78, glyphSpacing: j.glyphSpacing ?? -0.04, critBurst: j.critBurst || "starburst", glyphs: map,
+            frontDeco: valFrontDeco, backDeco: valBackDeco, behindDeco: valBehindDeco
+          };
         }
       }
     } catch (err) { add("err", "Invalid JSON in skin.json", err.message); }
@@ -2290,30 +2682,59 @@ async function runExternalValidation(fileList) {
     const mabiDet = detectMabiMultiRowSheet(sheetCv, key);
     if (mabiDet.isMabiSheet) {
       validatedCtx.kind = "mabi_sheet";
+      validatedCtx.isOfficial512 = mabiDet.isOfficial512;
       validatedCtx.mabiSheetKey = key;
       validatedCtx.mabiRows = mabiDet.rows;
-      validatedCtx.selectedMabiRow = mabiDet.rows[0];
-      add("pass", `Mabi multi-skin sheet detected: ${key} (${mabiDet.rows.length} skin row${mabiDet.rows.length > 1 ? "s" : ""})`,
-        "Works directly in Kanan even without DamageSkinDesc.xml — or pick any row below to preview or edit in Studio.");
+      validatedCtx.selectedMabiRow = 0;
+      const stem = key.replace(/\.(dds|png)$/i, "");
+      if (mabiDet.isOfficial512) {
+        add("pass", `Mabi multi-skin sheet detected: ${key} (${mabiDet.rows.length} skin row${mabiDet.rows.length > 1 ? "s" : ""})`,
+          "Works directly in Kanan even without DamageSkinDesc.xml — or pick any row below to preview or edit in Studio.");
+      } else {
+        add("pass", `Multi-row skin sheet detected: ${key} (${mabiDet.rows.length} skin rows, ${sheetCv.width}×${sheetCv.height}px)`,
+          "Pick any row below to preview, edit in Studio, or export that selected row as a clean single-row .zip for Kanan.");
+      }
 
-      const items = mabiDet.rows.map((r, i) => ({
-        sheet: sheetCv, row: r, x: 0, y: r * 56, origW: 48, origH: 56, label: `Row #${r + 1}`
+      const items = mabiDet.rows.map((r, i) => mabiDet.isOfficial512 ? ({
+        sheet: sheetCv, row: r.rowIndex, rowIdx: i, isOfficial512: true,
+        x: 0, y: r.rowIndex * 56, srcX: 0, srcY: r.rowIndex * 56, srcW: 480, srcH: 56,
+        origW: 48, origH: 56, digitBoxes: null,
+        label: `Row #${r.rowIndex + 1}`, skinName: `${stem} Row ${r.rowIndex + 1}`,
+        scale: Number((40 / 56).toFixed(2)), spacing: Number((-10 / 34).toFixed(2))
+      }) : ({
+        sheet: sheetCv, row: i, rowIdx: i, isOfficial512: false,
+        x: r.srcX, y: r.srcY, y0: r.y0, y1: r.y1, srcX: r.srcX, srcY: r.srcY, srcW: r.srcW, srcH: r.srcH,
+        origW: r.cellW, origH: r.cellH, digitBoxes: r.digitBoxes,
+        label: `Row #${i + 1}`, skinName: `${stem} Row ${i + 1}`,
+        scale: Number(clamp(44 / Math.max(16, r.srcH), 0.35, 1.80).toFixed(2)), spacing: -0.04
       }));
-      const previewRow = (it) => {
-        validatedCtx.selectedMabiRow = it.row;
+      validatedCtx.mabiItems = items;
+      validatedCtx.selectedMabiItem = items[0];
+
+      const previewRow = (it, idx) => {
+        validatedCtx.selectedMabiRow = idx;
+        validatedCtx.selectedMabiItem = it;
+        const built = buildRowStripCanvas(it);
         const glyphs = {};
         for (let d = 0; d < 10; d++) {
-          const gcv = document.createElement("canvas"); gcv.width = 48; gcv.height = 56;
-          gcv.getContext("2d").drawImage(it.sheet, d * 48, it.y, 48, 56, 0, 0, 48, 56);
-          glyphs[String(d)] = { canvas: gcv, tightCanvas: gcv, w: 48, h: 56, cellW: 48, cellH: 56, baseY: 0 };
+          const gcv = document.createElement("canvas"); gcv.width = built.cellW; gcv.height = built.cellH;
+          gcv.getContext("2d").drawImage(built.canvas, d * built.cellW, 0, built.cellW, built.cellH, 0, 0, built.cellW, built.cellH);
+          glyphs[String(d)] = { canvas: gcv, tightCanvas: gcv, w: built.cellW, h: built.cellH, cellW: built.cellW, cellH: built.cellH, baseY: 0 };
         }
-        validatedPreview = { animation: "modern_mabi", scale: 40 / 56, glyphSpacing: -10 / 34, critBurst: "starburst", glyphs };
+        validatedPreview = {
+          animation: it.isOfficial512 ? "modern_mabi" : "maple_bounce",
+          scale: it.scale, glyphSpacing: it.spacing, critBurst: "starburst", glyphs
+        };
         spawnOn(valStage, 48750, "crit", true, "CRITICAL FINISH", 0, 0.5);
       };
+      const titleEl = document.getElementById("valMabiRowsTitle");
+      if (titleEl) titleEl.textContent = mabiDet.isOfficial512
+        ? "Mabi Multi-Skin Sheet Detected — Click a Row to Preview"
+        : "Multi-Row Skin Sheet Detected — Click a Row to Preview";
       document.getElementById("valMabiRowsCount").textContent = `${mabiDet.rows.length} row${mabiDet.rows.length > 1 ? "s" : ""}`;
       document.getElementById("valMabiRowsCard").style.display = "flex";
       renderMabiRowPicker("valMabiRowsList", items, 0, previewRow);
-      previewRow(items[0]);
+      previewRow(items[0], 0);
     } else {
       validatedCtx.kind = "strip";
       add("pass", `Single-row strip detected: ${key}`, "Works directly in Kanan — no extra config file needed.");
@@ -2428,8 +2849,24 @@ function buildSkinJson() {
     risePx: project.risePx,
     critBurst: project.critBurst
   };
-  if (project.frontDeco.canvas) j.frontDeco = { file: "front_deco.png", scale: project.frontDeco.scale, offsetX: Math.round(project.frontDeco.offsetX), offsetY: Math.round(project.frontDeco.offsetY) };
-  if (project.backDeco.canvas) j.backDeco = { file: "back_deco.png", scale: project.backDeco.scale, offsetX: Math.round(project.backDeco.offsetX), offsetY: Math.round(project.backDeco.offsetY) };
+  if (project.frontDeco.canvas) j.frontDeco = {
+    file: "front_deco.png", scale: Number(project.frontDeco.scale.toFixed(2)),
+    offsetX: Math.round(project.frontDeco.offsetX), offsetY: Math.round(project.frontDeco.offsetY),
+    ...(project.frontDeco.behind ? { behind: true } : {}),
+    ...(project.frontDeco.critOnly ? { critOnly: true } : {})
+  };
+  if (project.backDeco.canvas) j.backDeco = {
+    file: "back_deco.png", scale: Number(project.backDeco.scale.toFixed(2)),
+    offsetX: Math.round(project.backDeco.offsetX), offsetY: Math.round(project.backDeco.offsetY),
+    ...(project.backDeco.behind ? { behind: true } : {}),
+    ...(project.backDeco.critOnly ? { critOnly: true } : {})
+  };
+  if (project.behindDeco.canvas) j.behindDeco = {
+    file: "behind_deco.png", scale: Number(project.behindDeco.scale.toFixed(2)),
+    offsetX: Math.round(project.behindDeco.offsetX), offsetY: Math.round(project.behindDeco.offsetY),
+    behind: project.behindDeco.behind !== false,
+    ...(project.behindDeco.critOnly ? { critOnly: true } : {})
+  };
 
   if (project.mode === "font") {
     if (project.customFontBytes && project.customFontName) j.font = project.customFontName;
@@ -2840,6 +3277,7 @@ async function buildCreatorZipBytes() {
   }
   if (project.frontDeco.canvas) entries.push({ name: "front_deco.png", data: await canvasToPngBytes(project.frontDeco.canvas) });
   if (project.backDeco.canvas) entries.push({ name: "back_deco.png", data: await canvasToPngBytes(project.backDeco.canvas) });
+  if (project.behindDeco.canvas) entries.push({ name: "behind_deco.png", data: await canvasToPngBytes(project.behindDeco.canvas) });
   return { bytes: buildZip(entries), filename: safeStem(project.name) + ".zip" };
 }
 
@@ -2855,8 +3293,37 @@ async function exportKananZip(forceDownload = false) {
   await deliverSkinZip(built.bytes, built.filename, "create");
 }
 
-function buildValidatedCleanZip() {
+async function buildValidatedCleanZip() {
   if (!validatedCtx) return null;
+  if (validatedCtx.kind === "mabi_sheet" && !validatedCtx.isOfficial512 && validatedCtx.selectedMabiItem) {
+    const it = validatedCtx.selectedMabiItem;
+    const built = buildRowStripCanvas(it);
+    const pngBytes = await canvasToPngBytes(built.canvas);
+    const rawStem = validatedCtx.label.replace(/\.(zip|png|dds|ttf|otf|xml)$/i, "");
+    const rowNum = (it.row ?? 0) + 1;
+    const skinJson = {
+      name: `${rawStem} Row ${rowNum}`,
+      type: "strip",
+      animation: "maple_bounce",
+      stackMode: "cascade",
+      scale: it.scale ?? Number(clamp(44 / Math.max(16, built.rawH), 0.35, 1.80).toFixed(2)),
+      firstDigitScale: 1.0,
+      glyphSpacing: it.spacing ?? -0.04,
+      durationMs: 1150,
+      risePx: 54,
+      critBurst: "starburst",
+      glyphs: "0123456789",
+      cols: 10,
+      rows: 1,
+      autoTrim: true,
+      normal: "normal.png"
+    };
+    const entries = [
+      { name: "normal.png", data: pngBytes },
+      { name: "skin.json", data: new TextEncoder().encode(JSON.stringify(skinJson, null, 2)) }
+    ];
+    return { bytes: buildZip(entries), filename: `${safeStem(rawStem)}_Row${rowNum}.zip` };
+  }
   const entries = [];
   const needNormalAlias = validatedCtx.kind === "strip" && !validatedCtx.rawMap.has("normal.png") && !validatedCtx.rawMap.has("normal.dds");
   let aliased = false;
@@ -3068,8 +3535,22 @@ function refreshCreateUI() {
   document.getElementById("valItalic").textContent = project.italicShear.toFixed(2);
   document.getElementById("btnClearFrontDeco").style.display = project.frontDeco.canvas ? "inline-flex" : "none";
   document.getElementById("btnClearBackDeco").style.display = project.backDeco.canvas ? "inline-flex" : "none";
+  document.getElementById("btnClearBehindDeco").style.display = project.behindDeco.canvas ? "inline-flex" : "none";
+  document.getElementById("frontDecoScale").value = project.frontDeco.scale;
+  document.getElementById("valFrontDecoScale").textContent = project.frontDeco.scale.toFixed(2) + "x";
+  document.getElementById("frontDecoBehind").checked = !!project.frontDeco.behind;
+  document.getElementById("frontDecoCritOnly").checked = !!project.frontDeco.critOnly;
+  document.getElementById("backDecoScale").value = project.backDeco.scale;
+  document.getElementById("valBackDecoScale").textContent = project.backDeco.scale.toFixed(2) + "x";
+  document.getElementById("backDecoBehind").checked = !!project.backDeco.behind;
+  document.getElementById("backDecoCritOnly").checked = !!project.backDeco.critOnly;
+  document.getElementById("behindDecoScale").value = project.behindDeco.scale;
+  document.getElementById("valBehindDecoScale").textContent = project.behindDeco.scale.toFixed(2) + "x";
+  document.getElementById("behindDecoBehind").checked = project.behindDeco.behind !== false;
+  document.getElementById("behindDecoCritOnly").checked = !!project.behindDeco.critOnly;
   drawDecoThumb("frontDecoThumb", project.frontDeco);
   drawDecoThumb("backDecoThumb", project.backDeco);
+  drawDecoThumb("behindDecoThumb", project.behindDeco);
 
   renderGlyphStrip();
   renderSlicerCanvas();
@@ -3120,18 +3601,17 @@ function paintTouchup(ev) {
 }
 
 function applyMabiRowToCreator(item, slotKey = project.pngEditSlot) {
-  const rowCv = document.createElement("canvas");
-  rowCv.width = item.origW * 10; rowCv.height = item.origH;
-  rowCv.getContext("2d").drawImage(item.sheet, item.x, item.y, item.origW * 10, item.origH, 0, 0, item.origW * 10, item.origH);
+  const built = buildRowStripCanvas(item);
   const sa = project.slots[slotKey];
-  sa.rawCanvas = rowCv; sa.sourceName = item.label;
+  sa.rawCanvas = built.canvas; sa.sourceName = item.label;
   sa.sliceMode = "grid"; sa.grid = { cols: 10, rows: 1, glyphs: "0123456789" };
   sa.eraseMasks = {}; sa.bgRemove.enabled = false;
   bakeSlot(sa);
   if (slotKey === "normal") {
     project.name = item.skinName || project.name;
-    project.animation = "modern_mabi";
+    project.animation = item.isOfficial512 === false ? "maple_bounce" : "modern_mabi";
     if (typeof item.scale === "number") project.scale = item.scale;
+    else if (sa.bakedAvgH > 0) project.scale = Number(clamp(44 / Math.max(16, sa.bakedAvgH), 0.18, 1.80).toFixed(2));
     if (typeof item.spacing === "number") project.glyphSpacing = item.spacing;
     if (item.frontDeco !== undefined) project.frontDeco.canvas = item.frontDeco;
     if (item.backDeco !== undefined) project.backDeco.canvas = item.backDeco;
@@ -3212,16 +3692,26 @@ async function importPngFilesIntoSlot(files, slotKey = project.pngEditSlot) {
       const mabiDet = detectMabiMultiRowSheet(dec.canvas, arr[0].name);
       if (mabiDet.isMabiSheet) {
         const stem = arr[0].name.replace(/\.(dds|png)$/i, "");
-        const items = mabiDet.rows.map(r => ({
-          sheet: dec.canvas, x: 0, y: r * 56, origW: 48, origH: 56,
-          label: `Row #${r + 1}`, skinName: `${stem} Row ${r + 1}`,
+        const items = mabiDet.rows.map((r, i) => mabiDet.isOfficial512 ? ({
+          sheet: dec.canvas, isOfficial512: true,
+          x: 0, y: r.rowIndex * 56, srcX: 0, srcY: r.rowIndex * 56, srcW: 480, srcH: 56,
+          origW: 48, origH: 56, digitBoxes: null,
+          label: `Row #${r.rowIndex + 1}`, skinName: `${stem} Row ${r.rowIndex + 1}`,
           scale: Number((40 / 56).toFixed(2)), spacing: Number((-10 / 34).toFixed(2))
+        }) : ({
+          sheet: dec.canvas, isOfficial512: false,
+          x: r.srcX, y: r.srcY, y0: r.y0, y1: r.y1, srcX: r.srcX, srcY: r.srcY, srcW: r.srcW, srcH: r.srcH,
+          origW: r.cellW, origH: r.cellH, digitBoxes: r.digitBoxes,
+          label: `Row #${i + 1}`, skinName: `${stem} Row ${i + 1}`,
+          scale: Number(clamp(44 / Math.max(16, r.srcH), 0.35, 1.80).toFixed(2)), spacing: -0.04
         }));
-        document.getElementById("creatorMabiPickerTitle").textContent = `Mabi Sheet Detected (${items.length} skins) — Pick a Row`;
+        document.getElementById("creatorMabiPickerTitle").textContent = mabiDet.isOfficial512
+          ? `Mabi Sheet Detected (${items.length} skins) — Pick a Row`
+          : `Multi-Row Sheet Detected (${items.length} skins) — Pick a Row`;
         document.getElementById("creatorMabiPicker").style.display = "flex";
         renderMabiRowPicker("creatorMabiRowsList", items, 0, (it) => applyMabiRowToCreator(it, slotKey));
         applyMabiRowToCreator(items[0], slotKey);
-        toast(`Detected ${items.length}-row Mabi sheet — click any row to switch!`);
+        toast(`Detected ${items.length}-row skin sheet — click any row to switch!`);
         return;
       }
       const sa = project.slots[slotKey];
@@ -3272,7 +3762,15 @@ async function importPngFilesIntoSlot(files, slotKey = project.pngEditSlot) {
 async function openValidatedInStudio() {
   if (!validatedCtx) return;
   for (const k of SLOTS) project.slots[k] = makeEmptySlot();
-  project.frontDeco.canvas = null; project.backDeco.canvas = null;
+  Object.assign(project.frontDeco, { canvas: null, scale: 0.92, offsetX: 0, offsetY: 0, behind: false, critOnly: false });
+  Object.assign(project.backDeco, { canvas: null, scale: 0.92, offsetX: 0, offsetY: 0, behind: false, critOnly: false });
+  Object.assign(project.behindDeco, { canvas: null, scale: 1.65, offsetX: 0, offsetY: 0, behind: true, critOnly: false });
+  const restorePreviewDecos = () => {
+    if (!validatedPreview) return;
+    if (validatedPreview.frontDeco) Object.assign(project.frontDeco, validatedPreview.frontDeco);
+    if (validatedPreview.backDeco) Object.assign(project.backDeco, validatedPreview.backDeco);
+    if (validatedPreview.behindDeco) Object.assign(project.behindDeco, validatedPreview.behindDeco);
+  };
 
   if (validatedCtx.kind === "official" && validatedPreview) {
     const id = Number(document.getElementById("officialXmlSelect").value);
@@ -3294,20 +3792,25 @@ async function openValidatedInStudio() {
   }
   if (validatedCtx.kind === "mabi_sheet" && validatedCtx.mabiSheetKey) {
     const sh = validatedCtx.imgs.get(validatedCtx.mabiSheetKey).canvas;
-    const r = validatedCtx.selectedMabiRow || 0;
     const stem = validatedCtx.label.replace(/\.(dds|png|zip)$/i, "");
-    const items = (validatedCtx.mabiRows || [r]).map(rowIdx => ({
-      sheet: sh, x: 0, y: rowIdx * 56, origW: 48, origH: 56,
-      label: `Row #${rowIdx + 1}`, skinName: `${stem} Row ${rowIdx + 1}`,
-      scale: Number((40 / 56).toFixed(2)), spacing: Number((-10 / 34).toFixed(2))
+    const items = validatedCtx.mabiItems || (validatedCtx.mabiRows || []).map((r, i) => ({
+      sheet: sh, isOfficial512: !!validatedCtx.isOfficial512,
+      x: r.srcX ?? 0, y: r.srcY ?? (r.rowIndex * 56), y0: r.y0, y1: r.y1,
+      srcX: r.srcX ?? 0, srcY: r.srcY ?? (r.rowIndex * 56), srcW: r.srcW ?? 480, srcH: r.srcH ?? 56,
+      origW: r.origW ?? r.cellW ?? 48, origH: r.origH ?? r.cellH ?? 56, digitBoxes: r.digitBoxes || null,
+      label: `Row #${(r.rowIndex ?? i) + 1}`, skinName: `${stem} Row ${(r.rowIndex ?? i) + 1}`,
+      scale: validatedCtx.isOfficial512 ? Number((40 / 56).toFixed(2)) : Number(clamp(44 / Math.max(16, r.srcH || 32), 0.35, 1.80).toFixed(2)),
+      spacing: validatedCtx.isOfficial512 ? Number((-10 / 34).toFixed(2)) : -0.04
     }));
-    const activeIdx = Math.max(0, items.findIndex(i => i.y === r * 56));
-    document.getElementById("creatorMabiPickerTitle").textContent = `Mabi Sheet (${items.length} skins) — Pick a Row`;
+    const activeIdx = Math.max(0, Math.min(items.length - 1, validatedCtx.selectedMabiRow || 0));
+    document.getElementById("creatorMabiPickerTitle").textContent = validatedCtx.isOfficial512
+      ? `Mabi Sheet (${items.length} skins) — Pick a Row`
+      : `Multi-Row Sheet (${items.length} skins) — Pick a Row`;
     document.getElementById("creatorMabiPicker").style.display = "flex";
     renderMabiRowPicker("creatorMabiRowsList", items, activeIdx, (it) => applyMabiRowToCreator(it, "normal"));
     project.pngEditSlot = "normal";
     applyMabiRowToCreator(items[activeIdx], "normal");
-    setView("create"); toast(`Opened Row #${r + 1} in Studio!`); return;
+    setView("create"); toast(`Opened ${items[activeIdx].label} in Studio!`); return;
   }
   if (validatedCtx.kind === "font_file") {
     const [k, v] = [...validatedCtx.rawMap.entries()][0];
@@ -3323,6 +3826,7 @@ async function openValidatedInStudio() {
     for (const k of SLOTS) if (j[k] && typeof j[k] === "object") Object.assign(project.palettes[k], j[k]);
     const fc = j.font || (Array.isArray(j.fonts) ? j.fonts[0] : "");
     if (fc && validatedCtx.rawMap.has(normalizePath(fc))) await loadCustomFont({ name: baseName(fc), bytes: validatedCtx.rawMap.get(normalizePath(fc)).bytes });
+    restorePreviewDecos();
     setView("create"); toast(`Opened "${project.name}" in Studio!`); return;
   }
   if (validatedCtx.kind === "loose") {
@@ -3341,6 +3845,7 @@ async function openValidatedInStudio() {
     else if (norm.bakedAvgH > 0) project.scale = Number(clamp(44 / Math.max(16, norm.bakedAvgH), 0.18, 1.80).toFixed(2));
     project.name = (validatedCtx.jsonObj && validatedCtx.jsonObj.name) || validatedCtx.label.replace(/\.(zip|png|dds)$/i, "");
     project.mode = "strip"; project.pngEditSlot = "normal";
+    restorePreviewDecos();
     setView("create"); toast(`Opened "${project.name}" in Studio!`);
   }
 }
@@ -3387,13 +3892,13 @@ function wireEvents() {
   document.getElementById("officialXmlSelect").addEventListener("change", e => selectOfficialXmlPreview(e.target.value));
   document.getElementById("btnValEditInStudio").addEventListener("click", openValidatedInStudio);
   document.getElementById("btnValImportGame").addEventListener("click", async () => {
-    const built = buildValidatedCleanZip();
+    const built = await buildValidatedCleanZip();
     if (!built) return;
     await deliverSkinZip(built.bytes, built.filename, "validate");
   });
   document.getElementById("btnCloseValInstallCard").addEventListener("click", () => document.getElementById("valInstallCard").classList.remove("show"));
-  document.getElementById("btnValDownloadClean").addEventListener("click", () => {
-    const built = buildValidatedCleanZip();
+  document.getElementById("btnValDownloadClean").addEventListener("click", async () => {
+    const built = await buildValidatedCleanZip();
     if (!built) return;
     const fn = built.filename.replace(/\.zip$/i, "_Clean.zip");
     downloadBlob(built.bytes, fn, "application/zip");
@@ -3543,9 +4048,10 @@ function wireEvents() {
     if (createStage.dragging) {
       const pCv = document.getElementById("previewCanvas"), r = pCv.getBoundingClientRect();
       const mx = (e.clientX - r.left) * (pCv.width / r.width), my = (e.clientY - r.top) * (pCv.height / r.height);
-      const st = createStage.dragging, d = st.side === "front" ? project.frontDeco : project.backDeco;
-      d.offsetX = clamp(Math.round(st.ox + (mx - st.mx) / st.sc), -64, 64);
-      d.offsetY = clamp(Math.round(st.oy + (my - st.my) / st.sc), -64, 64);
+      const st = createStage.dragging;
+      const d = st.side === "front" ? project.frontDeco : st.side === "back" ? project.backDeco : project.behindDeco;
+      d.offsetX = clamp(Math.round(st.ox + (mx - st.mx) / st.sc), -512, 512);
+      d.offsetY = clamp(Math.round(st.oy + (my - st.my) / st.sc), -512, 512);
       document.getElementById("jsonPreview").textContent = JSON.stringify(buildSkinJson(), null, 2);
     }
   });
@@ -3566,32 +4072,42 @@ function wireEvents() {
   document.getElementById("tuBaseY").addEventListener("input", e => { const b = activePngSlot().boxes[touchup.ch]; if (b) { b.baseY = parseInt(e.target.value, 10) || 0; bakeSlot(activePngSlot()); renderGlyphStrip(); } });
 
   // Decos & Drag on Preview
-  const wireDeco = (btn, inp, clr, target) => {
+  const wireDeco = (btn, inp, clr, scaleInp, behindInp, critOnlyInp, propKey, defScale, defBehind) => {
     document.getElementById(btn).addEventListener("click", () => document.getElementById(inp).click());
     document.getElementById(inp).addEventListener("change", async e => {
       const f = e.target.files[0]; e.target.value = ""; if (!f) return;
-      try { target.canvas = (await decodeAnyImageToCanvas(new Uint8Array(await f.arrayBuffer()), f.name)).canvas; refreshCreateUI(); toast(`Loaded ${f.name}`); }
+      try { project[propKey].canvas = (await decodeAnyImageToCanvas(new Uint8Array(await f.arrayBuffer()), f.name)).canvas; refreshCreateUI(); toast(`Loaded ${f.name}`); }
       catch (err) { toast(err.message); }
     });
-    document.getElementById(clr).addEventListener("click", () => { target.canvas = null; refreshCreateUI(); });
+    document.getElementById(clr).addEventListener("click", () => {
+      Object.assign(project[propKey], { canvas: null, offsetX: 0, offsetY: 0, scale: defScale, behind: defBehind, critOnly: false }); refreshCreateUI();
+    });
+    document.getElementById(scaleInp).addEventListener("input", e => { project[propKey].scale = +e.target.value; refreshCreateUI(); });
+    document.getElementById(behindInp).addEventListener("change", e => { project[propKey].behind = e.target.checked; refreshCreateUI(); });
+    document.getElementById(critOnlyInp).addEventListener("change", e => { project[propKey].critOnly = e.target.checked; refreshCreateUI(); });
   };
-  wireDeco("btnUploadFrontDeco", "uploadFrontDecoInput", "btnClearFrontDeco", project.frontDeco);
-  wireDeco("btnUploadBackDeco", "uploadBackDecoInput", "btnClearBackDeco", project.backDeco);
+  wireDeco("btnUploadFrontDeco", "uploadFrontDecoInput", "btnClearFrontDeco", "frontDecoScale", "frontDecoBehind", "frontDecoCritOnly", "frontDeco", 0.92, false);
+  wireDeco("btnUploadBackDeco", "uploadBackDecoInput", "btnClearBackDeco", "backDecoScale", "backDecoBehind", "backDecoCritOnly", "backDeco", 0.92, false);
+  wireDeco("btnUploadBehindDeco", "uploadBehindDecoInput", "btnClearBehindDeco", "behindDecoScale", "behindDecoBehind", "behindDecoCritOnly", "behindDeco", 1.65, true);
 
   const pCv = document.getElementById("previewCanvas");
+  document.getElementById("btnResetDecoPos").addEventListener("click", () => {
+    for (const k of ["frontDeco", "backDeco", "behindDeco"]) { project[k].offsetX = 0; project[k].offsetY = 0; }
+    refreshCreateUI(); toast("Reset decoration positions to default.");
+  });
   document.getElementById("btnToggleDragDecos").addEventListener("click", e => {
     createStage.dragDecos = !createStage.dragDecos;
     e.target.classList.toggle("active", createStage.dragDecos);
     pCv.classList.toggle("drag-decos", createStage.dragDecos);
-    if (createStage.dragDecos) toast("Drag the blue/green icon boxes directly on the preview!");
+    if (createStage.dragDecos) toast("Drag the blue (left), green (right), or amber (behind) boxes on the preview!");
   });
   pCv.addEventListener("mousedown", e => {
     if (!createStage.dragDecos) return;
     const r = pCv.getBoundingClientRect(), mx = (e.clientX - r.left) * (pCv.width / r.width), my = (e.clientY - r.top) * (pCv.height / r.height);
-    for (const side of ["front", "back"]) {
+    for (const side of ["front", "back", "behind"]) {
       const box = createStage.hitBoxes[side];
       if (box && mx >= box.x && mx <= box.x + box.w && my >= box.y && my <= box.y + box.h) {
-        const d = side === "front" ? project.frontDeco : project.backDeco;
+        const d = side === "front" ? project.frontDeco : side === "back" ? project.backDeco : project.behindDeco;
         createStage.dragging = { side, mx, my, ox: d.offsetX, oy: d.offsetY, sc: box.decoScale || 1 };
         return;
       }

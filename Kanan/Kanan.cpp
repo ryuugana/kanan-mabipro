@@ -674,15 +674,70 @@ namespace kanan {
     }
 
     bool Kanan::onMessage(HWND wnd, UINT message, WPARAM wParam, LPARAM lParam) {
+        const bool uiActive = m_isUIOpen || (m_interactiveWindows && m_modWindowEnabled);
 
-        if (m_isUIOpen || (m_interactiveWindows && m_modWindowEnabled)) {
-            if (ImGui_ImplWin32_WndProcHandler(wnd, message, wParam, lParam) != 0) {
-                // If the user is interacting with the UI we block the message from going to the game.
-                auto& io = ImGui::GetIO();
+        if (uiActive) {
+            const LRESULT handled = ImGui_ImplWin32_WndProcHandler(wnd, message, wParam, lParam);
+            auto& io = ImGui::GetIO();
 
-                if (io.WantCaptureMouse || io.WantCaptureKeyboard || io.WantTextInput) {
+            // ImGui_ImplWin32_WndProcHandler returns 0 for mouse/keyboard/char messages (only
+            // WM_SETCURSOR returns 1), so explicitly block input messages when ImGui wants them.
+            if (handled != 0 && (io.WantCaptureMouse || io.WantCaptureKeyboard || io.WantTextInput)) {
+                return false;
+            }
+
+            if (io.WantTextInput || io.WantCaptureKeyboard) {
+                switch (message) {
+                case WM_KEYDOWN:
+                case WM_SYSKEYDOWN:
+                case WM_CHAR:
+                case WM_SYSCHAR:
+                case WM_DEADCHAR:
+                case WM_UNICHAR:
+                case WM_IME_CHAR:
                     return false;
+                default:
+                    break;
                 }
+            }
+
+            if (io.WantCaptureMouse) {
+                switch (message) {
+                case WM_LBUTTONDOWN:
+                case WM_LBUTTONDBLCLK:
+                case WM_RBUTTONDOWN:
+                case WM_RBUTTONDBLCLK:
+                case WM_MBUTTONDOWN:
+                case WM_MBUTTONDBLCLK:
+                case WM_XBUTTONDOWN:
+                case WM_XBUTTONDBLCLK:
+                case WM_MOUSEWHEEL:
+#ifdef WM_MOUSEHWHEEL
+                case WM_MOUSEHWHEEL:
+#endif
+                    return false;
+                default:
+                    break;
+                }
+            }
+        }
+        else {
+            // Keep ImGui focus, keyboard codepage, and key/button release state in sync while the
+            // menu is closed so Alt-Tab or closing mid-press never leaves modifiers/buttons stuck.
+            switch (message) {
+            case WM_SETFOCUS:
+            case WM_KILLFOCUS:
+            case WM_INPUTLANGCHANGE:
+            case WM_KEYUP:
+            case WM_SYSKEYUP:
+            case WM_LBUTTONUP:
+            case WM_RBUTTONUP:
+            case WM_MBUTTONUP:
+            case WM_XBUTTONUP:
+                ImGui_ImplWin32_WndProcHandler(wnd, message, wParam, lParam);
+                break;
+            default:
+                break;
             }
         }
 

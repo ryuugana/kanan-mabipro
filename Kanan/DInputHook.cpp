@@ -13,19 +13,21 @@ namespace kanan {
 static DInputHook* g_dinputHook{nullptr};
 
 DInputHook::DInputHook(HWND wnd)
-    : m_wnd{wnd}, m_getDeviceDataHook{nullptr}, m_deviceObjectData{}, m_isIgnoringInput{false} {
+    : m_wnd{wnd}, m_getDeviceDataHook{nullptr}, m_setCooperativeLevelHook{nullptr}, m_deviceObjectData{}, m_isIgnoringInput{false} {
     if (g_dinputHook == nullptr) {
+        g_dinputHook = this;
         if (hook()) {
             log("DInputHook hooked successfully.");
-            g_dinputHook = this;
         } else {
             log("DInputHook failed to hook.");
+            g_dinputHook = nullptr;
         }
     }
 }
 
 DInputHook::~DInputHook() {
     // Explicitly unhook the methods we hooked so we can reset g_dinputHook.
+    m_setCooperativeLevelHook.reset();
     m_getDeviceDataHook.reset();
 
     g_dinputHook = nullptr;
@@ -69,17 +71,44 @@ bool DInputHook::hook() {
     log("Got IDirectInputDevice %p", device);
 
     // Get the addresses of the methods we want to hook.
+    // Verified in EXL.dll: GetDeviceData is vtable +0x28 (slot 10), SetCooperativeLevel is +0x34 (slot 13).
     auto getDeviceData = (*(uintptr_t**)device)[10];
+    auto setCoopLevel = (*(uintptr_t**)device)[13];
 
     log("Got IDirectInputDevice::GetDeviceData %p", getDeviceData);
+    log("Got IDirectInputDevice::SetCooperativeLevel %p", setCoopLevel);
 
     device->Release();
     dinput->Release();
 
     // Hook them.
     m_getDeviceDataHook = make_unique<FunctionHook>(getDeviceData, (uintptr_t)&DInputHook::getDeviceData);
+    m_setCooperativeLevelHook = make_unique<FunctionHook>(setCoopLevel, (uintptr_t)&DInputHook::setCooperativeLevel);
 
     return m_getDeviceDataHook->isValid();
+}
+
+HRESULT WINAPI DInputHook::setCooperativeLevel(IDirectInputDevice* device, HWND hwnd, DWORD flags) {
+    auto dinput = g_dinputHook;
+    auto originalSetCooperativeLevel = (decltype(DInputHook::setCooperativeLevel)*)dinput->m_setCooperativeLevelHook->getOriginal();
+
+    // MabiPro's EXL!CConsole switches the DirectInput keyboard back to DISCL_EXCLUSIVE on
+    // SetActive (Alt-Tab), LeaveIME (blurring in-game chat), and SetWindowMode. In exclusive
+    // mode Windows stops delivering WM_CHAR to WndProc, breaking typing in Kanan's search box.
+    // Keep it non-exclusive while Kanan is taking input, and invalidate the reacquired cache
+    // whenever the game switches back to exclusive mode.
+    if (dinput->m_isIgnoringInput && (flags & DISCL_EXCLUSIVE) != 0) {
+        flags = (flags & ~(DISCL_EXCLUSIVE | DISCL_NOWINKEY)) | DISCL_NONEXCLUSIVE;
+    }
+
+    auto result = originalSetCooperativeLevel(device, hwnd, flags);
+
+    if ((flags & DISCL_EXCLUSIVE) != 0) {
+        auto& reacquired = dinput->m_reacquiredDevices;
+        reacquired.erase(remove(reacquired.begin(), reacquired.end(), device), reacquired.end());
+    }
+
+    return result;
 }
 
 HRESULT DInputHook::getDeviceData(
@@ -104,11 +133,20 @@ HRESULT DInputHook::getDeviceData(
 
         if (*numElements == -1 || data == nullptr) // detect buffer flush
         {
-            return originalGetDeviceData(device, size, data, numElements, flags);
+            auto hr = originalGetDeviceData(device, size, data, numElements, flags);
+            if (FAILED(hr)) {
+                reacquired.erase(remove(reacquired.begin(), reacquired.end(), device), reacquired.end());
+            }
+            return hr;
         } else {
             dinput->m_deviceObjectData.resize(*numElements);
 
-            originalGetDeviceData(device, size, dinput->m_deviceObjectData.data(), numElements, flags);
+            auto hr = originalGetDeviceData(device, size, dinput->m_deviceObjectData.data(), numElements, flags);
+            if (FAILED(hr)) {
+                reacquired.erase(remove(reacquired.begin(), reacquired.end(), device), reacquired.end());
+                *numElements = 0;
+                return DI_OK;
+            }
 
             if (flags == 0 && dinput->onAnyKeyDown && size <= sizeof(DIDEVICEOBJECTDATA)) {
                 auto start = (uintptr_t)dinput->m_deviceObjectData.data();

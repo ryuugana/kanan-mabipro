@@ -137,6 +137,7 @@ namespace kanan {
         std::atomic<bool> m_stop{ false };
         std::atomic<bool> m_serverRunning{ false };
         uint16_t m_port{ 47391 };
+        void* m_ownerEvent{ nullptr };
         uintptr_t m_listenSock{ ~uintptr_t(0) };
         std::thread m_serverThread;
 
