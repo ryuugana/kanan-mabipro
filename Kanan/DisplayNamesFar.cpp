@@ -10,9 +10,7 @@ namespace kanan {
     DisplayNamesFar::DisplayNamesFar()
         : PatchMod{ "Display Names From Far", "Shows character, guild and item names from much farther away, without fading." }
     {
-        // FLD dword ptr [&g_nameVisionRange] in place of FLD dword ptr [3000.0]. The patterns keep
-        // the game's own address of 3000.0 (Pleione.dll always loads at its preferred base), so
-        // they only match while the original value is still referenced.
+        // FLD dword ptr [&g_nameVisionRange] in place of FLD dword ptr [3000.0].
         auto range = (uintptr_t)&g_nameVisionRange;
         vector<int16_t> fldRange{
             -1, -1,
@@ -21,11 +19,11 @@ namespace kanan {
         };
 
         // Vision range 1
-        addPatch("Pleione.dll", "D9 05 64 1F DD 63 D8 5B 54", 0, fldRange);
+        addPatch("Pleione.dll", "D9 05 ? ? ? ? D8 5B 54 66 89 43 60", 0, fldRange);
         // Vision range 2
-        addPatch("Pleione.dll", "D9 05 64 1F DD 63 D8 9E F8 00 00 00 DF E0 F6 C4 41 0F 85 ? ? ? ? 8B 8E E0 00 00 00 53 6A 01 8D 45 D4", 0, fldRange);
+        addPatch("Pleione.dll", "D9 05 ? ? ? ? D8 9E F8 00 00 00 DF E0 F6 C4 41 0F 85 ? ? ? ? 8B 8E E0 00 00 00 53 6A 01 8D 45 D4", 0, fldRange);
         // Vision range (guild)
-        addPatch("Pleione.dll", "D9 05 64 1F DD 63 D8 5D 14 DF E0 F6 C4 41 0F 85", 0, fldRange);
+        addPatch("Pleione.dll", "D9 05 ? ? ? ? D8 5D 14 DF E0 F6 C4 41 0F 85 ? ? ? ? D9 E8 D9 5D", 0, fldRange);
 
         // Vision range (item): JE -> JMP
         addPatch("Pleione.dll", "74 15 A1 ? ? ? ? 8B 48 1C E8 ? ? ? ? 84", 0, { 0xEB });

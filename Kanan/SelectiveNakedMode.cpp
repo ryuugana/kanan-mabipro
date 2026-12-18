@@ -3,6 +3,7 @@
 
 #include <FunctionHook.hpp>
 #include <Patch.hpp>
+#include <Scan.hpp>
 #include <imgui.h>
 
 #include "CharacterHook.hpp"
@@ -17,16 +18,32 @@ namespace kanan {
     static uintptr_t g_clothingTrampolineAddr{ 0 };
 
     namespace {
-        // Pleione.dll+0xE99DC: "this pocket is now empty". Detaches the pocket's part,
-        //   rebuilds it (which the two hooks this mod installs swallow), refreshes the
-        //   pockets that depend on it and clears the pocket's built flag. This is the
-        //   code path the client itself takes when an item is unequipped.
-        constexpr uintptr_t kClearPocketOffset = 0xE99DC;
+        // Pleione pocket rendering & refresh functions (found by AOB so client rebuilds don't break them).
+        constexpr const char* kBodyRenderPattern =
+            "6A 5C B8 ? ? ? ? E8 ? ? ? ? 8B D9 8B 45 08 FF 75 08 6B C0 2C 83 65 FC 00 8D 3C 18";
+        constexpr const char* kClothingRenderPattern =
+            "6A 58 B8 ? ? ? ? E8 ? ? ? ? 8B D9 89 5D F0 83 65 EC 00 FF 75 08 C7 45 FC 01 00 00 00";
+        // "this pocket is now empty": detaches the pocket's part and clears its built flag.
+        constexpr const char* kClearPocketPattern =
+            "55 8B EC 51 53 56 57 8B D9 E8 ? ? ? ? 8B F0 85 F6 0F 84 ? ? ? ? 8B 7D 08 83 FF 07";
+        // Rebuilds pockets 0x0-0x10 from the equipment info the client already has.
+        constexpr const char* kRebuildPocketsPattern =
+            "6A 08 B8 ? ? ? ? E8 ? ? ? ? 8B D9 8B 35 ? ? ? ? 33 FF 51 8B CC 89 65 F0 FF D6 83 65 FC 00 51 8B CC 89 65 EC FF D6";
 
-        // Pleione.dll+0xEA6C1: rebuilds pockets 0x0-0x10 from the equipment info the
-        //   client already has, i.e. what the client runs right after it creates a
-        //   character.
-        constexpr uintptr_t kRebuildPocketsOffset = 0xEA6C1;
+        uintptr_t g_bodyRenderAddr{ 0 };
+        uintptr_t g_clothingRenderAddr{ 0 };
+        uintptr_t g_clearPocketAddr{ 0 };
+        uintptr_t g_rebuildPocketsAddr{ 0 };
+        bool g_addrsScanned{ false };
+
+        void ensureSelectiveNakedAddrs() {
+            if (g_addrsScanned) return;
+            g_addrsScanned = true;
+            g_bodyRenderAddr = scan("Pleione.dll", kBodyRenderPattern).value_or(0);
+            g_clothingRenderAddr = scan("Pleione.dll", kClothingRenderPattern).value_or(0);
+            g_clearPocketAddr = scan("Pleione.dll", kClearPocketPattern).value_or(0);
+            g_rebuildPocketsAddr = scan("Pleione.dll", kRebuildPocketsPattern).value_or(0);
+        }
 
         // pleione::CCharacter::equipment - the appearance object the pocket functions
         // take as `this`. CCharacter.hpp labels this 0x19c, but the header's padding
@@ -159,9 +176,15 @@ namespace kanan {
             return;
         }
 
-        uintptr_t pleione = reinterpret_cast<uintptr_t>(hPleione);
-        uintptr_t bodyRenderAddr = pleione + 0xE9416;
-        uintptr_t clothingRenderAddr = pleione + 0xE9B58;
+        ensureSelectiveNakedAddrs();
+
+        uintptr_t bodyRenderAddr = g_bodyRenderAddr;
+        uintptr_t clothingRenderAddr = g_clothingRenderAddr;
+        if (bodyRenderAddr == 0 || clothingRenderAddr == 0) {
+            log("[SelectiveNakedMode] Failed to find pocket render functions (body=%p clothing=%p)",
+                (void*)bodyRenderAddr, (void*)clothingRenderAddr);
+            return;
+        }
 
         const size_t trampolineSize = 32;
 
@@ -332,8 +355,11 @@ namespace kanan {
             return;
         }
 
+        ensureSelectiveNakedAddrs();
+
         if (m_refresh == Refresh::Strip) {
-            auto clearPocket = reinterpret_cast<ClearPocket>(base + kClearPocketOffset);
+            if (g_clearPocketAddr == 0) return;
+            auto clearPocket = reinterpret_cast<ClearPocket>(g_clearPocketAddr);
 
             for (auto pocket = kFirstPocket; pocket <= kLastPocket; ++pocket) {
                 if (pocket == kBodyPocket || pocket == kFacePocket || pocket == kHairPocket) {
@@ -367,7 +393,8 @@ namespace kanan {
             }
         }
         else {
-            auto rebuildPockets = reinterpret_cast<RebuildPockets>(base + kRebuildPocketsOffset);
+            if (g_rebuildPocketsAddr == 0) return;
+            auto rebuildPockets = reinterpret_cast<RebuildPockets>(g_rebuildPocketsAddr);
 
             rebuildPockets(appearance);
         }

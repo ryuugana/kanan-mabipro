@@ -286,8 +286,9 @@ namespace kanan {
         }
     }
 
-    // The start of the chat send filter that runs before the chat input function: push 24h /
+    // The start of the chat send filter that runs before the chat input function: push <frameSize> /
     // mov eax, <handler>.
+    static uint32_t g_filterFrameSize{ 0 };
     static uintptr_t g_filterHandler{ 0 };
     static uintptr_t g_filterReturn{ 0 };
 
@@ -308,7 +309,7 @@ namespace kanan {
             cmp     byte ptr g_chatHandled, 0
             jne     handled
 
-            push    24h
+            push    g_filterFrameSize
             mov     eax, g_filterHandler
             jmp     g_filterReturn
 
@@ -358,9 +359,9 @@ namespace kanan {
 
         // The chat input function:
         //   push 0Ch / mov eax, <handler> / call <prolog> / and [ebp-4], 0 / push 0 /
-        //   lea ecx, [ebp+8] / nop / call CStringT::GetAt / mov esi, [CStringT::~CStringT] /
+        //   lea ecx, [ebp+8] / call [CStringT::GetAt] / mov esi, [CStringT::~CStringT] /
         //   cmp ax, '/' / je
-        auto chatInput = scan("Pleione.dll", "6A 0C B8 ? ? ? ? E8 ? ? ? ? 83 65 FC 00 6A 00 8D 4D 08 90 E8 ? ? ? ? 8B 35 ? ? ? ? 66 83 F8 2F 74");
+        auto chatInput = scan("Pleione.dll", "6A 0C B8 ? ? ? ? E8 ? ? ? ? 83 65 FC 00 6A 00 8D 4D 08 FF 15 ? ? ? ? 8B 35 ? ? ? ? 66 83 F8 2F 74");
 
         if (g_stringCtor == nullptr || g_stringDefaultCtor == nullptr || g_stringDtor == nullptr ||
             g_stringContent == nullptr || g_interfaceMgr == nullptr || !showChatLine || !chatInput) {
@@ -387,16 +388,16 @@ namespace kanan {
         m_isAvailable = true;
         g_userCommands = this;
 
-        // The chat send filter (repeat and flood checks), which passes messages on to the chat
-        // input function. Commands are caught here too so those checks never see them; without it
-        // they are still answered, but a repeated long command gets "skip repeated messages".
-        //   push 24h / mov eax, <handler> / call <prolog> / mov edi, ecx / and [ebp-4], 0 / nop /
-        //   call / push eax / lea eax, [ebp+8] / push eax / lea ecx, [ebp-14h] / call /
-        //   mov byte ptr [ebp-4], 1
-        auto chatFilter = scan("Pleione.dll", "6A 24 B8 ? ? ? ? E8 ? ? ? ? 8B F9 83 65 FC 00 90 E8 ? ? ? ? 50 8D 45 08 50 8D 4D EC E8 ? ? ? ? C6 45 FC 01");
+        // The chat send filter, which passes messages on to the chat input function. Commands are
+        // caught here before anything else sees them; without it chatInput still handles them.
+        //   push 04h / mov eax, <handler> / call <prolog> / mov esi, ecx / xor edi, edi /
+        //   mov [ebp-4], edi / call [GetCodePageId] / push eax / lea eax, [ebp+8] / push eax /
+        //   lea ecx, [ebp-10h] / call / mov byte ptr [ebp-4], 1
+        auto chatFilter = scan("Pleione.dll", "6A 04 B8 ? ? ? ? E8 ? ? ? ? 8B F1 33 FF 89 7D FC FF 15 ? ? ? ? 50 8D 45 08 50 8D 4D F0 E8 ? ? ? ? C6 45 FC 01");
 
-        // It must also destroy its message with the CStringT destructor: mov esi, [~CStringT] at +57h.
-        if (chatFilter && *(uint16_t*)(*chatFilter + 0x57) == 0x358B && **(uintptr_t**)(*chatFilter + 0x59) == (uintptr_t)g_stringDtor) {
+        // It must also destroy its message with the CStringT destructor: call [~CStringT] at +90h.
+        if (chatFilter && *(uint16_t*)(*chatFilter + 0x90) == 0x15FF && **(uintptr_t**)(*chatFilter + 0x92) == (uintptr_t)g_stringDtor) {
+            g_filterFrameSize = *(uint8_t*)(*chatFilter + 1);
             g_filterHandler = *(uintptr_t*)(*chatFilter + 3);
             g_filterReturn = *chatFilter + 7;
 

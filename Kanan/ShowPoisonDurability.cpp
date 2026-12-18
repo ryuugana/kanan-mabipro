@@ -90,7 +90,7 @@ namespace kanan {
         // this code (AstralWorld patched only the second one); patch both.
         //   test al, al / je +2B / mov ecx, [ebp+70h] / push "<color=6>" / call += /
         //   mov ecx, [ebp+70h] / lea eax, [ebp+54h] / push eax / call += / mov ecx, [ebp+70h] / push "</color>"
-        const char* pattern = "84 C0 74 2B 8B 4D 70 68 ? ? ? ? 90 E8 ? ? ? ? 8B 4D 70 8D 45 54 50 90 E8 ? ? ? ? 8B 4D 70 68";
+        const char* pattern = "84 C0 74 2B 8B 4D 70 68 ? ? ? ? FF 15 ? ? ? ? 8B 4D 70 8D 45 54 50 FF 15 ? ? ? ? 8B 4D 70 68";
         auto address = scan("Pleione.dll", pattern);
 
         while (address) {

@@ -14,10 +14,11 @@ namespace kanan {
     // only runs when the client uses its TrueType font settings (its language, or the
     // "Enable TrueType Font" patch):
     //   mov dword ptr [eax+9Ch], 0Bh         (text size 11)
-    //   mov dword ptr [eax+0A0h], 0
+    //   mov dword ptr [eax+0A0h], ecx
+    //   mov byte ptr [eax+5Dh], 1
     // The size is the immediate's low byte.
     namespace {
-        constexpr auto sizePattern = "C7 80 9C 00 00 00 ? 00 00 00 C7 80 A0 00 00 00";
+        constexpr auto sizePattern = "C7 80 9C 00 00 00 ? 00 00 00 89 88 A0 00 00 00 C6 40 5D 01";
         constexpr uintptr_t sizeOffset = 6;
         constexpr int defaultSize = 11;
         constexpr int minSize = 1;

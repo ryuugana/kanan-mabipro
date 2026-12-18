@@ -85,9 +85,9 @@ namespace kanan {
         using CtxGetSubMgrFn           = void* (__thiscall*)(void* ctx);
         using EmitterTypeDestroyPrimFn = void (__thiscall*)(void* emitterType, void* primitive);
 
-        // Verified 1-of-1 unique pattern in MabiPro G13 Pleione.dll for Fireball projectile tick/boom (FUN_639f4af6 @ 0x639f4af6).
-        // __thiscall: uint8_t FUN_639f4af6(void* controller, int param1); propId is uint64_t at controller+0x30.
-        constexpr auto kFireballTickPattern = "6A 40 B8 A1 52 D3 63 E8";
+        // Verified 1-of-1 unique pattern in MabiPro G13 Pleione.dll for Fireball projectile tick/boom.
+        // __thiscall: uint8_t FireballTick(void* controller, int param1); propId is uint64_t at controller+0x30.
+        constexpr auto kFireballTickPattern = "6A 50 B8 ? ? ? ? E8 ? ? ? ? 8B D9 80 7B 2C 00 0F 85 ? ? ? ? FF 15 ? ? ? ? 2B 43 28";
         using FireballTickFn = uint8_t (__thiscall*)(void* controller, int param1);
 
         // Resolved exports

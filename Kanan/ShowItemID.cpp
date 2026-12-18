@@ -73,8 +73,8 @@ namespace kanan {
         // MOV ESI, ECX / MOV [EBP+64h], ESI / AND [EBP+58h], 0 / PUSH [EBP+78h]
         auto entry = scan("Pleione.dll", "C2 0C 00 55 83 EC 64 6A 20 B8 ? ? ? ? E8 ? ? ? ? 8B F1 89 75 64 83 65 58 00 FF 75 78");
 
-        // CALL ESI / MOV ECX, [EBP+70h] / PUSH L"<color=1>" / NOP / CALL CStringT::operator+= / PUSH [EBP+70h]
-        auto text = scan("Pleione.dll", "FF D6 8B 4D 70 68 ? ? ? ? 90 E8 ? ? ? ? FF 75 70");
+        // CALL ESI / MOV ECX, [EBP+70h] / PUSH L"<color=1>" / CALL [CStringT::operator+=] / PUSH [EBP+70h]
+        auto text = scan("Pleione.dll", "FF D6 8B 4D 70 68 ? ? ? ? FF 15 ? ? ? ? FF 75 70");
 
         if (!entry || !text) {
             log("[ShowItemID] Failed to find the item description code (%p %p).", entry.value_or(0), text.value_or(0));

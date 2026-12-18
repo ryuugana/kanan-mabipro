@@ -199,9 +199,9 @@ namespace kanan {
         }
 
         // The Nao support check in the game's update, where AstralWorld hooked in:
-        //   mov ecx, [esi+120h] / push 14h / nop / call IServiceMgr::IsUsableContents /
+        //   mov ecx, [esi+120h] / push 14h / call [IServiceMgr::IsUsableContents] /
         //   mov edi, 1388h / test al, al / jne
-        auto address = scan("Pleione.dll", "8B 8E 20 01 00 00 6A 14 90 E8 ? ? ? ? BF 88 13 00 00 84 C0 75");
+        auto address = scan("Pleione.dll", "8B 8E 20 01 00 00 6A 14 FF 15 ? ? ? ? BF 88 13 00 00 84 C0 75");
 
         if (!address) {
             log("[TimeAlarm] Failed to find the game update.");
@@ -210,9 +210,9 @@ namespace kanan {
         }
 
         auto site = *address + 6;
-        auto call = site + 3;
+        auto call = site + 2;
 
-        if (call + 5 + *(int32_t*)(call + 1) != isUsableContents) {
+        if (*(uint16_t*)call != 0x15FF || **(uintptr_t**)(call + 2) != isUsableContents) {
             log("[TimeAlarm] Unexpected code at %p, not patching.", site);
             log("[TimeAlarm] Leaving constructor.");
             return;

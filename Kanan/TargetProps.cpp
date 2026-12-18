@@ -18,8 +18,8 @@ namespace kanan {
     {
         log("[TargetProps] Entering constructor...");
 
-        // lea ecx, [ebp-30h] / cmp eax, 1 / jne +7 / push "enemy" / jmp +5 / push ... / nop / call CStringT::operator=
-        auto address = scan("Pleione.dll", "8D 4D D0 83 F8 01 75 07 68 ? ? ? ? EB 05 68 ? ? ? ? 90 E8");
+        // lea ecx, [ebp-30h] / cmp eax, 1 / jne +7 / push "enemy" / jmp +5 / push ... / call [CStringT::operator=]
+        auto address = scan("Pleione.dll", "8D 4D D0 83 F8 01 75 07 68 ? ? ? ? EB 05 68 ? ? ? ? FF 15");
 
         if (!address) {
             log("[TargetProps] Failed to find the combat target filter.");

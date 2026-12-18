@@ -14,7 +14,9 @@ namespace kanan {
     //   Name tag builder:   IsNPC(character)? -> JZ skip  -> CALL buildRankPrefix
     //   buildRankPrefix:    JZ    (not an NPC)            -> plain name
     //                       JNZ   (IsNamedNPC)            -> plain name
-    //                       JNZ   (virtual check +208h)   -> plain name
+    //                       JZ    (this == local)         -> plain name
+    //                       JZ    (no summonSlave)        -> plain name
+    //                       JZ    (my pet)                -> plain name
     //                       CStringT prefix;  switch (GetTargetCombatPower) {
     //                           WEAKEST/WEAK/STRONG/AWFUL/BOSS: PUSH L"<mini>...</mini>"; prefix = that
     //                           default (same level):           no prefix }
@@ -65,10 +67,10 @@ namespace kanan {
     }
 
     // Entered in place of "prefix = <rank text>". The rank text (or an empty string) is on the stack
-    // and is consumed by formatCombatPower. ESI = the character, [EBP-10h] = the prefix CStringT.
+    // and is consumed by formatCombatPower. EDI = the character, [EBP-10h] = the prefix CStringT.
     __declspec(naked) static void combatPowerText() {
         __asm {
-            mov     ecx, esi
+            mov     ecx, edi
             mov     eax, [ecx]
             call    dword ptr [eax + 4Ch]       // characters parameters (same call AstralWorld uses)
             push    eax                         // parameters, kept for GetLifeMax
@@ -106,6 +108,14 @@ namespace kanan {
         return call + 5 + *(int32_t*)(call + 1);
     }
 
+    static uintptr_t iatCallTarget(uintptr_t call) {
+        if (*(uint16_t*)call != 0x15FF) {
+            return 0;
+        }
+
+        return **(uintptr_t**)(call + 2);
+    }
+
     static void addRel32(std::vector<int16_t>& bytes, uintptr_t nextInstruction, uintptr_t target) {
         auto rel = (uint32_t)(target - nextInstruction);
 
@@ -138,14 +148,20 @@ namespace kanan {
         // Name tag builder: TEST AL, AL / JZ +1Ah (skip if not an NPC) / LEA EAX, [EBP+8] / PUSH EAX / CALL buildRankPrefix
         auto caller = scan("Pleione.dll", "84 C0 74 1A 8D 45 08 50 E8 ? ? ? ? 8B 16 83 65 FC 00 50 8B CE FF 52 34");
 
-        // buildRankPrefix+31h: the three "show the plain name" checks.
-        auto checks = scan("Pleione.dll", "0F 84 AD 00 00 00 8B CE 90 E8 ? ? ? ? 84 C0 0F 85 9D 00 00 00 8B 06 8B CE FF 90 08 02 00 00 84 C0 0F 85 8B 00 00 00");
+        // buildRankPrefix+31h: the five "show the plain name" checks (!IsNPC, IsNamedNPC, self,
+        // no summonSlave, my pet) followed by LEA ECX, [EBP-10h] / CALL [CStringT::CStringT()].
+        auto checks = scan("Pleione.dll",
+            "0F 84 ? ? ? ? 8B CF FF 15 ? ? ? ? 84 C0 0F 85 ? ? ? ? "
+            "8B 35 ? ? ? ? 8B CB FF D6 8B CF 89 45 E4 89 55 E8 FF D6 39 45 E4 75 09 39 55 E8 0F 84 ? ? ? ? "
+            "8B 8F 18 01 00 00 85 C9 0F 84 ? ? ? ? FF 15 ? ? ? ? "
+            "8B CB 89 45 E4 89 55 E8 FF D6 3B 45 E4 75 09 3B 55 E8 0F 84 ? ? ? ? "
+            "8D 4D F0 FF 15");
 
         // DEC EAX / JNZ +2Ah (no rank) / PUSH L"<mini>BOSS </mini>" / JMP / PUSH L"<mini>AWFUL </mini>" / JMP / PUSH ...
         auto rank = scan("Pleione.dll", "48 75 2A 68 ? ? ? ? EB 1A 68 ? ? ? ? EB 13 68");
 
-        // PUSH L"<mini>WEAKEST </mini>" / LEA ECX, [EBP-10h] / CALL CStringT::operator= / PUSH 1 / PUSH 1 / ...
-        auto text = scan("Pleione.dll", "68 ? ? ? ? 8D 4D F0 90 E8 ? ? ? ? 6A 01 6A 01 8D 45 EC 50 8B CE");
+        // PUSH L"<mini>WEAKEST </mini>" / LEA ECX, [EBP-10h] / CALL [CStringT::operator=] / PUSH 1 / PUSH 1 / ... / MOV ECX, EDI
+        auto text = scan("Pleione.dll", "68 ? ? ? ? 8D 4D F0 FF 15 ? ? ? ? 6A 01 6A 01 8D 45 EC 50 8B CF");
 
         if (!caller || !checks || !rank || !text) {
             log("[ShowCombatPower] Failed to find the name tag code (%p %p %p %p).",
@@ -155,17 +171,19 @@ namespace kanan {
 
         auto checksAddress = *checks;
         auto rankAddress = *rank + 1;       // JNZ +2Ah
-        auto textAddress = *text + 5;       // LEA ECX, [EBP-10h] / NOP / CALL operator=
+        auto textAddress = *text + 5;       // LEA ECX, [EBP-10h] / CALL [operator=]
 
         // Make sure all four places belong to the same function and use the functions we resolved.
         auto buildRankPrefix = callTarget(*caller + 8);
         bool isSane = checksAddress - buildRankPrefix == 0x31 &&
-            rankAddress > checksAddress && rankAddress - checksAddress < 0x80 &&
+            rankAddress > checksAddress && rankAddress - checksAddress < 0xB0 &&
             textAddress > rankAddress && textAddress - rankAddress < 0x40 &&
-            callTarget(checksAddress + 0x2C) == g_cstringConstruct &&
-            callTarget(textAddress + 4) == g_cstringAssign;
+            iatCallTarget(checksAddress + 0x67) == g_cstringConstruct &&
+            iatCallTarget(textAddress + 3) == g_cstringAssign;
 
-        auto rel8 = (intptr_t)(checksAddress + 0x22) - (intptr_t)(rankAddress + 2);
+        // Reuse the JNZ at checksAddress+10h (IsNamedNPC -> combatPowerNoRank) as the trampoline for
+        // rankAddress (JNZ when same level, where ZF=0 is still set).
+        auto rel8 = (intptr_t)(checksAddress + 0x10) - (intptr_t)(rankAddress + 2);
 
         if (!isSane || rel8 < -128 || rel8 > 127) {
             log("[ShowCombatPower] Name tag code is not laid out as expected, not patching.");
@@ -183,22 +201,35 @@ namespace kanan {
         p.bytes = { 0x90, 0x90 };
         m_patches.emplace_back(p);
 
-        // Don't bail out for non-NPCs or named NPCs.
+        // Don't bail out for non-NPCs (players).
         p.address = checksAddress;
         p.bytes = { 0x90, 0x90, 0x90, 0x90, 0x90, 0x90 };
         m_patches.emplace_back(p);
 
+        // Named NPCs: JNZ combatPowerNoRank instead of the plain name (also reused by rankAddress below).
         p.address = checksAddress + 0x10;
-        p.bytes = { 0x90, 0x90, 0x90, 0x90, 0x90, 0x90 };
-        m_patches.emplace_back(p);
-
-        // Third check: JNZ combatPowerNoRank instead of the plain name.
-        p.address = checksAddress + 0x22;
         p.bytes = { 0x0F, 0x85 };
-        addRel32(p.bytes, checksAddress + 0x28, (uintptr_t)&combatPowerNoRank);
+        addRel32(p.bytes, checksAddress + 0x16, (uintptr_t)&combatPowerNoRank);
         m_patches.emplace_back(p);
 
-        // No rank (same level): jump to that JNZ (flags are still "not zero" here).
+        // Local character (self): JZ combatPowerNoRank instead of the plain name.
+        p.address = checksAddress + 0x32;
+        p.bytes = { 0x0F, 0x84 };
+        addRel32(p.bytes, checksAddress + 0x38, (uintptr_t)&combatPowerNoRank);
+        m_patches.emplace_back(p);
+
+        // No summonSlave ([edi+118h] == 0): skip the GetMaster check straight to CStringT() at +64h.
+        p.address = checksAddress + 0x40;
+        p.bytes = { 0x74, 0x22, 0x90, 0x90, 0x90, 0x90 };
+        m_patches.emplace_back(p);
+
+        // Own pet (summonSlave->GetMaster() == local): JZ combatPowerNoRank instead of the plain name.
+        p.address = checksAddress + 0x5E;
+        p.bytes = { 0x0F, 0x84 };
+        addRel32(p.bytes, checksAddress + 0x64, (uintptr_t)&combatPowerNoRank);
+        m_patches.emplace_back(p);
+
+        // No rank (same level): jump to the JNZ at checksAddress+10h (flags are still "not zero" here).
         p.address = rankAddress;
         p.bytes = { -1, (int16_t)(rel8 & 0xFF) };
         m_patches.emplace_back(p);

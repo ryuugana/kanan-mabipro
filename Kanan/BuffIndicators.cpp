@@ -63,11 +63,11 @@ namespace kanan {
 
         // Verified 1-of-1 unique byte patterns in MabiPro's Pleione.dll for food consumption hooks.
         constexpr auto useItemDefaultPattern =
-            "55 83 EC 60 8D 6C 24 FC A1 ? ? ? ? 33 C5 89 45 60 6A 58 B8 ? ? ? ? E8 ? ? ? ? 8B F9 8B 4D 6C 89 4D 24";
+            "55 83 EC 60 8D 6C 24 FC A1 ? ? ? ? 33 C5 89 45 60 6A 4C B8 ? ? ? ? E8 ? ? ? ? 8B F9 8B 4D 6C 89 4D 24";
         constexpr auto invPlayItemSoundPattern =
-            "6A 04 B8 ? ? ? ? E8 ? ? ? ? FF 75 08 90 E8 ? ? ? ? 8B F8 59 85 FF 0F 84 A3 00 00 00";
+            "6A 04 B8 ? ? ? ? E8 ? ? ? ? FF 75 08 FF 15 ? ? ? ? 8B F8 59 85 FF 0F 84 ? ? ? ? 8B 35 ? ? ? ? 68";
         constexpr auto actionPlayItemSoundPattern =
-            "6A 04 B8 ? ? ? ? E8 ? ? ? ? 8B F9 FF 75 08 90 E8 ? ? ? ? 8B F0 59 85 F6 0F 84 BE 00 00 00";
+            "6A 04 B8 ? ? ? ? E8 ? ? ? ? 8B F9 FF 75 08 FF 15 ? ? ? ? 8B F0 59 85 F6 0F 84 ? ? ? ? 68 ? ? ? ? 56 FF 15";
 
         // esl::CStringT<wchar_t>: a single pointer.
         struct EslString {
