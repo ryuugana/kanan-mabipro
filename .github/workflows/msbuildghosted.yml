@@ -91,10 +91,15 @@ jobs:
     - name: Package Kanan
       shell: powershell
       run: |
+        $ErrorActionPreference = 'Stop'
         New-Item -ItemType Directory -Force package\system\mss | Out-Null
         Copy-Item Release\Kanan.asi package\system\mss\
         Copy-Item Release\Patches.json package\
+        # Standalone web pages Kanan opens from the game folder.
         Copy-Item Release\MabiWiki_Standalone.html package\
+        Copy-Item Release\MabiCharSim_Standalone.html package\
+        Copy-Item MabiDamageSkinStudio_Standalone.html package\
+        Copy-Item MabiFireballFXStudio_Standalone.html package\
 
     - name: Create KananMabiPro.zip
       id: package_app

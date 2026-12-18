@@ -12,6 +12,7 @@ A fork of [Kanan's New Mabinogi Mod](https://github.com/cursey/kanan-new) with o
 2. Extract KananMabiPro.zip into your MabiPro folder (for example `C:\Nexon\MabiPro`), keeping its folders. That puts:
    * `Kanan.asi` in `system\mss`
    * `Patches.json` in the MabiPro folder, next to `Client.exe`
+   * `MabiWiki_Standalone.html`, `MabiCharSim_Standalone.html`, `MabiDamageSkinStudio_Standalone.html` and `MabiFireballFXStudio_Standalone.html` in the MabiPro folder; Kanan opens these pages in your browser
 3. Start the game from the MabiPro launcher. The launcher lists `Kanan.asi` as not part of MabiPro; choose to keep it.
 4. In game, press **Insert** to open Kanan.
 
@@ -204,8 +205,8 @@ Every mod is off until you turn it on, except those in the recommended set if yo
 * Nothing else to install: Kanan includes the Visual C++ runtime it needs.
 
 ## Building
-* Visual Studio 2017 or later, with the Visual Studio 2017 (v141) C++ build tools.
-* Open `Kanan.sln` and build **Release | x86**. The build makes `Release\Kanan.asi` and copies `Patches.json` next to it.
+* Visual Studio 2022 with the v143 C++ build tools and Windows 10 SDK 10.0.26100.0. The release workflow builds on GitHub's `windows-2025` runner, which has Visual Studio 2022 17.14 (MSVC 14.44, v143 toolset) and Windows SDK 10.0.26100.0.
+* Open `Kanan.sln` and build **Release | x86**. The build makes `Release\Kanan.asi`, copies `Patches.json` next to it, and generates the standalone pages `Release\MabiWiki_Standalone.html` and `Release\MabiCharSim_Standalone.html`.
 
 ## Credits
 Many original patches and ideas came from these projects:
