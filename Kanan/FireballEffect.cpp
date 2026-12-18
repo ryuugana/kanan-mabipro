@@ -500,6 +500,20 @@ namespace kanan {
 
     void FireballEffect::startBridgeServer() {
         if (m_bridgeRunning.load()) return;
+        if (m_bridgeThread.joinable()) {
+            m_bridgeThread.join();
+        }
+        if (m_bridgeOwnerEvent == nullptr) {
+            HANDLE ev = CreateEventW(nullptr, TRUE, FALSE, L"Local\\KananMabiPro_Bridge_FireballFX_47393");
+            if (ev != nullptr) {
+                if (GetLastError() == ERROR_ALREADY_EXISTS) {
+                    CloseHandle(ev);
+                    log("[FireballEffect] Studio bridge port %u already owned by another client; skipping duplicate listener.", kFxBridgePort);
+                    return;
+                }
+                m_bridgeOwnerEvent = ev;
+            }
+        }
         m_bridgeStop.store(false);
         m_bridgeThread = std::thread([this]() { bridgeServerLoop(); });
     }
@@ -514,22 +528,32 @@ namespace kanan {
             m_bridgeThread.join();
         }
         m_bridgeRunning.store(false);
+        if (m_bridgeOwnerEvent != nullptr) {
+            CloseHandle(static_cast<HANDLE>(m_bridgeOwnerEvent));
+            m_bridgeOwnerEvent = nullptr;
+        }
     }
 
     void FireballEffect::bridgeServerLoop() {
+        auto releaseOwner = [this]() {
+            if (m_bridgeOwnerEvent != nullptr) {
+                CloseHandle(static_cast<HANDLE>(m_bridgeOwnerEvent));
+                m_bridgeOwnerEvent = nullptr;
+            }
+        };
+
         WSADATA wsa{};
         if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) {
+            releaseOwner();
             return;
         }
 
         SOCKET s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
         if (s == INVALID_SOCKET) {
             WSACleanup();
+            releaseOwner();
             return;
         }
-
-        int reuse = 1;
-        setsockopt(s, SOL_SOCKET, SO_REUSEADDR, reinterpret_cast<const char*>(&reuse), sizeof(reuse));
 
         sockaddr_in addr{};
         addr.sin_family = AF_INET;
@@ -540,6 +564,7 @@ namespace kanan {
             log("[FireballEffect] Could not bind Studio bridge port %u (err %d).", kFxBridgePort, WSAGetLastError());
             closesocket(s);
             WSACleanup();
+            releaseOwner();
             return;
         }
 
@@ -746,6 +771,9 @@ namespace kanan {
     }
 
     void FireballEffect::openFxStudioInBrowser() {
+        if (!m_bridgeRunning.load()) {
+            startBridgeServer();
+        }
         constexpr wchar_t kStudioPage[] = L"MabiFireballFXStudio_Standalone.html";
         if (g_kanan == nullptr) {
             return;
@@ -1310,11 +1338,11 @@ namespace kanan {
             }
         }
 
+        const int prevReady = m_readyPresetCount;
         m_readyPresetCount = ready;
         m_presetsVerified = true;
         m_lastVerifyMs = GetTickCount64();
 
-        // If selected preset isn't verified yet, fall back gracefully only if another preset IS verified?
         // Keep user's saved selection intact so async pack completion activates it cleanly!
         char buf[224];
         if (m_hasExternalBundle) {
@@ -1326,7 +1354,9 @@ namespace kanan {
                 ready, m_presets.size());
         }
         m_statusText = buf;
-        log("[FireballEffect] %s", m_statusText.c_str());
+        if (logMissing || ready != prevReady || m_verifyRetryCount >= 15) {
+            log("[FireballEffect] %s", m_statusText.c_str());
+        }
 
         {
             std::lock_guard<std::mutex> lk(m_bridgeMutex);
@@ -1562,7 +1592,7 @@ namespace kanan {
 
     void FireballEffect::handlePlay(void* ep, uint32_t idx, uint32_t time, bool restart, bool flag) {
         auto orig = reinterpret_cast<EffPlayerPlayFn>(m_playHook->getOriginal());
-        if (g_inHook || ep == nullptr || !m_exportsReady) {
+        if (g_inHook || ep == nullptr || !m_exportsReady || (!m_isEnabled && !m_everAppliedCustomCast)) {
             orig(ep, idx, time, restart, flag);
             return;
         }
@@ -1648,6 +1678,9 @@ namespace kanan {
             ScopedEslStringW eslDesired(desiredName);
             void* desiredType = g_effMgrGetEmitterType(effMgr, eslDesired.ptr());
             if (desiredType != nullptr) {
+                if (applyCustom) {
+                    m_everAppliedCustomCast = true;
+                }
                 void* oldType = *reinterpret_cast<void**>(unit + 0x00);
                 if (oldType != desiredType) {
                     void* oldPrim = *reinterpret_cast<void**>(unit + 0x04);
@@ -1709,12 +1742,12 @@ namespace kanan {
             return false;
         }
 
-        if (m_exportsReady && (!m_manifestLoaded || (m_isEnabled && (!m_presetsVerified || m_forceReinject)))) {
+        if (m_exportsReady && m_isEnabled && (!m_manifestLoaded || !m_presetsVerified || m_forceReinject)) {
             ensureAssetsInjected();
         }
 
         // Re-verify periodically if any built-in MabiPro pack presets were still loading asynchronously at startup!
-        if (m_exportsReady && m_presetsVerified &&
+        if (m_exportsReady && m_isEnabled && m_presetsVerified &&
             m_readyPresetCount < static_cast<int>(m_presets.size()) &&
             m_verifyRetryCount < 15)
         {

@@ -1386,6 +1386,8 @@ namespace kanan {
             float offsetX{ 0.0f };
             float offsetY{ 0.0f };
             bool additive{ false };
+            bool behind{ false };
+            bool critOnly{ false };
         };
 
         struct SkinMetadata {
@@ -1428,6 +1430,7 @@ namespace kanan {
             AtlasSprite burstCustom;
             DecoSpec frontDeco;
             DecoSpec backDeco;
+            DecoSpec behindDeco;
 
             IDirect3DTexture9* texture{ nullptr };
             int atlasWidth{ 0 };
@@ -2740,15 +2743,16 @@ namespace kanan {
             "1) HORIZONTAL PNG/DDS STRIP (easiest — 10 equal-width cells for 0-9):\r\n"
             "   Files: normal.png (and optional crit.png, pet.png, incoming.png,\r\n"
             "          mana_shield.png, dot.png, other.png, crit_burst.png,\r\n"
-            "          front_deco.png, back_deco.png)\r\n"
+            "          front_deco.png, back_deco.png, behind_deco.png)\r\n"
             "   (Works with zero skin.json! Optional skin.json adds custom animations/offsets.)\r\n"
             "   {\r\n"
             "     \"name\": \"My Strip Skin\",\r\n"
             "     \"type\": \"strip\",\r\n"
             "     \"normal\": \"normal.png\",\r\n"
             "     \"crit\": \"crit.png\",\r\n"
-            "     \"frontDeco\": { \"file\": \"front_deco.png\", \"offsetX\": 8, \"offsetY\": 6 },\r\n"
-            "     \"backDeco\":  { \"file\": \"back_deco.png\",  \"offsetX\": 4, \"offsetY\": 3 },\r\n"
+            "     \"frontDeco\":  { \"file\": \"front_deco.png\",  \"scale\": 0.92, \"offsetX\": 8, \"offsetY\": 6, \"behind\": false, \"critOnly\": false },\r\n"
+            "     \"backDeco\":   { \"file\": \"back_deco.png\",   \"scale\": 0.92, \"offsetX\": 4, \"offsetY\": 3, \"behind\": false, \"critOnly\": false },\r\n"
+            "     \"behindDeco\": { \"file\": \"behind_deco.png\", \"scale\": 1.65, \"offsetX\": 0, \"offsetY\": 0, \"behind\": true,  \"critOnly\": true },\r\n"
             "     \"glyphs\": \"0123456789\",\r\n"
             "     \"animation\": \"pop_bounce\",\r\n"
             "     \"firstDigitScale\": 1.15\r\n"
@@ -2756,7 +2760,7 @@ namespace kanan {
             "\r\n"
             "2) LOOSE DIGIT PNGs (one digit per file — zero pixel measurements needed):\r\n"
             "   Files: normal/0.png .. 9.png (plus optional comma.png, dot.png, K.png, M.png)\r\n"
-            "          crit/0.png .. 9.png, crit_burst.png, front_deco.png, back_deco.png\r\n"
+            "          crit/0.png .. 9.png, crit_burst.png, front_deco.png, back_deco.png, behind_deco.png\r\n"
             "   (Works automatically even without skin.json!)\r\n"
             "\r\n"
             "3) CUSTOM FONT (.ttf / .otf):\r\n"
@@ -2822,6 +2826,7 @@ namespace kanan {
         bool pendingAtlasRebuild{ true };
         bool pendingCatalogRescan{ false };
         bool retriedNativeDds{ false };
+        bool uiOpened{ false };
         string uiStatus;
 
         // Scaling & transition tracking
@@ -2849,6 +2854,7 @@ namespace kanan {
         atomic<bool> bridgeStop{ false };
         atomic<bool> bridgeRunning{ false };
         atomic<bool> hasPendingBridgeImport{ false };
+        HANDLE bridgeOwnerEvent{ nullptr };
         uintptr_t bridgeListenSock{ ~uintptr_t(0) };
         thread bridgeThread;
         mutex bridgeMutex;
@@ -2885,6 +2891,20 @@ namespace kanan {
 
         void startBridgeServer() {
             if (bridgeRunning.load()) return;
+            if (bridgeThread.joinable()) {
+                bridgeThread.join();
+            }
+            if (bridgeOwnerEvent == nullptr) {
+                HANDLE ev = CreateEventW(nullptr, TRUE, FALSE, L"Local\\KananMabiPro_Bridge_DamageSkins_47392");
+                if (ev != nullptr) {
+                    if (GetLastError() == ERROR_ALREADY_EXISTS) {
+                        CloseHandle(ev);
+                        log("[DamageSkins] Studio bridge port %u already owned by another client; skipping duplicate listener.", kBridgePort);
+                        return;
+                    }
+                    bridgeOwnerEvent = ev;
+                }
+            }
             bridgeStop.store(false);
             bridgeThread = thread([this]() { bridgeServerLoop(); });
         }
@@ -2899,22 +2919,32 @@ namespace kanan {
                 bridgeThread.join();
             }
             bridgeRunning.store(false);
+            if (bridgeOwnerEvent != nullptr) {
+                CloseHandle(bridgeOwnerEvent);
+                bridgeOwnerEvent = nullptr;
+            }
         }
 
         void bridgeServerLoop() {
+            auto releaseOwner = [this]() {
+                if (bridgeOwnerEvent != nullptr) {
+                    CloseHandle(bridgeOwnerEvent);
+                    bridgeOwnerEvent = nullptr;
+                }
+            };
+
             WSADATA wsa{};
             if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) {
+                releaseOwner();
                 return;
             }
 
             SOCKET s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
             if (s == INVALID_SOCKET) {
                 WSACleanup();
+                releaseOwner();
                 return;
             }
-
-            BOOL reuse = TRUE;
-            setsockopt(s, SOL_SOCKET, SO_REUSEADDR, (const char*)&reuse, sizeof(reuse));
 
             sockaddr_in addr{};
             addr.sin_family = AF_INET;
@@ -2925,6 +2955,7 @@ namespace kanan {
                 log("[DamageSkins] Could not bind Studio bridge port %u (err %d)", kBridgePort, WSAGetLastError());
                 closesocket(s);
                 WSACleanup();
+                releaseOwner();
                 return;
             }
 
@@ -3775,13 +3806,17 @@ namespace kanan {
                 }
             }
 
-            // Front / Back Decorations (auto-detect front_deco.png / back_deco.png OR configure via frontDeco/backDeco)
-            auto loadCustomDeco = [&](const char* jsonKey, const char* defaultPng, const char* defaultDds, DecoSpec& dst) {
+            // Front / Back / Behind Decorations (auto-detect front_deco / back_deco / behind_deco OR configure via JSON)
+            auto loadCustomDeco = [&](const char* jsonKey, const char* defaultPng, const char* defaultDds,
+                DecoSpec& dst, bool defaultBehind, float defaultScale)
+            {
                 string file;
                 int rx = 0, ry = 0, rw = 0, rh = 0;
-                float scaleMul = 0.92f;
+                float scaleMul = defaultScale;
                 float offX = 0.0f, offY = 0.0f;
                 bool additive = false;
+                bool behind = defaultBehind;
+                bool critOnly = false;
 
                 if (jsonHas(j, jsonKey)) {
                     if (j[jsonKey].is_string()) {
@@ -3794,10 +3829,12 @@ namespace kanan {
                         if (jsonHas(obj, "y") && obj["y"].is_number_integer()) ry = obj["y"].get<int>();
                         if (jsonHas(obj, "width") && obj["width"].is_number_integer()) rw = obj["width"].get<int>();
                         if (jsonHas(obj, "height") && obj["height"].is_number_integer()) rh = obj["height"].get<int>();
-                        if (jsonHas(obj, "scale") && obj["scale"].is_number()) scaleMul = clamp(obj["scale"].get<float>(), 0.2f, 3.0f);
-                        if (jsonHas(obj, "offsetX") && obj["offsetX"].is_number()) offX = clamp(obj["offsetX"].get<float>(), -128.0f, 128.0f);
-                        if (jsonHas(obj, "offsetY") && obj["offsetY"].is_number()) offY = clamp(obj["offsetY"].get<float>(), -128.0f, 128.0f);
+                        if (jsonHas(obj, "scale") && obj["scale"].is_number()) scaleMul = clamp(obj["scale"].get<float>(), 0.15f, 4.0f);
+                        if (jsonHas(obj, "offsetX") && obj["offsetX"].is_number()) offX = clamp(obj["offsetX"].get<float>(), -512.0f, 512.0f);
+                        if (jsonHas(obj, "offsetY") && obj["offsetY"].is_number()) offY = clamp(obj["offsetY"].get<float>(), -512.0f, 512.0f);
                         if (jsonHas(obj, "additive") && obj["additive"].is_boolean()) additive = obj["additive"].get<bool>();
+                        if (jsonHas(obj, "behind") && obj["behind"].is_boolean()) behind = obj["behind"].get<bool>();
+                        if (jsonHas(obj, "critOnly") && obj["critOnly"].is_boolean()) critOnly = obj["critOnly"].get<bool>();
                     }
                 }
                 else if (src.exists(defaultPng)) {
@@ -3819,11 +3856,14 @@ namespace kanan {
                     dst.offsetX = offX;
                     dst.offsetY = offY;
                     dst.additive = additive;
+                    dst.behind = behind;
+                    dst.critOnly = critOnly;
                 }
             };
 
-            loadCustomDeco("frontDeco", "front_deco.png", "front_deco.dds", out.frontDeco);
-            loadCustomDeco("backDeco", "back_deco.png", "back_deco.dds", out.backDeco);
+            loadCustomDeco("frontDeco", "front_deco.png", "front_deco.dds", out.frontDeco, false, 0.92f);
+            loadCustomDeco("backDeco", "back_deco.png", "back_deco.dds", out.backDeco, false, 0.92f);
+            loadCustomDeco("behindDeco", "behind_deco.png", "behind_deco.dds", out.behindDeco, true, 1.65f);
 
             if (meta.kind == SkinKind::CustomFont) {
                 int fontSize = clamp(j.value("fontSize", 72), 24, 128);
@@ -4534,8 +4574,63 @@ namespace kanan {
                 }
             }
 
-            // 2) Shadow + Outline pass (drawn behind all fills so tight overlapping kerning looks super clean!)
+            // Shared helper for Left (0), Right (1), and Center/Behind (2) decorations
             const uint8_t aByte = (uint8_t)clamp((int)lroundf(alpha * 255.0f), 0, 255);
+            const bool hasAnyDeco = showDecorations &&
+                (activeSkin.frontDeco.sprite.valid || activeSkin.backDeco.sprite.valid || activeSkin.behindDeco.sprite.valid);
+            const float decoScale = uiScale * animScale * pal.scaleMul;
+            const float digitTopY = baselineY - gs.baseHeight * totalScale;
+            const ImU32 decoCol = IM_COL32(255, 255, 255, aByte);
+
+            auto drawDecoPass = [&](bool behindPass) {
+                if (!hasAnyDeco) return;
+                auto drawOne = [&](const DecoSpec& deco, int anchor) {
+                    if (!deco.sprite.valid || deco.behind != behindPass) return;
+                    if (deco.critOnly && !p.isCrit) return;
+                    const float dw = deco.inGameW * decoScale;
+                    const float dh = deco.inGameH * decoScale;
+                    float dxPos = 0.0f;
+                    float dyPos = 0.0f;
+                    if (anchor == 2) { // Center / Behind
+                        dxPos = centerX - dw * 0.5f + deco.offsetX * decoScale;
+                        dyPos = centerY - dh * 0.5f + deco.offsetY * decoScale;
+                    }
+                    else if (anchor == 1) { // Right (backDeco)
+                        dxPos = startX + totalW + deco.offsetX * decoScale;
+                        dyPos = digitTopY + deco.offsetY * decoScale;
+                    }
+                    else { // Left (frontDeco)
+                        dxPos = startX - dw + deco.offsetX * decoScale;
+                        dyPos = digitTopY + deco.offsetY * decoScale;
+                    }
+
+                    if (deco.additive && dev != nullptr) {
+                        dl->AddCallback(setAdditiveBlendCallback, (void*)dev, 0);
+                    }
+                    drawSpriteGradient3(dl, activeSkin.texture, deco.sprite,
+                        dxPos, dyPos, dw, dh,
+                        pivot, cosR, sinR, decoCol, decoCol, decoCol, false);
+                    if (deco.additive && dev != nullptr) {
+                        dl->AddCallback(ImDrawCallback_ResetRenderState, nullptr);
+                    }
+                };
+
+                if (behindPass) {
+                    drawOne(activeSkin.behindDeco, 2);
+                    drawOne(activeSkin.frontDeco, 0);
+                    drawOne(activeSkin.backDeco, 1);
+                }
+                else {
+                    drawOne(activeSkin.frontDeco, 0);
+                    drawOne(activeSkin.backDeco, 1);
+                    drawOne(activeSkin.behindDeco, 2);
+                }
+            };
+
+            // 1b) Behind-digit decorations (behind_deco.png and any side icon marked behind: true)
+            drawDecoPass(true);
+
+            // 2) Shadow + Outline pass (drawn behind all fills so tight overlapping kerning looks super clean!)
             const ImU32 shadowCol = IM_COL32(0, 0, 0, (uint8_t)clamp((int)lroundf(alpha * activeSkin.shadowAlpha * 255.0f), 0, 255));
             const ImU32 outlineCol = makeImCol(pal.outlineRgb, aByte);
 
@@ -4594,35 +4689,8 @@ namespace kanan {
                 dl->AddCallback(ImDrawCallback_ResetRenderState, nullptr);
             }
 
-            // 3b) Optional Front / Back Decorations (Official Mabi <Decoration> & custom front_deco / back_deco)
-            if (showDecorations && (activeSkin.frontDeco.sprite.valid || activeSkin.backDeco.sprite.valid)) {
-                const float decoScale = uiScale * animScale * pal.scaleMul;
-                const float digitTopY = baselineY - gs.baseHeight * totalScale;
-                const ImU32 decoCol = IM_COL32(255, 255, 255, aByte);
-
-                auto drawDeco = [&](const DecoSpec& deco, bool isBack) {
-                    if (!deco.sprite.valid) return;
-                    const float dw = deco.inGameW * decoScale;
-                    const float dh = deco.inGameH * decoScale;
-                    const float dxPos = isBack
-                        ? (startX + totalW + deco.offsetX * decoScale)
-                        : (startX - dw + deco.offsetX * decoScale);
-                    const float dyPos = digitTopY + deco.offsetY * decoScale;
-
-                    if (deco.additive && dev != nullptr) {
-                        dl->AddCallback(setAdditiveBlendCallback, (void*)dev, 0);
-                    }
-                    drawSpriteGradient3(dl, activeSkin.texture, deco.sprite,
-                        dxPos, dyPos, dw, dh,
-                        pivot, cosR, sinR, decoCol, decoCol, decoCol, false);
-                    if (deco.additive && dev != nullptr) {
-                        dl->AddCallback(ImDrawCallback_ResetRenderState, nullptr);
-                    }
-                };
-
-                drawDeco(activeSkin.frontDeco, false);
-                drawDeco(activeSkin.backDeco, true);
-            }
+            // 3b) Front-layered Decorations (Official Mabi <Decoration> & custom decos with behind: false)
+            drawDecoPass(false);
 
             // 4) Extra Combat Label (Finish / One Shot Finish / First Attack / Clean Hit / Last Blow / skin CRITICAL badge)
             if (showExtraLabels && !activeSkin.labelFont.glyphs.empty()) {
@@ -4739,11 +4807,23 @@ namespace kanan {
                 return;
             }
 
-            // Rebuild atlas if device changed or hasn't been built yet (safe here BEFORE emitting any draw cmds)
-            if (dev != device || activeSkin.texture == nullptr) {
-                if (dev != device) {
-                    activeSkin.releaseTexture();
-                    device = dev;
+            if (dev != device) {
+                activeSkin.releaseTexture();
+                device = dev;
+                if (isEnabled || uiOpened) {
+                    pendingAtlasRebuild = true;
+                }
+            }
+
+            // Defer ESL pack reads and D3D9 atlas allocation while Damage Skins is disabled.
+            if (!isEnabled) {
+                return;
+            }
+
+            // Rebuild atlas if it hasn't been built yet (safe here BEFORE emitting any draw cmds)
+            if (activeSkin.texture == nullptr) {
+                if (!catalogScanned) {
+                    scanCatalog();
                 }
                 rebuildAtlas(dev);
             }
@@ -4756,7 +4836,7 @@ namespace kanan {
                 pendingAtlasRebuild = true;
             }
 
-            if (!isEnabled || activeSkin.texture == nullptr) {
+            if (activeSkin.texture == nullptr) {
                 return;
             }
 
@@ -4899,7 +4979,7 @@ namespace kanan {
                 pendingAtlasRebuild = true;
             }
 
-            if (!pendingAtlasRebuild && !pendingCatalogRescan) {
+            if ((!isEnabled && !uiOpened) || (!pendingAtlasRebuild && !pendingCatalogRescan)) {
                 return;
             }
 
@@ -4986,6 +5066,9 @@ namespace kanan {
         }
 
         void openSkinStudioInBrowser() {
+            if (!bridgeRunning.load()) {
+                startBridgeServer();
+            }
             constexpr wchar_t kStudioPage[] = L"MabiDamageSkinStudio_Standalone.html";
             vector<fs::path> searchDirs;
 
@@ -5144,13 +5227,20 @@ namespace kanan {
         }
 
         void onUI() {
+            uiOpened = true;
             if (!catalogScanned) {
                 scanCatalog();
+            }
+            if (activeSkin.texture == nullptr) {
+                pendingAtlasRebuild = true;
             }
 
             if (ImGui::Checkbox("Enable Damage Skins", &isEnabled)) {
                 if (!isEnabled) {
                     clearLivePopups();
+                }
+                else if (activeSkin.texture == nullptr) {
+                    pendingAtlasRebuild = true;
                 }
             }
 

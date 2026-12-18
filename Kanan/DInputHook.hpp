@@ -38,7 +38,7 @@ namespace kanan {
         }
 
         auto isValid() const {
-            return m_getDeviceDataHook->isValid();
+            return m_getDeviceDataHook != nullptr && m_getDeviceDataHook->isValid();
         }
 
         DInputHook& operator=(const DInputHook& other) = delete;
@@ -48,6 +48,7 @@ namespace kanan {
         HWND m_wnd;
 
         std::unique_ptr<FunctionHook> m_getDeviceDataHook;
+        std::unique_ptr<FunctionHook> m_setCooperativeLevelHook;
 
         std::vector<DIDEVICEOBJECTDATA> m_deviceObjectData;
 
@@ -59,5 +60,6 @@ namespace kanan {
         bool hook();
 
         static HRESULT WINAPI getDeviceData(IDirectInputDevice* device, DWORD size, LPDIDEVICEOBJECTDATA data, LPDWORD numElements, DWORD flags);
+        static HRESULT WINAPI setCooperativeLevel(IDirectInputDevice* device, HWND hwnd, DWORD flags);
     };
 }

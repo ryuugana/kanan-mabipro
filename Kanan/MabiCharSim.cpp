@@ -1046,6 +1046,9 @@ namespace kanan {
     }
 
     bool MabiCharSim::open(wstring& error) {
+        if (!m_serverRunning.load()) {
+            startServer();
+        }
         auto path = pagePath();
         if (path.empty()) {
             error = L"MabiCharSim_Standalone.html wasn't found. Put it in your Mabinogi folder.";
@@ -1067,6 +1070,20 @@ namespace kanan {
 
     void MabiCharSim::startServer() {
         if (m_serverRunning.load()) return;
+        if (m_serverThread.joinable()) {
+            m_serverThread.join();
+        }
+        if (m_ownerEvent == nullptr) {
+            HANDLE ev = CreateEventW(nullptr, TRUE, FALSE, L"Local\\KananMabiPro_Bridge_CharSim_47391");
+            if (ev != nullptr) {
+                if (GetLastError() == ERROR_ALREADY_EXISTS) {
+                    CloseHandle(ev);
+                    log("[MabiCharSim] Loopback port %u already owned by another client; skipping duplicate listener.", SIM_PORT);
+                    return;
+                }
+                m_ownerEvent = ev;
+            }
+        }
         m_stop.store(false);
         m_serverThread = thread([this]() { serverLoop(); });
     }
@@ -1081,23 +1098,33 @@ namespace kanan {
             m_serverThread.join();
         }
         m_serverRunning.store(false);
+        if (m_ownerEvent != nullptr) {
+            CloseHandle(static_cast<HANDLE>(m_ownerEvent));
+            m_ownerEvent = nullptr;
+        }
     }
 
     void MabiCharSim::serverLoop() {
+        auto releaseOwner = [this]() {
+            if (m_ownerEvent != nullptr) {
+                CloseHandle(static_cast<HANDLE>(m_ownerEvent));
+                m_ownerEvent = nullptr;
+            }
+        };
+
         WSADATA wsa{};
         if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) {
             log("[MabiCharSim] WSAStartup failed");
+            releaseOwner();
             return;
         }
 
         SOCKET s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
         if (s == INVALID_SOCKET) {
             WSACleanup();
+            releaseOwner();
             return;
         }
-
-        BOOL reuse = TRUE;
-        setsockopt(s, SOL_SOCKET, SO_REUSEADDR, (const char*)&reuse, sizeof(reuse));
 
         sockaddr_in addr{};
         addr.sin_family = AF_INET;
@@ -1108,6 +1135,7 @@ namespace kanan {
             log("[MabiCharSim] Could not bind loopback port %u (err %d)", SIM_PORT, WSAGetLastError());
             closesocket(s);
             WSACleanup();
+            releaseOwner();
             return;
         }
 
