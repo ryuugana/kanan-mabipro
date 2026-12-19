@@ -528,7 +528,8 @@
       },
       {
         "location": "Renderer2.dll",
-        "pattern": "0F 84 ? ? ? ? EB 03 8B 45 F0",
+        "pattern": "84 C9 0F 84 ? ? ? ? EB 03 8B 45 F0",
+        "offset": 2,
         "patch": "90 E9"
       }
     ]
