@@ -593,9 +593,8 @@ namespace kanan {
     void EntityHP::updateScales() {
         auto now = GetTickCount();
 
-        // Checked often so a size change in game is picked up quickly; the cached label positions
-        // are in the old scale's pixels, so they must not be drawn against a new scale.
-        if (m_scaleTick != 0 && now - m_scaleTick < 250) {
+        // Poll once a second so a size change in game is picked up without frequent registry queries.
+        if (m_scaleTick != 0 && now - m_scaleTick < 1000) {
             return;
         }
 
@@ -604,7 +603,8 @@ namespace kanan {
         auto newInterface = 1.0f;
         auto newTag = 1.0f;
 
-        if (GetModuleHandleA("Bexon.dll") == nullptr) {
+        static const bool hasBexon = (GetModuleHandleA("Bexon.dll") != nullptr);
+        if (!hasBexon) {
             newInterface = newTag = UIScale::current();
         }
         else {
@@ -632,6 +632,7 @@ namespace kanan {
 
             m_labels.clear();
             m_balloons.clear();
+            m_hasOverlayData.store(false, memory_order_relaxed);
         }
 
         m_interfaceScale = newInterface;
@@ -640,10 +641,12 @@ namespace kanan {
 
     void EntityHP::onFrame() {
         if (!m_isEnabled) {
-            scoped_lock<mutex> _{ m_labelsMutex };
+            if (m_hasOverlayData.exchange(false, memory_order_acq_rel)) {
+                scoped_lock<mutex> _{ m_labelsMutex };
 
-            m_labels.clear();
-            m_balloons.clear();
+                m_labels.clear();
+                m_balloons.clear();
+            }
             return;
         }
 
@@ -703,10 +706,12 @@ namespace kanan {
 
         // In-game labels are drawn by the client, during the character updates.
         if (m_mode == MODE_IN_GAME && m_canDrawInGame) {
-            scoped_lock<mutex> _{ m_labelsMutex };
+            if (m_hasOverlayData.exchange(false, memory_order_acq_rel)) {
+                scoped_lock<mutex> _{ m_labelsMutex };
 
-            m_labels.clear();
-            m_balloons.clear();
+                m_labels.clear();
+                m_balloons.clear();
+            }
             return;
         }
 
@@ -716,7 +721,6 @@ namespace kanan {
         auto now = GetTickCount();
         // Name tag positions (and the height above them) are in the name tags' scaled pixels.
         auto scale = m_tagScale;
-        char text[64];
 
         // What hides labels, in real pixels: open interface windows (whose rects are in the interface's
         // layout pixels, scaled by the interface size) and chat balloons (in the name tags' pixels,
@@ -808,10 +812,26 @@ namespace kanan {
                 continue;
             }
 
-            formatLabel(label.life, label.lifeMax, text, sizeof(text));
+            if (!label.textValid ||
+                label.cachedLife != label.life ||
+                label.cachedLifeMax != label.lifeMax ||
+                label.cachedFontSize != m_fontSize ||
+                label.cachedDecimals != m_decimals ||
+                label.cachedShowMax != m_showMax)
+            {
+                formatLabel(label.life, label.lifeMax, label.cachedText, sizeof(label.cachedText));
+                label.cachedSize = font->CalcTextSizeA(m_fontSize, FLT_MAX, 0.0f, label.cachedText);
+                label.cachedLife = label.life;
+                label.cachedLifeMax = label.lifeMax;
+                label.cachedFontSize = m_fontSize;
+                label.cachedDecimals = m_decimals;
+                label.cachedShowMax = m_showMax;
+                label.textValid = true;
+            }
 
+            const char* text = label.cachedText;
             auto color = labelColor(label.life, label.lifeMax);
-            auto size = font->CalcTextSizeA(m_fontSize, FLT_MAX, 0.0f, text);
+            auto size = label.cachedSize;
             ImVec2 pos{ x - size.x / 2.0f, y - m_offsetY * scale - size.y };
 
             // Draws the label, optionally clipped to a rectangle (for the parts not behind a window).
@@ -999,6 +1019,7 @@ namespace kanan {
 
             m_balloons[character] = Balloon{ (float)balloon[0], (float)balloon[1], (float)balloon[2], (float)balloon[3],
                 GetTickCount() };
+            m_hasOverlayData.store(true, memory_order_relaxed);
         }
 
         if (m_debugLog) {
@@ -1038,6 +1059,12 @@ namespace kanan {
 
         scoped_lock<mutex> _{ m_labelsMutex };
 
-        m_labels[character] = Label{ tag.x, tag.y, tag.life, tag.lifeMax, GetTickCount() };
+        auto& lbl = m_labels[character];
+        lbl.x = tag.x;
+        lbl.y = tag.y;
+        lbl.life = tag.life;
+        lbl.lifeMax = tag.lifeMax;
+        lbl.tick = GetTickCount();
+        m_hasOverlayData.store(true, memory_order_relaxed);
     }
 }

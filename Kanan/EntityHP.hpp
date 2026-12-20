@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <cstdint>
 #include <memory>
 #include <mutex>
@@ -33,11 +34,20 @@ namespace kanan {
 
     private:
         struct Label {
-            float x;
-            float y;
-            float life;
-            float lifeMax;
-            DWORD tick;
+            float x{ 0.0f };
+            float y{ 0.0f };
+            float life{ 0.0f };
+            float lifeMax{ 0.0f };
+            DWORD tick{ 0 };
+            // Cached formatted text and measured size so stationary HP values skip snprintf + CalcTextSizeA.
+            bool textValid{ false };
+            float cachedLife{ 0.0f };
+            float cachedLifeMax{ 0.0f };
+            float cachedFontSize{ 0.0f };
+            int cachedDecimals{ -1 };
+            bool cachedShowMax{ false };
+            ImVec2 cachedSize{ 0.0f, 0.0f };
+            char cachedText[64]{};
         };
 
         bool m_isEnabled;
@@ -105,6 +115,7 @@ namespace kanan {
         };
 
         std::mutex m_labelsMutex;
+        std::atomic<bool> m_hasOverlayData{ false };
         std::unordered_map<uintptr_t, Label> m_labels;
         std::unordered_map<uintptr_t, Balloon> m_balloons;
         std::unordered_map<uintptr_t, BalloonRaw> m_balloonDebug;
