@@ -4078,12 +4078,13 @@ namespace kanan {
 
         void updateBexonScales() {
             DWORD now = GetTickCount();
-            if (lastScaleTick != 0 && now - lastScaleTick < 250) {
+            if (lastScaleTick != 0 && now - lastScaleTick < 1000) {
                 return;
             }
             lastScaleTick = now == 0 ? 1 : now;
 
-            if (GetModuleHandleA("Bexon.dll") == nullptr) {
+            static const bool hasBexon = (GetModuleHandleA("Bexon.dll") != nullptr);
+            if (!hasBexon) {
                 interfaceScale = overlayScale = UIScale::current();
                 return;
             }
