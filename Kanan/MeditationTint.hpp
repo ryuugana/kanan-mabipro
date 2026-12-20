@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <cstdint>
 #include <mutex>
 #include <unordered_map>
@@ -47,7 +48,9 @@ namespace kanan {
         // Keyed by the character's render entry, which owns the color.
         std::unordered_map<uintptr_t, CharacterColor> m_characters;
         // How many of them are tinted.
-        size_t m_tintedCount{ 0 };
+        std::atomic<size_t> m_tintedCount{ 0 };
+        // How many of them currently show the Meditation condition icon.
+        std::atomic<size_t> m_shownCondCount{ 0 };
         // Hooked render entry vtables and the original color setter of each.
         std::unordered_map<uintptr_t, uintptr_t> m_originalSetColor;
         // Render entries whose condition icons show the Meditation condition.
