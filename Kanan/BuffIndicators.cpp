@@ -13,6 +13,7 @@
 #include <Scan.hpp>
 
 #include "BuffIndicators.hpp"
+#include "CharacterHook.hpp"
 #include "GroundDrawing.hpp"
 #include "Kanan.hpp"
 #include "Log.hpp"
@@ -25,6 +26,7 @@ namespace kanan {
         constexpr uintptr_t characterParameterSlot = 0x50;
         constexpr uintptr_t characterSkillMgr = 0x90;
         constexpr uintptr_t characterConditionMgrSlot = 0xA8;
+        constexpr uintptr_t characterRenderEntryOffset = 0x198;
         constexpr uintptr_t inventoryOwnerOffset = 0x28;
         constexpr uintptr_t actionOwnerOffset = 0x40;
 
@@ -49,8 +51,23 @@ namespace kanan {
         // Magic Shields (Fire/Ice/Lightning/Natural) duration offset in SSkillLevelDesc (Var5, ms).
         constexpr uintptr_t magicShieldDurationOffset = 0xEC;
 
-        // Cooking skill ID (used as fallback icon for food buffs if a food DDS fails to load).
+        // Tracked special skill IDs.
         constexpr uint16_t cookingSkillId = 10020;
+        constexpr uint16_t restorationSkillId = 30001; // Healing_Alpha (CSkillHealing)
+        constexpr uint16_t hailstormSkillId = 30307;   // Hailstorm (CSkillBlizzardStrike)
+
+        // Client-only overhead condition icon for Restoration (ID 163, after Meditation=161, Chain Cylinder=162).
+        constexpr uint32_t restorationConditionId = 163;
+        constexpr CustomConditionSpec restorationConditionSpec{
+            restorationConditionId,
+            "Restoration",
+            "Restoration",
+            L"data/db/CharacterCondition_Restoration.xml",
+            "data/gfx/image/gui_condition_restoration.dds",
+            L"data/gfx/image/gui_icon_skill_002.dds",
+            2, 6,
+            true
+        };
 
         // Number of conditions the client tracks (IDs 0..160).
         constexpr uint32_t conditionCount = 161;
@@ -81,6 +98,14 @@ namespace kanan {
             void* state;
         };
 
+        // mint::CMessage POD layout (12 bytes, verified in MintD/Mint.dll).
+        struct MintMessage {
+            void* vftable;
+            uint32_t readingOffset;
+            void* data;
+        };
+        static_assert(sizeof(MintMessage) == 12, "mint::CMessage must be 12 bytes");
+
         using StringFromTextFn = EslString*(__thiscall*)(EslString* self, const wchar_t* text);
         using StringFreeFn = void(__thiscall*)(EslString* self);
         using StringContentFn = const wchar_t*(__thiscall*)(const void* self);
@@ -96,6 +121,9 @@ namespace kanan {
         using IsTurnedOnFn = bool(__thiscall*)(void* skillMgr, uint16_t skillId);
         using FindSkillFn = void*(__thiscall*)(void* skillMgr, uint16_t skillId);
         using GetCurrentSkillFn = uint16_t(__thiscall*)(void* skillMgr, int alternative);
+        using GetSkillProgressFn = int(__thiscall*)(void* skillMgr, uint16_t skillId);
+        using GetStackLimitTimeFn = uint64_t(__thiscall*)(void* skillMgr, int alternative);
+        using GetGlobalTimeFn = uint64_t(__cdecl*)();
         using SkillHandlerMgrFn = void*(__cdecl*)();
         using FindHandlerFn = void*(__thiscall*)(void* mgr, uint16_t skillId);
         using LevelDescFn = const void*(__thiscall*)(void* handler, SkillContext* ctx);
@@ -105,6 +133,7 @@ namespace kanan {
         using FindSkillDescFn = const void*(__thiscall*)(void* mgr, uint16_t skillId, uint32_t race);
 
         using RaceTypeFn = uint32_t(__thiscall*)(void* parameter);
+        using ParamBoolFn = bool(__thiscall*)(const void* parameter);
         using ParamU16Fn = uint16_t(__thiscall*)(void* parameter);
         using ParamI16Fn = int16_t(__thiscall*)(void* parameter);
         using ParamFloatFn = float(__thiscall*)(void* parameter);
@@ -112,6 +141,11 @@ namespace kanan {
         using FeatureIsEnableFn = bool(__thiscall*)(void* mgr, uint32_t feature);
 
         using SkillDurationFn = uint32_t(__thiscall*)(void* handler, SkillContext* ctx);
+        using HailstormPrepareTimeFn = uint64_t(__thiscall*)(void* handler, SkillContext* ctx);
+        using HailstormPhaseFn = uint8_t(__thiscall*)(void* handler, SkillContext* ctx);
+        using MsgReadU64Fn = uint64_t(__thiscall*)(MintMessage* msg);
+        using GetObjectIdFn = uint64_t(__thiscall*)(const void* obj);
+        using HealingOnProcessingFn = void(__thiscall*)(void* handler, SkillContext* ctx, MintMessage msg);
 
         using ItemGetClassIdFn = uint32_t(__thiscall*)(const void* item);
         using ItemGetQualityFn = int32_t(__thiscall*)(const void* item);
@@ -136,6 +170,9 @@ namespace kanan {
             IsTurnedOnFn isTurnedOn{ nullptr };
             FindSkillFn findSkill{ nullptr };
             GetCurrentSkillFn getCurrentSkill{ nullptr };
+            GetSkillProgressFn getSkillProgress{ nullptr };
+            GetStackLimitTimeFn getStackLimitTime{ nullptr };
+            GetGlobalTimeFn getGlobalTime{ nullptr };
             SkillHandlerMgrFn skillHandlerMgr{ nullptr };
             FindHandlerFn findHandler{ nullptr };
             LevelDescFn getLevelDesc{ nullptr };
@@ -145,6 +182,7 @@ namespace kanan {
             FindSkillDescFn findSkillDesc{ nullptr };
 
             RaceTypeFn raceType{ nullptr };
+            ParamBoolFn isStatusDead{ nullptr };
             ParamU16Fn getRebirthCount{ nullptr };
             ParamU16Fn getAppearanceAge{ nullptr };
             ParamU16Fn getAge{ nullptr };
@@ -173,6 +211,12 @@ namespace kanan {
             SkillDurationFn durFinalShot{ nullptr };
             SkillDurationFn durWindGuard{ nullptr };
             SkillDurationFn durDemigod{ nullptr };
+            SkillDurationFn durHailstorm{ nullptr };
+            HailstormPrepareTimeFn hailstormGetPrepareTime{ nullptr };
+            HailstormPhaseFn hailstormGetCurrentPhase{ nullptr };
+            HailstormPhaseFn hailstormGetMaxPhase{ nullptr };
+            MsgReadU64Fn msgReadU64{ nullptr };
+            GetObjectIdFn getObjectId{ nullptr };
 
             ItemGetClassIdFn itemGetClassId{ nullptr };
             ItemGetQualityFn itemGetQuality{ nullptr };
@@ -188,6 +232,7 @@ namespace kanan {
         uintptr_t g_origUseItemDefault{ 0 };
         InvPlaySoundFn g_origInvPlaySound{ nullptr };
         ActionPlaySoundFn g_origActionPlaySound{ nullptr };
+        HealingOnProcessingFn g_origHealingOnProcessing{ nullptr };
 
         constexpr auto eslStringTmpl = "?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@";
 
@@ -206,6 +251,7 @@ namespace kanan {
             { 22004, "Final Hit",         false, true,  true,  -1 },
             { 23030, "Final Shot",        false, true,  true,  -1 },
             { 23028, "Wind Guard",        false, true,  true,  -1 },
+            { hailstormSkillId, "Hailstorm", false, true, true, -1 },
             { 20013, "Berserk",           true,  false, true, 130 },
             { 20014, "Berserk",           true,  false, true, 130 },
             { 45001, "Demigod",           true,  false, true,  78 },
@@ -1043,6 +1089,18 @@ namespace kanan {
                     return g_fns.durWindGuard != nullptr ? g_fns.durWindGuard(handler, &ctx) : 0;
                 case 45001: // Demigod
                     return g_fns.durDemigod != nullptr ? g_fns.durDemigod(handler, &ctx) : 0;
+                case hailstormSkillId: // Hailstorm (Var13 seconds -> ms via _GetSkillDuration)
+                    if (g_fns.durHailstorm != nullptr) {
+                        return g_fns.durHailstorm(handler, &ctx);
+                    }
+                    if (g_fns.getLevelDesc != nullptr) {
+                        auto level = (const uint8_t*)g_fns.getLevelDesc(handler, &ctx);
+                        if (level != nullptr) {
+                            auto sec = *(const float*)(level + skillLevelVar1Offset + 12 * 4);
+                            return sec > 0.0f ? (uint32_t)roundf(sec * 1000.0f) : 0;
+                        }
+                    }
+                    return 0;
                 case 30460: // Fire Magic Shield
                 case 30461: // Ice Magic Shield
                 case 30462: // Lightning Magic Shield
@@ -1062,6 +1120,135 @@ namespace kanan {
             __except (EXCEPTION_EXECUTE_HANDLER) {
                 return 0;
             }
+        }
+
+        static int getSkillProgressSafe(void* skillMgr, uint16_t skillId) {
+            if (skillMgr == nullptr || g_fns.getSkillProgress == nullptr) {
+                return 0;
+            }
+            __try {
+                return g_fns.getSkillProgress(skillMgr, skillId);
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER) {
+                return 0;
+            }
+        }
+
+        // ISkillMgr::SetStackLimitTime stores (GetGlobalTime() + durMs + 2000) as a latency buffer.
+        // Subtracting 2000 ms recovers the exact server-side Hailstorm stance expiry timestamp.
+        static float queryHailstormRemainingSecSafe(void* skillMgr, int alt, float maxDurSec) {
+            if (skillMgr == nullptr || g_fns.getStackLimitTime == nullptr || g_fns.getGlobalTime == nullptr) {
+                return -1.0f;
+            }
+            __try {
+                uint64_t limitTime = g_fns.getStackLimitTime(skillMgr, alt);
+                uint64_t nowMs = g_fns.getGlobalTime();
+                if (limitTime <= 2000 || nowMs == 0) {
+                    return -1.0f;
+                }
+                uint64_t expiryMs = limitTime - 2000;
+                float rem = expiryMs > nowMs ? (float)(expiryMs - nowMs) / 1000.0f : 0.0f;
+                if (maxDurSec > 0.0f) {
+                    rem = clamp(rem, 0.0f, maxDurSec);
+                }
+                return rem;
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER) {
+                return -1.0f;
+            }
+        }
+
+        static bool readHailstormChargesSafe(void* character, void* skillMgr, uint8_t& outCur, uint8_t& outMax) {
+            outCur = 0;
+            outMax = 0;
+            if (character == nullptr || skillMgr == nullptr || g_fns.findSkill == nullptr ||
+                g_fns.skillHandlerMgr == nullptr || g_fns.findHandler == nullptr ||
+                g_fns.hailstormGetPrepareTime == nullptr || g_fns.hailstormGetCurrentPhase == nullptr ||
+                g_fns.hailstormGetMaxPhase == nullptr)
+            {
+                return false;
+            }
+            __try {
+                auto state = g_fns.findSkill(skillMgr, hailstormSkillId);
+                auto handlerMgr = g_fns.skillHandlerMgr();
+                auto handler = handlerMgr != nullptr ? g_fns.findHandler(handlerMgr, hailstormSkillId) : nullptr;
+                if (state == nullptr || handler == nullptr) {
+                    return false;
+                }
+                SkillContext ctx{ character, true, state };
+                outMax = g_fns.hailstormGetMaxPhase(handler, &ctx);
+                if (getSkillProgressSafe(skillMgr, hailstormSkillId) == 2 &&
+                    g_fns.hailstormGetPrepareTime(handler, &ctx) != 0)
+                {
+                    outCur = g_fns.hailstormGetCurrentPhase(handler, &ctx);
+                }
+                return outMax > 0;
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER) {
+                return false;
+            }
+        }
+
+        static uint64_t peekMsgU64Safe(MintMessage* msg) {
+            if (msg == nullptr || msg->data == nullptr || g_fns.msgReadU64 == nullptr) {
+                return 0;
+            }
+            uint32_t savedOffset = msg->readingOffset;
+            uint64_t value = 0;
+            __try {
+                value = g_fns.msgReadU64(msg);
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER) {
+                value = 0;
+            }
+            msg->readingOffset = savedOffset;
+            return value;
+        }
+
+        static uint64_t getObjectIdSafe(const void* character) {
+            if (character == nullptr || g_fns.getObjectId == nullptr) {
+                return 0;
+            }
+            __try {
+                return g_fns.getObjectId(character);
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER) {
+                return 0;
+            }
+        }
+
+        static bool isCharacterDeadSafe(void* character) {
+            if (character == nullptr || g_fns.isStatusDead == nullptr) {
+                return false;
+            }
+            __try {
+                auto param = parameterOf(character);
+                return param != nullptr && g_fns.isStatusDead(param);
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER) {
+                return false;
+            }
+        }
+
+        static string makeTargetBadge(const string& name) {
+            if (name.empty()) {
+                return "Ally";
+            }
+            // Keep up to 5 UTF-8 code points so the compact top strip stays readable on 36px tiles.
+            string out;
+            size_t chars = 0;
+            for (size_t i = 0; i < name.size() && chars < 5; ) {
+                unsigned char c = (unsigned char)name[i];
+                size_t step = 1;
+                if ((c & 0xE0) == 0xC0) step = 2;
+                else if ((c & 0xF0) == 0xE0) step = 3;
+                else if ((c & 0xF8) == 0xF0) step = 4;
+                if (i + step > name.size()) break;
+                out.append(name, i, step);
+                i += step;
+                ++chars;
+            }
+            return out;
         }
 
         static bool readSkillVarsSafe(void* character, void* skillMgr, uint16_t skillId, float outVars[14]) {
@@ -1469,6 +1656,25 @@ namespace kanan {
                 }
                 addLine(lines, "Knockdown & Stagger Immunity", LineTone::Buff);
                 break;
+            case hailstormSkillId: // Hailstorm
+            {
+                uint8_t curCharge = 0, maxCharge = 0;
+                if (readHailstormChargesSafe(character, skillMgr, curCharge, maxCharge)) {
+                    snprintf(buf, sizeof(buf), "Charges: %u / %u", (unsigned)curCharge, (unsigned)maxCharge);
+                    addLine(lines, buf, LineTone::Buff);
+                }
+                if (hasVars) {
+                    if (v[0] > 0.0f && v[1] > 0.0f) {
+                        snprintf(buf, sizeof(buf), "Base Damage: %.0f ~ %.0f", v[0], v[1]);
+                        addLine(lines, buf, LineTone::Buff);
+                    }
+                    if (v[10] < 0.0f) {
+                        snprintf(buf, sizeof(buf), "MP Drain: %.0f MP/sec", v[10]);
+                        addLine(lines, buf, LineTone::Debuff);
+                    }
+                }
+                break;
+            }
             case 45001: // Demigod
                 if (hasVars) {
                     if (v[7] > 0.0f) {
@@ -1850,6 +2056,29 @@ namespace kanan {
             }
         }
 
+        // Hook on core::CSkillHealing::OnProcessing (Skill.dll, skill 30001 = Restoration).
+        // Only tracks casts initiated by the local player (caster == localCharacter) on self or another player.
+        static void __fastcall hookedHealingOnProcessing(void* handler, void* /*edx*/, SkillContext* ctx, MintMessage msg) {
+            void* caster = nullptr;
+            uint64_t targetId = 0;
+
+            if (g_instance != nullptr && ctx != nullptr) {
+                auto localChar = ground::localCharacter();
+                if (localChar != nullptr && ctx->me == localChar) {
+                    caster = localChar;
+                    targetId = peekMsgU64Safe(&msg);
+                }
+            }
+
+            if (g_origHealingOnProcessing != nullptr) {
+                g_origHealingOnProcessing(handler, ctx, msg);
+            }
+
+            if (g_instance != nullptr && caster != nullptr && targetId != 0) {
+                g_instance->onRestorationCast(caster, targetId);
+            }
+        }
+
         // ---- DDS decoding into a managed D3D9 texture (A1R5G5B5, A8R8G8B8, and DXT1) ----
 
         struct DecodedDdsInfo {
@@ -2074,9 +2303,11 @@ namespace kanan {
         m_useItemDefaultHook.reset();
         m_invPlaySoundHook.reset();
         m_actionPlaySoundHook.reset();
+        m_healingProcessHook.reset();
         g_origUseItemDefault = 0;
         g_origInvPlaySound = nullptr;
         g_origActionPlaySound = nullptr;
+        g_origHealingOnProcessing = nullptr;
         releaseTextures();
     }
 
@@ -2112,6 +2343,22 @@ namespace kanan {
         }
     }
 
+    void BuffIndicators::installSkillHooks() {
+        if (!m_healingProcessHook) {
+            if (auto skill = GetModuleHandleA("Skill.dll")) {
+                auto addr = (uintptr_t)GetProcAddress(skill,
+                    "?OnProcessing@CSkillHealing@core@@UBEXAAUSSkillContext@2@VCMessage@mint@@@Z");
+                if (addr != 0) {
+                    auto hook = make_unique<FunctionHook>(addr, (uintptr_t)&hookedHealingOnProcessing);
+                    if (hook->isValid()) {
+                        g_origHealingOnProcessing = (HealingOnProcessingFn)hook->getOriginal();
+                        m_healingProcessHook = move(hook);
+                    }
+                }
+            }
+        }
+    }
+
     bool BuffIndicators::ensureInit() {
         if (m_isInitialized) {
             return m_isReady;
@@ -2130,6 +2377,7 @@ namespace kanan {
             auto esl = GetModuleHandleA("ESL.dll");
             auto standard = GetModuleHandleA("Standard.dll");
             auto skill = GetModuleHandleA("Skill.dll");
+            auto mint = GetModuleHandleA("Mint.dll");
             const string t = eslStringTmpl;
 
             if (esl != nullptr) {
@@ -2153,6 +2401,12 @@ namespace kanan {
                 g_fns.findSkill = (FindSkillFn)GetProcAddress(standard, "?FindSkill@ISkillMgr@core@@QAEPAUSSkillState@2@G@Z");
                 g_fns.getCurrentSkill = (GetCurrentSkillFn)GetProcAddress(standard,
                     "?GetCurrentSkill@ISkillMgr@core@@QBEGW4ESkillAlternativeType@2@@Z");
+                g_fns.getSkillProgress = (GetSkillProgressFn)GetProcAddress(standard,
+                    "?GetProgress@ISkillMgr@core@@QBE?AW4ESkillProgress@2@G@Z");
+                g_fns.getStackLimitTime = (GetStackLimitTimeFn)GetProcAddress(standard,
+                    "?GetStackLimitTime@ISkillMgr@core@@QAE_KW4ESkillAlternativeType@2@@Z");
+                g_fns.getGlobalTime = (GetGlobalTimeFn)GetProcAddress(standard,
+                    "?stdapi_GetGlobalTime@core@@YA_KXZ");
                 g_fns.skillHandlerMgr = (SkillHandlerMgrFn)GetProcAddress(standard,
                     "?Instance@CSkillHandlerMgr@core@@SAAAV12@XZ");
                 g_fns.findHandler = (FindHandlerFn)GetProcAddress(standard,
@@ -2166,6 +2420,7 @@ namespace kanan {
                     "?Find@CSkillDescMgr@core@@QBEPBUSSkillDesc@2@GW4ERaceType@@@Z");
 
                 g_fns.raceType = (RaceTypeFn)GetProcAddress(standard, "?GetType@IParameterBase2@core@@QBEKXZ");
+                g_fns.isStatusDead = (ParamBoolFn)GetProcAddress(standard, "?IsStatusDead@IParameter@core@@QBE_NXZ");
                 g_fns.getRebirthCount = (ParamU16Fn)GetProcAddress(standard, "?GetRebirthCount@IParameterBase2@core@@QBEGXZ");
                 g_fns.getAppearanceAge = (ParamU16Fn)GetProcAddress(standard, "?GetAppearanceAge@IParameter@core@@QBEGXZ");
                 g_fns.getAge = (ParamU16Fn)GetProcAddress(standard, "?GetAge@IParameterBase2@core@@QBEGXZ");
@@ -2209,20 +2464,42 @@ namespace kanan {
                     "?get_duration@CSkillWindBreaker@core@@ABEKAAUSSkillContext@2@@Z");
                 g_fns.durDemigod = (SkillDurationFn)GetProcAddress(skill,
                     "?get_duration@CSkillDemigodTransform@core@@ABEKABUSSkillContext@2@@Z");
+                g_fns.durHailstorm = (SkillDurationFn)GetProcAddress(skill,
+                    "?_GetSkillDuration@CSkillBlizzardStrike@core@@ABEKAAUSSkillContext@2@@Z");
+                g_fns.hailstormGetPrepareTime = (HailstormPrepareTimeFn)GetProcAddress(skill,
+                    "?_GetPrepareTime@CSkillBlizzardStrike@core@@ABE_KAAUSSkillContext@2@@Z");
+                g_fns.hailstormGetCurrentPhase = (HailstormPhaseFn)GetProcAddress(skill,
+                    "?_GetCurrentPhase@CSkillBlizzardStrike@core@@ABEEAAUSSkillContext@2@@Z");
+                g_fns.hailstormGetMaxPhase = (HailstormPhaseFn)GetProcAddress(skill,
+                    "?_GetMaxPhase@CSkillBlizzardStrike@core@@ABEEAAUSSkillContext@2@@Z");
+            }
+
+            if (mint != nullptr) {
+                g_fns.msgReadU64 = (MsgReadU64Fn)GetProcAddress(mint, "?ReadU64@CMessage@mint@@QAE_KXZ");
+                g_fns.getObjectId = (GetObjectIdFn)GetProcAddress(mint, "?GetObjectId@CObject@mint@@QBE_KXZ");
             }
         }
 
         installFoodHooks();
+        installSkillHooks();
+        m_restorationCondLoaded = registerCustomCondition(restorationConditionSpec);
+        if (g_fns.getObjectId != nullptr && (m_restorationCondLoaded || g_fns.isStatusDead != nullptr)) {
+            addCharacterUpdateCallback([this](uintptr_t character) {
+                onCharacterUpdate(character);
+            });
+        }
         loadPersistedTimers();
 
         m_isReady = g_fns.conditionGetFlag != nullptr && g_fns.isTurnedOn != nullptr && g_fns.findSkill != nullptr;
 
-        log("[BuffIndicators] %s (icons: %s, food hooks: %s/%s/%s)",
+        log("[BuffIndicators] %s (icons: %s, food hooks: %s/%s/%s, restoration hook: %s, overhead icon: %s)",
             m_isReady ? "Ready" : "Failed to resolve core functions",
             (g_fns.fileSystem != 0 && g_fns.fileLoad != nullptr) ? "yes" : "no",
             m_useItemDefaultHook ? "yes" : "no",
             m_invPlaySoundHook ? "yes" : "no",
-            m_actionPlaySoundHook ? "yes" : "no");
+            m_actionPlaySoundHook ? "yes" : "no",
+            m_healingProcessHook ? "yes" : "no",
+            m_restorationCondLoaded ? "yes" : "no");
 
         return m_isReady;
     }
@@ -2993,6 +3270,7 @@ namespace kanan {
         }
 
         loadItemBuffDb();
+        m_pollDirty.store(true, memory_order_release);
 
         const auto now = Clock::now();
 
@@ -3195,6 +3473,128 @@ namespace kanan {
         m_activeFood.detailLines = move(foodLines);
         m_activeFood.start = now;
         m_activeFood.durationSec = (float)chosen->durationSec;
+        m_pollDirty.store(true, memory_order_release);
+    }
+
+    void BuffIndicators::onRestorationCast(void* caster, uint64_t targetId) {
+        if (!m_isEnabled || caster == nullptr || targetId == 0) {
+            return;
+        }
+
+        auto localId = ground::localId();
+        if (localId == 0 || (m_characterId != 0 && localId != m_characterId)) {
+            return;
+        }
+
+        auto skillMgr = readPtrSafe(caster, characterSkillMgr);
+        float vars[14]{};
+        if (!readSkillVarsSafe(caster, skillMgr, restorationSkillId, vars)) {
+            return;
+        }
+
+        // Healing_Alpha (30001): Var1 = Instant Heal, Var2 = Tick Interval (ms),
+        // Var3 = Heal per tick, Var4 = Buff duration (ms, 10s..40s by rank).
+        float durationSec = vars[3] / 1000.0f;
+        if (durationSec <= 0.0f) {
+            return;
+        }
+
+        const bool isSelf = (targetId == localId);
+        string targetName;
+        if (!isSelf) {
+            if (auto targetChar = ground::findCharacter(targetId)) {
+                targetName = wideToUtf8(readCharacterNameSafe(targetChar));
+            }
+        }
+
+        const auto now = Clock::now();
+        ActiveRestorationBuff entry{};
+        entry.targetId = targetId;
+        entry.isSelf = isSelf;
+        entry.targetName = move(targetName);
+        entry.start = now;
+        entry.durationSec = durationSec;
+        entry.instantHeal = vars[0];
+        entry.tickIntervalSec = vars[1] > 0.0f ? (vars[1] / 1000.0f) : 1.0f;
+        entry.healPerTick = vars[2];
+
+        for (auto& existing : m_restorationBuffs) {
+            if (existing.targetId == targetId) {
+                if (entry.targetName.empty() && !existing.targetName.empty()) {
+                    entry.targetName = existing.targetName;
+                }
+                existing = move(entry);
+                {
+                    scoped_lock<mutex> _{ m_restorationOverheadMutex };
+                    m_restorationTargetIds.insert(targetId);
+                    m_hasRestorationWork.store(true, memory_order_release);
+                }
+                m_pollDirty.store(true, memory_order_release);
+                return;
+            }
+        }
+
+        m_restorationBuffs.push_back(move(entry));
+        {
+            scoped_lock<mutex> _{ m_restorationOverheadMutex };
+            m_restorationTargetIds.insert(targetId);
+            m_hasRestorationWork.store(true, memory_order_release);
+        }
+        m_pollDirty.store(true, memory_order_release);
+    }
+
+    void BuffIndicators::onCharacterUpdate(uintptr_t character) {
+        if (character == 0 || !m_hasRestorationWork.load(memory_order_acquire)) {
+            return;
+        }
+
+        scoped_lock<mutex> _{ m_restorationOverheadMutex };
+        const bool hasActiveTargets = m_isEnabled && !m_restorationTargetIds.empty();
+        if (!hasActiveTargets && m_restorationOverheadShown.empty()) {
+            m_hasRestorationWork.store(false, memory_order_release);
+            return;
+        }
+
+        uint64_t objId = hasActiveTargets ? getObjectIdSafe((const void*)character) : 0;
+        bool isTracked = hasActiveTargets && objId != 0 && m_restorationTargetIds.count(objId) != 0;
+
+        // Restoration ends immediately on target death (self or ally).
+        if (isTracked && isCharacterDeadSafe((void*)character)) {
+            m_restorationTargetIds.erase(objId);
+            isTracked = false;
+            m_pollDirty.store(true, memory_order_release);
+        }
+
+        if (!m_restorationCondLoaded) {
+            if (m_restorationTargetIds.empty() && m_restorationOverheadShown.empty()) {
+                m_hasRestorationWork.store(false, memory_order_release);
+            }
+            return;
+        }
+
+        auto renderEntry = (uintptr_t)readPtrSafe((void*)character, characterRenderEntryOffset);
+        if (renderEntry == 0) {
+            return;
+        }
+
+        bool shouldShow = m_showRestorationOverhead && isTracked;
+        bool wasShown = m_restorationOverheadShown.count(renderEntry) != 0;
+
+        if (!shouldShow && !wasShown) {
+            return;
+        }
+
+        setCustomConditionVisible(character, renderEntry, restorationConditionId, shouldShow);
+
+        if (shouldShow) {
+            m_restorationOverheadShown.insert(renderEntry);
+        }
+        else {
+            m_restorationOverheadShown.erase(renderEntry);
+            if (m_restorationTargetIds.empty() && m_restorationOverheadShown.empty()) {
+                m_hasRestorationWork.store(false, memory_order_release);
+            }
+        }
     }
 
     void BuffIndicators::releaseTextures() {
@@ -3262,6 +3662,11 @@ namespace kanan {
         m_potionToxic = {};
         m_pendingFoodUse = {};
         m_activeFood = {};
+        m_restorationBuffs.clear();
+        {
+            scoped_lock<mutex> _{ m_restorationOverheadMutex };
+            m_restorationTargetIds.clear();
+        }
         m_pendingPotionBuff = {};
         m_recentItemUse = {};
         m_statHistory.clear();
@@ -3682,7 +4087,17 @@ namespace kanan {
                 active = true;
             }
             if (spec.isActiveSlot && (curPrimary == spec.skillId || curAlt == spec.skillId)) {
-                active = true;
+                if (spec.skillId == hailstormSkillId) {
+                    // Hailstorm's rank duration only begins after OnLeavePreparing (Waiting=2 / Processing=3),
+                    // not during the initial 6.5s Preparing (1) cast bar.
+                    int prog = getSkillProgressSafe(skillMgr, hailstormSkillId);
+                    if (prog == 2 || prog == 3) {
+                        active = true;
+                    }
+                }
+                else {
+                    active = true;
+                }
             }
             if (!active && spec.suppressesCond >= 0 && !suppressedCond[spec.suppressesCond] &&
                 isCondOn((uint32_t)spec.suppressesCond))
@@ -3753,8 +4168,25 @@ namespace kanan {
             e.elapsedSec = chrono::duration<float>(now - tr.start).count();
 
             if (tr.durationSec > 0.0f) {
+                // Hailstorm's exact expiry is tracked natively by ISkillMgr::GetStackLimitTime().
+                if (spec.skillId == hailstormSkillId) {
+                    int alt = (curAlt == hailstormSkillId && curPrimary != hailstormSkillId) ? 1 : 0;
+                    float nativeRem = queryHailstormRemainingSecSafe(skillMgr, alt, tr.durationSec);
+                    if (nativeRem >= 0.0f) {
+                        e.hasTimer = true;
+                        e.isStartKnown = true;
+                        e.durationSec = tr.durationSec;
+                        e.remainingSec = nativeRem;
+                        e.elapsedSec = max(0.0f, tr.durationSec - nativeRem);
+                    }
+                    else {
+                        e.hasTimer = true;
+                        e.durationSec = tr.durationSec;
+                        e.remainingSec = max(0.0f, tr.durationSec - e.elapsedSec);
+                    }
+                }
                 // Dark Knight stays transformed past its safe duration (enters HP drain phase).
-                if (spec.skillId == 41001 && tr.startKnown && e.elapsedSec >= tr.durationSec) {
+                else if (spec.skillId == 41001 && tr.startKnown && e.elapsedSec >= tr.durationSec) {
                     e.hasTimer = false;
                 }
                 else {
@@ -3855,6 +4287,96 @@ namespace kanan {
             appendSkillEffectLines(e.detailLines, ms.skillId, character, skillMgr, condMgr, false, false, false);
 
             m_entries.push_back(move(e));
+        }
+
+        // 2b. Restoration (30001) HoT indicators for buffs cast by the local player (on self or allies).
+        if (!m_restorationBuffs.empty()) {
+            RawSkillInfo restInfo{};
+            bool hasRestInfo = readSkillDescSafe(restorationSkillId, race, restInfo);
+            string baseRestName = (hasRestInfo && restInfo.localName != nullptr && restInfo.localName[0] != L'\0')
+                ? wideToUtf8(restInfo.localName)
+                : string("Restoration");
+
+            for (auto it = m_restorationBuffs.begin(); it != m_restorationBuffs.end(); ) {
+                float elapsed = chrono::duration<float>(now - it->start).count();
+                void* targetChar = it->isSelf ? character : ground::findCharacter(it->targetId);
+
+                bool stillTracked = true;
+                {
+                    scoped_lock<mutex> _{ m_restorationOverheadMutex };
+                    stillTracked = m_restorationTargetIds.count(it->targetId) != 0;
+                }
+
+                bool targetDead = targetChar != nullptr && isCharacterDeadSafe(targetChar);
+                if (elapsed >= it->durationSec || !stillTracked || targetDead) {
+                    {
+                        scoped_lock<mutex> _{ m_restorationOverheadMutex };
+                        m_restorationTargetIds.erase(it->targetId);
+                    }
+                    it = m_restorationBuffs.erase(it);
+                    continue;
+                }
+
+                if (!it->isSelf && it->targetName.empty() && targetChar != nullptr) {
+                    it->targetName = wideToUtf8(readCharacterNameSafe(targetChar));
+                }
+
+                if (m_showCombatBuffs) {
+                    DisplayEntry e{};
+                    e.key = "restoration:" + to_string(it->targetId);
+                    e.category = Category::CombatBuff;
+
+                    if (it->isSelf) {
+                        e.name = baseRestName;
+                    }
+                    else {
+                        string label = !it->targetName.empty() ? it->targetName : string("Ally");
+                        e.name = baseRestName + " (" + label + ")";
+                        e.badgeText = makeTargetBadge(it->targetName);
+                    }
+
+                    if (hasRestInfo && restInfo.imageFile != nullptr && restInfo.imageFile[0] != L'\0') {
+                        e.icon.sheetPath = wideToUtf8(restInfo.imageFile);
+                        e.icon.cellX = restInfo.xOffset;
+                        e.icon.cellY = restInfo.yOffset;
+                        e.icon.cellSize = 32;
+                    }
+
+                    e.fallbackTag = makeFallbackTag(baseRestName);
+                    e.hasTimer = true;
+                    e.isStartKnown = true;
+                    e.durationSec = it->durationSec;
+                    e.elapsedSec = elapsed;
+                    e.remainingSec = max(0.0f, it->durationSec - elapsed);
+
+                    char buf[128]{};
+                    if (it->isSelf) {
+                        addLine(e.detailLines, "Target: Self", LineTone::Neutral);
+                    }
+                    else {
+                        snprintf(buf, sizeof(buf), "Target: %s",
+                            !it->targetName.empty() ? it->targetName.c_str() : "Other Player");
+                        addLine(e.detailLines, buf, LineTone::Neutral);
+                    }
+                    if (it->healPerTick > 0.0f) {
+                        if (fabsf(it->tickIntervalSec - 1.0f) < 0.05f) {
+                            snprintf(buf, sizeof(buf), "Heal over Time: +%.0f HP/sec", it->healPerTick);
+                        }
+                        else {
+                            snprintf(buf, sizeof(buf), "Heal over Time: +%.0f HP / %.1fs", it->healPerTick, it->tickIntervalSec);
+                        }
+                        addLine(e.detailLines, buf, LineTone::Buff);
+                    }
+                    if (it->instantHeal > 0.0f) {
+                        snprintf(buf, sizeof(buf), "Initial Heal: +%.0f HP", it->instantHeal);
+                        addLine(e.detailLines, buf, LineTone::Neutral);
+                    }
+
+                    m_entries.push_back(move(e));
+                }
+
+                ++it;
+            }
         }
 
         // 3. Active Food Buff (from eating foods with <food_effect><buffer>).
@@ -4318,7 +4840,39 @@ namespace kanan {
             return;
         }
 
-        poll();
+        const auto now = Clock::now();
+        const float frameDt = m_hasPolled
+            ? clamp(chrono::duration<float>(now - m_lastFrameTick).count(), 0.0f, 1.0f)
+            : 0.0f;
+        m_lastFrameTick = now;
+
+        // Full state/descriptor/tooltip rebuild at 20 Hz (every 50 ms), or immediately when dirty.
+        // Between polls, advance timers in place so cooldown sweeps stay full-framerate smooth
+        // without rebuilding std::strings and descriptors on every frame.
+        bool needPoll = !m_hasPolled ||
+            m_pollDirty.exchange(false, memory_order_acq_rel) ||
+            chrono::duration<float>(now - m_lastPoll).count() >= 0.05f;
+
+        if (!needPoll && frameDt > 0.0f) {
+            for (auto& e : m_entries) {
+                if (!e.hasTimer) {
+                    continue;
+                }
+                e.elapsedSec += frameDt;
+                if (e.isStartKnown && e.durationSec > 0.0f) {
+                    e.remainingSec = max(0.0f, e.remainingSec - frameDt);
+                    if (e.remainingSec <= 0.0f) {
+                        needPoll = true;
+                    }
+                }
+            }
+        }
+
+        if (needPoll) {
+            poll();
+            m_lastPoll = now;
+            m_hasPolled = true;
+        }
     }
 
     vector<BuffIndicators::DisplayEntry> BuffIndicators::buildPreviewEntries() const {
@@ -4464,6 +5018,24 @@ namespace kanan {
         case Category::Debuff:     border = IM_COL32(235, 75, 75, (int)(245.0f * alphaMul)); break;
         }
         dl->AddRect(p0, p1, border, 3.0f, 0, 1.5f);
+
+        // Optional compact target badge at top of icon (e.g., ally name on cast Restoration buffs).
+        if (!entry.badgeText.empty()) {
+            float badgeFontSize = clamp(size * 0.27f, 9.0f, 13.0f);
+            auto* font = ImGui::GetFont();
+            auto bts = font->CalcTextSizeA(badgeFontSize, FLT_MAX, 0.0f, entry.badgeText.c_str());
+            float stripBot = p0.y + bts.y + 2.0f;
+
+            dl->AddRectFilled(ImVec2{ p0.x + 1.0f, p0.y + 1.0f }, ImVec2{ p1.x - 1.0f, stripBot },
+                IM_COL32(0, 0, 0, 175));
+
+            dl->PushClipRect(ImVec2{ p0.x + 2.0f, p0.y + 1.0f }, ImVec2{ p1.x - 2.0f, stripBot }, true);
+            float bx = (bts.x <= size - 4.0f) ? (p0.x + (size - bts.x) * 0.5f) : (p0.x + 2.0f);
+            ImVec2 bp{ bx, p0.y + 1.0f };
+            dl->AddText(font, badgeFontSize, ImVec2{ bp.x + 1.0f, bp.y + 1.0f }, IM_COL32(0, 0, 0, 240), entry.badgeText.c_str());
+            dl->AddText(font, badgeFontSize, bp, IM_COL32(155, 231, 255, (int)(255.0f * alphaMul)), entry.badgeText.c_str());
+            dl->PopClipRect();
+        }
 
         // Compact MapleStory timer text at bottom of icon.
         if (m_showTimerText && entry.hasTimer && entry.isStartKnown) {
@@ -4928,7 +5500,9 @@ namespace kanan {
             "to resize in whole icon-size steps; overflow wraps automatically.");
         ImGui::Dummy(ImVec2{ 0.0f, 4.0f });
 
-        ImGui::Checkbox("Enable Buff Indicators##BuffInd", &m_isEnabled);
+        if (ImGui::Checkbox("Enable Buff Indicators##BuffInd", &m_isEnabled)) {
+            m_pollDirty.store(true, memory_order_release);
+        }
         ImGui::BeginDisabled(!m_isEnabled);
 
         ImGui::Checkbox("Lock position & size##BuffIndLock", &m_bar.locked);
@@ -4974,19 +5548,29 @@ namespace kanan {
             ImGui::SetNextItemWidth(90.0f);
             ImGui::SliderFloat("sec##BuffIndBlink", &m_blinkSeconds, 2.0f, 15.0f, "%.0f s");
         }
+        if (m_restorationCondLoaded) {
+            ImGui::Checkbox("Show Restoration icon on characters##BuffIndRestOverhead", &m_showRestorationOverhead);
+            if (ImGui::IsItemHovered()) {
+                ImGui::SetTooltip("Shows the Restoration condition icon above yourself and other players you cast Restoration on.");
+            }
+        }
 
         ImGui::Separator();
 
         ImGui::TextDisabled("Categories:");
-        ImGui::Checkbox("Combat buffs##BuffIndCatCombat", &m_showCombatBuffs);
+        bool catChanged = false;
+        catChanged |= ImGui::Checkbox("Combat buffs##BuffIndCatCombat", &m_showCombatBuffs);
         ImGui::SameLine();
-        ImGui::Checkbox("Toggles##BuffIndCatToggle", &m_showToggles);
+        catChanged |= ImGui::Checkbox("Toggles##BuffIndCatToggle", &m_showToggles);
         ImGui::SameLine();
-        ImGui::Checkbox("Food##BuffIndCatFood", &m_showFoodBuffs);
-        ImGui::Checkbox("Boosts##BuffIndCatBoost", &m_showBoosts);
+        catChanged |= ImGui::Checkbox("Food##BuffIndCatFood", &m_showFoodBuffs);
+        catChanged |= ImGui::Checkbox("Boosts##BuffIndCatBoost", &m_showBoosts);
         ImGui::SameLine();
-        ImGui::Checkbox("Debuffs##BuffIndCatDebuff", &m_showDebuffs);
-        ImGui::Checkbox("Include passive & set-effect conditions##BuffIndCatPassive", &m_showPassiveConditions);
+        catChanged |= ImGui::Checkbox("Debuffs##BuffIndCatDebuff", &m_showDebuffs);
+        catChanged |= ImGui::Checkbox("Include passive & set-effect conditions##BuffIndCatPassive", &m_showPassiveConditions);
+        if (catChanged) {
+            m_pollDirty.store(true, memory_order_release);
+        }
 
         if (ImGui::Button("Reset position & size##BuffIndReset")) {
             m_bar.x = -1.0f;
@@ -5008,6 +5592,7 @@ namespace kanan {
         m_showTooltips = cfg.get<bool>("BuffIndicators.ShowTooltips").value_or(true);
         m_blinkExpiring = cfg.get<bool>("BuffIndicators.BlinkExpiring").value_or(true);
         m_blinkSeconds = clamp(cfg.get<float>("BuffIndicators.BlinkSeconds").value_or(5.0f), 2.0f, 15.0f);
+        m_showRestorationOverhead = cfg.get<bool>("BuffIndicators.ShowRestorationOverhead").value_or(true);
 
         m_showCombatBuffs = cfg.get<bool>("BuffIndicators.ShowCombatBuffs").value_or(true);
         m_showToggles = cfg.get<bool>("BuffIndicators.ShowToggles").value_or(true);
@@ -5021,6 +5606,7 @@ namespace kanan {
         m_bar.rightToLeft = cfg.get<bool>("BuffIndicators.MainBar.RightToLeft").value_or(true);
         m_bar.bottomToTop = cfg.get<bool>("BuffIndicators.MainBar.BottomToTop").value_or(false);
         m_bar.outlineOnHover = cfg.get<bool>("BuffIndicators.MainBar.OutlineOnHover").value_or(false);
+        m_pollDirty.store(true, memory_order_release);
         m_bar.mainSlots = clamp(cfg.get<int>("BuffIndicators.MainBar.MainSlots").value_or(8), 1, 24);
         m_bar.iconSize = clamp(cfg.get<float>("BuffIndicators.MainBar.IconSize").value_or(36.0f), minIconSize, maxIconSize);
         m_bar.bgOpacity = clamp(cfg.get<float>("BuffIndicators.MainBar.BgOpacity").value_or(0.35f), 0.0f, 0.9f);
@@ -5037,6 +5623,7 @@ namespace kanan {
         cfg.set<bool>("BuffIndicators.ShowTooltips", m_showTooltips);
         cfg.set<bool>("BuffIndicators.BlinkExpiring", m_blinkExpiring);
         cfg.set<float>("BuffIndicators.BlinkSeconds", m_blinkSeconds);
+        cfg.set<bool>("BuffIndicators.ShowRestorationOverhead", m_showRestorationOverhead);
 
         cfg.set<bool>("BuffIndicators.ShowCombatBuffs", m_showCombatBuffs);
         cfg.set<bool>("BuffIndicators.ShowToggles", m_showToggles);

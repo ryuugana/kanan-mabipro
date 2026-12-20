@@ -1,10 +1,13 @@
 #pragma once
 
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include <d3d9.h>
@@ -33,9 +36,10 @@ namespace kanan {
         void onConfigLoad(const Config& cfg) override;
         void onConfigSave(Config& cfg) override;
 
-        // Called by Pleione.dll item-use hooks on the main game thread.
+        // Called by Pleione.dll item-use hooks and Skill.dll skill hooks on the main game thread.
         void onItemUseStarting(uint32_t itemClassId, int quality);
         void onItemConsumed(uint32_t itemClassId, bool fromShared);
+        void onRestorationCast(void* caster, uint64_t targetId);
 
         enum class LineTone {
             Neutral,
@@ -88,6 +92,7 @@ namespace kanan {
             IconRef icon{};
             IconRef fallbackIcon{};
             std::string fallbackTag;
+            std::string badgeText; // Optional compact top-of-tile label (e.g., target name on cast buffs).
             bool hasTimer{ false };
             bool isEstimate{ false };
             bool isStartKnown{ true };
@@ -177,6 +182,17 @@ namespace kanan {
             std::vector<TooltipLine> detailLines;
             Clock::time_point start{};
             float durationSec{ 0.0f };
+        };
+
+        struct ActiveRestorationBuff {
+            uint64_t targetId{ 0 };
+            bool isSelf{ false };
+            std::string targetName;
+            Clock::time_point start{};
+            float durationSec{ 0.0f };
+            float instantHeal{ 0.0f };
+            float healPerTick{ 0.0f };
+            float tickIntervalSec{ 1.0f };
         };
 
         struct PotionBuffDbEntry {
@@ -272,6 +288,7 @@ namespace kanan {
 
         bool ensureInit();
         void installFoodHooks();
+        void installSkillHooks();
         void loadItemBuffDb();
         void loadCustomPotions();
         std::string timerStorePath() const;
@@ -285,6 +302,7 @@ namespace kanan {
         IconSheet* getIconSheet(const std::string& path);
 
         void poll();
+        void onCharacterUpdate(uintptr_t character);
         void resetCharacterState();
         void syncPersistedToxic(uint64_t characterId, Clock::time_point now);
         void updatePotionToxicity(void* character, bool isToxicActive, Clock::time_point now,
@@ -318,16 +336,27 @@ namespace kanan {
         bool m_showTooltips{ true };
         bool m_blinkExpiring{ true };
         float m_blinkSeconds{ 5.0f };
+        bool m_showRestorationOverhead{ true };
+        bool m_restorationCondLoaded{ false };
 
         // Live character tracking state.
         uint64_t m_characterId{ 0 };
         Clock::time_point m_characterEnterAt{};
         bool m_isFirstPoll{ true };
+        bool m_hasPolled{ false };
+        Clock::time_point m_lastPoll{};
+        Clock::time_point m_lastFrameTick{};
+        std::atomic<bool> m_pollDirty{ true };
+        std::atomic<bool> m_hasRestorationWork{ false };
         std::unordered_map<uint32_t, TrackedStart> m_conditionTimers{};
         std::unordered_map<uint16_t, TrackedStart> m_skillTimers{};
         PotionToxicState m_potionToxic{};
         PendingFoodUse m_pendingFoodUse{};
         ActiveFoodBuff m_activeFood{};
+        std::vector<ActiveRestorationBuff> m_restorationBuffs{};
+        std::mutex m_restorationOverheadMutex{};
+        std::unordered_set<uint64_t> m_restorationTargetIds{};
+        std::unordered_set<uintptr_t> m_restorationOverheadShown{};
         PendingPotionBuff m_pendingPotionBuff{};
         RecentItemUse m_recentItemUse{};
         std::vector<StatSnapshot> m_statHistory{};
@@ -346,10 +375,11 @@ namespace kanan {
 
         std::vector<DisplayEntry> m_entries{};
 
-        // Main-thread hooks for eating food (inventory + campfire/catering sharing).
+        // Main-thread hooks for eating food (inventory + campfire/catering sharing) and skill casts.
         std::unique_ptr<FunctionHook> m_useItemDefaultHook{};
         std::unique_ptr<FunctionHook> m_invPlaySoundHook{};
         std::unique_ptr<FunctionHook> m_actionPlaySoundHook{};
+        std::unique_ptr<FunctionHook> m_healingProcessHook{};
 
         // Cached DDS icon sheets on the active D3D9 device.
         IDirect3DDevice9* m_device{ nullptr };
