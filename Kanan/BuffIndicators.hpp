@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cstdint>
@@ -287,6 +288,9 @@ namespace kanan {
         };
 
         bool ensureInit();
+        void rebuildIgnoredConditions();
+        bool isIgnoredConditionId(uint32_t condId) const;
+        bool isIgnoredConditionName(const std::string& name) const;
         void installFoodHooks();
         void installSkillHooks();
         void loadItemBuffDb();
@@ -330,6 +334,11 @@ namespace kanan {
         bool m_showBoosts{ true };
         bool m_showDebuffs{ true };
         bool m_showPassiveConditions{ false };
+
+        // Conditions to hide, specified as comma-separated condition IDs and/or names.
+        std::array<char, 512> m_ignoredConditions{};
+        std::unordered_set<uint32_t> m_ignoredConditionIds{};
+        std::unordered_set<std::string> m_ignoredConditionNames{};
 
         // Display options.
         bool m_showTimerText{ true };
