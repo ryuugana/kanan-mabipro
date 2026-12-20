@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <cstdint>
 #include <mutex>
 #include <unordered_set>
@@ -55,7 +56,7 @@ private:
     bool m_hooked{ false };
 
     std::mutex m_refreshMutex{};
-    Refresh m_refresh{ Refresh::None };
+    std::atomic<Refresh> m_refresh{ Refresh::None };
     uint32_t m_refreshStart{};
     std::unordered_set<uintptr_t> m_refreshed{};
 

@@ -304,7 +304,7 @@ namespace kanan {
         log("[SelectiveNakedMode] Refreshing loaded characters (%s)",
             refresh == Refresh::Strip ? "strip" : "rebuild");
 
-        m_refresh = refresh;
+        m_refresh.store(refresh, memory_order_release);
         m_refreshStart = static_cast<uint32_t>(GetTickCount());
         m_refreshed.clear();
     }
@@ -314,9 +314,14 @@ namespace kanan {
     // alive here. Each character is only handled once per request.
     void SelectiveNakedMode::onCharacterUpdate(uintptr_t character)
     {
+        if (m_refresh.load(memory_order_acquire) == Refresh::None) {
+            return;
+        }
+
         scoped_lock<mutex> lock{ m_refreshMutex };
 
-        if (m_refresh == Refresh::None) {
+        const auto currentRefresh = m_refresh.load(memory_order_relaxed);
+        if (currentRefresh == Refresh::None) {
             return;
         }
 
@@ -327,7 +332,7 @@ namespace kanan {
             log("[SelectiveNakedMode] Refresh finished (%u character(s))",
                 static_cast<unsigned>(m_refreshed.size()));
 
-            m_refresh = Refresh::None;
+            m_refresh.store(Refresh::None, memory_order_release);
             m_refreshed.clear();
             return;
         }
@@ -357,7 +362,7 @@ namespace kanan {
 
         ensureSelectiveNakedAddrs();
 
-        if (m_refresh == Refresh::Strip) {
+        if (currentRefresh == Refresh::Strip) {
             if (g_clearPocketAddr == 0) return;
             auto clearPocket = reinterpret_cast<ClearPocket>(g_clearPocketAddr);
 
