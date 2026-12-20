@@ -1325,6 +1325,25 @@ namespace kanan {
             return true;
         }
 
+        static string trimCopy(const string& s) {
+            size_t begin = 0;
+            size_t end = s.size();
+            while (begin < end && isspace((unsigned char)s[begin])) {
+                ++begin;
+            }
+            while (end > begin && isspace((unsigned char)s[end - 1])) {
+                --end;
+            }
+            return s.substr(begin, end - begin);
+        }
+
+        static string lowerCopy(string s) {
+            for (char& c : s) {
+                c = (char)tolower((unsigned char)c);
+            }
+            return s;
+        }
+
         static vector<uint32_t> targetCondsForPotionCategory(const string& catLower) {
             if (catLower.find("/combat_double_exp/") != string::npos)               return { 9, 66 };
             if (catLower.find("/combatpower_weaken/") != string::npos)              return { 31 };
@@ -2289,6 +2308,68 @@ namespace kanan {
         g_instance = this;
         m_bar.rightToLeft = true;
         m_bar.iconSize = 36.0f;
+        rebuildIgnoredConditions();
+    }
+
+    void BuffIndicators::rebuildIgnoredConditions() {
+        m_ignoredConditionIds.clear();
+        m_ignoredConditionNames.clear();
+
+        string text{ m_ignoredConditions.data() };
+        size_t pos = 0;
+
+        while (pos <= text.size()) {
+            size_t sep = text.find_first_of(",;\r\n", pos);
+            if (sep == string::npos) {
+                sep = text.size();
+            }
+
+            string token = trimCopy(text.substr(pos, sep - pos));
+            if (!token.empty()) {
+                bool numeric = true;
+                size_t digitStart = (!token.empty() && token[0] == '#') ? 1 : 0;
+                if (digitStart == token.size()) {
+                    numeric = false;
+                }
+                for (size_t i = digitStart; i < token.size() && numeric; ++i) {
+                    if (!isdigit((unsigned char)token[i])) {
+                        numeric = false;
+                    }
+                }
+
+                if (numeric) {
+                    try {
+                        unsigned long value = stoul(token.substr(digitStart));
+                        if (value <= 0xFFFFFFFFul) {
+                            m_ignoredConditionIds.insert((uint32_t)value);
+                        }
+                    }
+                    catch (...) {
+                    }
+                }
+                else {
+                    m_ignoredConditionNames.insert(lowerCopy(token));
+                }
+            }
+
+            if (sep == text.size()) {
+                break;
+            }
+            pos = sep + 1;
+        }
+    }
+
+    bool BuffIndicators::isIgnoredConditionId(uint32_t condId) const {
+        return m_ignoredConditionIds.count(condId) != 0;
+    }
+
+    bool BuffIndicators::isIgnoredConditionName(const string& name) const {
+        if (m_ignoredConditionNames.empty()) {
+            return false;
+        }
+
+        string trimmed = trimCopy(name);
+        return !trimmed.empty() && m_ignoredConditionNames.count(lowerCopy(move(trimmed))) != 0;
     }
 
     BuffIndicators::~BuffIndicators() {
@@ -3577,7 +3658,8 @@ namespace kanan {
             return;
         }
 
-        bool shouldShow = m_showRestorationOverhead && isTracked;
+        bool shouldShow = m_showRestorationOverhead && isTracked &&
+            !isIgnoredConditionId(restorationConditionId) && !isIgnoredConditionName("Restoration");
         bool wasShown = m_restorationOverheadShown.count(renderEntry) != 0;
 
         if (!shouldShow && !wasShown) {
@@ -4226,7 +4308,12 @@ namespace kanan {
                     hasConds, isCondOn(130), isCondOn(7));
             }
 
-            m_entries.push_back(move(e));
+            bool ignoredEntry = isIgnoredConditionName(e.name) || isIgnoredConditionName(spec.fallbackName) ||
+                (spec.suppressesCond >= 0 && isIgnoredConditionId((uint32_t)spec.suppressesCond)) ||
+                (spec.skillId == 20013 && isIgnoredConditionId(7));
+            if (!ignoredEntry) {
+                m_entries.push_back(move(e));
+            }
         }
 
         // 2. Magic shields (conditions 46..49 -> skill icons + rank duration from Skill.dll).
@@ -4274,6 +4361,9 @@ namespace kanan {
                 e.name = ms.name;
             }
 
+            const bool ignoredEntry = isIgnoredConditionId(ms.condId) ||
+                isIgnoredConditionName(e.name) || isIgnoredConditionName(ms.name);
+
             e.fallbackTag = makeFallbackTag(e.name);
             e.isStartKnown = tr.startKnown;
             e.elapsedSec = chrono::duration<float>(now - tr.start).count();
@@ -4286,7 +4376,9 @@ namespace kanan {
 
             appendSkillEffectLines(e.detailLines, ms.skillId, character, skillMgr, condMgr, false, false, false);
 
-            m_entries.push_back(move(e));
+            if (!ignoredEntry) {
+                m_entries.push_back(move(e));
+            }
         }
 
         // 2b. Restoration (30001) HoT indicators for buffs cast by the local player (on self or allies).
@@ -4296,6 +4388,8 @@ namespace kanan {
             string baseRestName = (hasRestInfo && restInfo.localName != nullptr && restInfo.localName[0] != L'\0')
                 ? wideToUtf8(restInfo.localName)
                 : string("Restoration");
+            const bool ignoredRestoration = isIgnoredConditionId(restorationConditionId) ||
+                isIgnoredConditionName(baseRestName) || isIgnoredConditionName("Restoration");
 
             for (auto it = m_restorationBuffs.begin(); it != m_restorationBuffs.end(); ) {
                 float elapsed = chrono::duration<float>(now - it->start).count();
@@ -4321,7 +4415,7 @@ namespace kanan {
                     it->targetName = wideToUtf8(readCharacterNameSafe(targetChar));
                 }
 
-                if (m_showCombatBuffs) {
+                if (m_showCombatBuffs && !ignoredRestoration) {
                     DisplayEntry e{};
                     e.key = "restoration:" + to_string(it->targetId);
                     e.category = Category::CombatBuff;
@@ -4385,7 +4479,7 @@ namespace kanan {
             if (elapsed >= m_activeFood.durationSec) {
                 m_activeFood = {};
             }
-            else if (m_showFoodBuffs) {
+            else if (m_showFoodBuffs && !isIgnoredConditionName(m_activeFood.name)) {
                 DisplayEntry e{};
                 e.key = "food:" + to_string(m_activeFood.itemClassId);
                 e.name = m_activeFood.name;
@@ -4434,13 +4528,22 @@ namespace kanan {
             e.key = "cond:2";
             e.category = Category::Debuff;
 
+            bool ignoredCond = isIgnoredConditionId(2);
             RawConditionInfo cinfo{};
             if (readConditionDescSafe(2, cinfo)) {
                 if (cinfo.localName != nullptr && cinfo.localName[0] != L'\0') {
                     e.name = wideToUtf8(cinfo.localName);
+                    ignoredCond = ignoredCond || isIgnoredConditionName(e.name);
                 }
                 else if (cinfo.engName != nullptr && cinfo.engName[0] != L'\0') {
                     e.name = wideToUtf8(cinfo.engName);
+                    ignoredCond = ignoredCond || isIgnoredConditionName(e.name);
+                }
+                if (!ignoredCond && cinfo.localName != nullptr && cinfo.localName[0] != L'\0') {
+                    ignoredCond = isIgnoredConditionName(wideToUtf8(cinfo.localName));
+                }
+                if (!ignoredCond && cinfo.engName != nullptr && cinfo.engName[0] != L'\0') {
+                    ignoredCond = isIgnoredConditionName(wideToUtf8(cinfo.engName));
                 }
 
                 if (cinfo.imageFile != nullptr && cinfo.imageFile[0] != L'\0' &&
@@ -4456,9 +4559,11 @@ namespace kanan {
             if (e.name.empty()) {
                 e.name = "Potion Poisoning";
             }
+            ignoredCond = ignoredCond || isIgnoredConditionName(e.name);
             if (!m_potionToxic.cond2Active) {
                 e.name += " (Mild)";
             }
+            ignoredCond = ignoredCond || isIgnoredConditionName(e.name);
 
             e.fallbackTag = makeFallbackTag(e.name);
             e.isStartKnown = true;
@@ -4535,7 +4640,9 @@ namespace kanan {
             }
 
             addLine(e.detailLines, "Pauses while offline; sit in a hot spring 10s to cure", LineTone::Neutral);
-            m_entries.push_back(move(e));
+            if (!ignoredCond) {
+                m_entries.push_back(move(e));
+            }
         }
 
         // Expire stale pending potion / recent item windows (4 seconds).
@@ -4613,6 +4720,16 @@ namespace kanan {
 
                 RawConditionInfo cinfo{};
                 bool hasDesc = readConditionDescSafe(cid, cinfo);
+
+                bool ignoredCond = isIgnoredConditionId(cid);
+                if (!ignoredCond && hasDesc) {
+                    if (cinfo.engName != nullptr) {
+                        ignoredCond = isIgnoredConditionName(wideToUtf8(cinfo.engName));
+                    }
+                    if (!ignoredCond && cinfo.localName != nullptr) {
+                        ignoredCond = isIgnoredConditionName(wideToUtf8(cinfo.localName));
+                    }
+                }
 
                 // Match a recently consumed timed buff potion onto its target condition.
                 bool matchedPotion = false;
@@ -4732,6 +4849,10 @@ namespace kanan {
                     if (charIt != m_persistedCondTimers.end() && charIt->second.find(cid) != charIt->second.end()) {
                         hasActiveOnlinePersisted = true;
                     }
+                }
+
+                if (ignoredCond) {
+                    continue;
                 }
 
                 DisplayEntry e{};
@@ -5572,6 +5693,21 @@ namespace kanan {
             m_pollDirty.store(true, memory_order_release);
         }
 
+        ImGui::Separator();
+
+        ImGui::TextDisabled("Ignore conditions (comma-separated IDs or names):");
+        if (ImGui::InputTextWithHint("##BuffIndIgnoreConditions",
+            "e.g. 2, 66, PotionToxicosis", m_ignoredConditions.data(), m_ignoredConditions.size()))
+        {
+            rebuildIgnoredConditions();
+            m_pollDirty.store(true, memory_order_release);
+        }
+        if (ImGui::IsItemHovered()) {
+            ImGui::SetTooltip(
+                "Hides matching indicators. Numeric entries match condition IDs (where the condition has an ID); "
+                "other entries match indicator/condition names case-insensitively.");
+        }
+
         if (ImGui::Button("Reset position & size##BuffIndReset")) {
             m_bar.x = -1.0f;
             m_bar.y = -1.0f;
@@ -5600,6 +5736,11 @@ namespace kanan {
         m_showBoosts = cfg.get<bool>("BuffIndicators.ShowBoosts").value_or(true);
         m_showDebuffs = cfg.get<bool>("BuffIndicators.ShowDebuffs").value_or(true);
         m_showPassiveConditions = cfg.get<bool>("BuffIndicators.ShowPassiveConditions").value_or(false);
+
+        auto ignoredConditions = cfg.get("BuffIndicators.IgnoredConditions").value_or("");
+        strncpy_s(m_ignoredConditions.data(), m_ignoredConditions.size(),
+            ignoredConditions.c_str(), _TRUNCATE);
+        rebuildIgnoredConditions();
 
         m_bar.locked = cfg.get<bool>("BuffIndicators.MainBar.Locked").value_or(false);
         m_bar.vertical = cfg.get<bool>("BuffIndicators.MainBar.Vertical").value_or(false);
@@ -5631,6 +5772,14 @@ namespace kanan {
         cfg.set<bool>("BuffIndicators.ShowBoosts", m_showBoosts);
         cfg.set<bool>("BuffIndicators.ShowDebuffs", m_showDebuffs);
         cfg.set<bool>("BuffIndicators.ShowPassiveConditions", m_showPassiveConditions);
+
+        string ignoredConditions{ m_ignoredConditions.data() };
+        if (trimCopy(ignoredConditions).empty()) {
+            cfg.getKeyValues().erase("BuffIndicators.IgnoredConditions");
+        }
+        else {
+            cfg.set("BuffIndicators.IgnoredConditions", ignoredConditions);
+        }
 
         cfg.set<bool>("BuffIndicators.MainBar.Locked", m_bar.locked);
         cfg.set<bool>("BuffIndicators.MainBar.Vertical", m_bar.vertical);
