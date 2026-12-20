@@ -1,6 +1,7 @@
 #include <Scan.hpp>
 #include <String.hpp>
 
+#include "GroundDrawing.hpp"
 #include "Log.hpp"
 #include "Game.hpp"
 #include <Module.hpp>
@@ -35,7 +36,9 @@ namespace kanan {
             log("Got CEntityListPtr %p", m_entityListPtr);
         }
         else {
-            log("Failed to find CEntityListPtr.");
+            // MabiPro's client has no such static list; characters are looked up through the
+            // game's own core::stdapi_FindCharacter instead (see getCharacterByID).
+            log("No static CEntityListPtr; using the game's character lookup instead.");
         }
 
         // Find the game's global world pointer via Pleione's exported TSingleton<CWorld> block.
@@ -78,7 +81,13 @@ namespace kanan {
         auto entityList = getEntityList();
 
         if (entityList == nullptr) {
-            return nullptr;
+            // Ask the game (Standard.dll core::stdapi_FindCharacter, the lookup the client itself
+            // uses). ground::init only resolves exports/signatures once and is safe to repeat.
+            if (id == 0 || !ground::init()) {
+                return nullptr;
+            }
+
+            return (KCharacter*)ground::findCharacter(id);
         }
 
         // Go through the entity list looking for a character with the matching
@@ -108,6 +117,13 @@ namespace kanan {
     }
 
     KCharacter* Game::getLocalCharacter() {
+        // Your character's id as the interface manager keeps it (CInterfaceMgr +0xC0).
+        if (ground::init()) {
+            if (auto id = ground::localId(); id != 0) {
+                return getCharacterByID(id);
+            }
+        }
+
         auto world = getWorld();
 
         if (world == nullptr) {
@@ -124,6 +140,12 @@ namespace kanan {
         if (!logged) {
             log("Change channel function = %p", cc);
             logged = true;
+        }
+
+        // MabiPro's client has no such function (the signature is from the official client), so
+        // never call through a null pointer.
+        if (cc == nullptr) {
+            return;
         }
         //patching to allow to work on nao
         if (channel < 1 || channel > 10) {
