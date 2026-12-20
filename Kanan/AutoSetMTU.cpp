@@ -1,7 +1,11 @@
+#include <WinSock2.h>
+#include <WS2tcpip.h>
+
 #include <algorithm>
 #include <thread>
 
 #include <Windows.h>
+#include <intrin.h>
 
 #include <imgui.h>
 
@@ -24,26 +28,27 @@ namespace kanan {
         m_hook{}
     {
         log("Entering AutoSetMTU constructor.");
-        log("Looking for connection address...");
 
-        auto connectionAddress = scan("client.exe", "55 8B EC 83 EC ? 56 8B 75 0C 8B CE");
+        // The game makes its login and channel connections through Winsock's connect, called from
+        // ESL.dll (ws2_32) and EXL.dll (wsock32, which forwards to ws2_32). Hooking connect itself
+        // keeps working across client rebuilds, unlike the old Client.exe signature (MabiPro's
+        // Client.exe no longer has that function at all).
+        auto ws2_32 = LoadLibraryW(L"ws2_32.dll");
+        auto connectAddress = ws2_32 != nullptr ? GetProcAddress(ws2_32, "connect") : nullptr;
 
-        if (connectionAddress) {
-            log("Got connection address %p", *connectionAddress);
-
+        if (connectAddress != nullptr) {
             g_autoSetMTU = this;
-            m_hook = make_unique<FunctionHook>(*connectionAddress, (uintptr_t)&AutoSetMTU::createConnection);
+            m_hook = make_unique<FunctionHook>((uintptr_t)connectAddress, (uintptr_t)&AutoSetMTU::hookedConnect);
 
             if (m_hook->isValid()) {
-                log("Hooked the connection function.");
+                log("Hooked ws2_32.connect for the game's connections.");
             }
             else {
-                log("Failed to hook the connection function.");
+                log("Failed to hook ws2_32.connect.");
             }
-
         }
-        else{
-            log("Failed to find connection address.");
+        else {
+            log("Failed to find ws2_32.connect.");
         }
 
         log("Leaving AutoSetMTU constructor.");
@@ -114,10 +119,49 @@ namespace kanan {
         return result;
     }
 
-    char AutoSetMTU::createConnection(int a1, int a2) {
-        auto mtu = g_autoSetMTU;
+    // True when the caller is the game's own networking (ESL.dll or EXL.dll) connecting to a remote
+    // (non-loopback) server, i.e. login and channel connections, and not Kanan's own local bridges or
+    // Windows components (WinINet, etc.).
+    static bool isGameServerConnect(void* returnAddress, const void* nameRaw, int namelen) {
+        auto name = (const sockaddr*)nameRaw;
 
-        auto isEnabled = mtu->m_isEnabled;
+        if (name == nullptr || namelen < (int)sizeof(sockaddr_in)) {
+            return false;
+        }
+
+        if (name->sa_family == AF_INET) {
+            auto in = (const sockaddr_in*)name;
+
+            if ((ntohl(in->sin_addr.s_addr) >> 24) == 127) {
+                return false;
+            }
+        }
+        else if (name->sa_family == AF_INET6) {
+            if (namelen < (int)sizeof(sockaddr_in6) || IN6_IS_ADDR_LOOPBACK(&((const sockaddr_in6*)name)->sin6_addr)) {
+                return false;
+            }
+        }
+        else {
+            return false;
+        }
+
+        HMODULE caller{ nullptr };
+
+        if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+            (LPCWSTR)returnAddress, &caller) || caller == nullptr)
+        {
+            return false;
+        }
+
+        return caller == GetModuleHandleW(L"ESL.dll") || caller == GetModuleHandleW(L"EXL.dll");
+    }
+
+    int __stdcall AutoSetMTU::hookedConnect(uintptr_t s, const void* name, int namelen) {
+        auto mtu = g_autoSetMTU;
+        using ConnectFn = int(WSAAPI*)(SOCKET, const sockaddr*, int);
+        auto originalConnect = (ConnectFn)mtu->m_hook->getOriginal();
+
+        auto isEnabled = mtu->m_isEnabled && isGameServerConnect(_ReturnAddress(), name, namelen);
         auto interface1 = string{ mtu->m_interface.data() };
         auto connection = 0;
 
@@ -133,9 +177,9 @@ namespace kanan {
             }
         }
 
-        // Call the original connection function to actually create the connection.
-        auto originalConnection = (decltype(createConnection)*)mtu->m_hook->getOriginal();
-        auto result = originalConnection(a1, a2);
+        // Make the connection, keeping connect's own error for the caller.
+        auto result = originalConnect((SOCKET)s, (const sockaddr*)name, namelen);
+        auto error = WSAGetLastError();
 
         // Restore the MTU to normal now that the connection has been created, on its own thread so
         // the game doesn't wait for it.
@@ -153,6 +197,8 @@ namespace kanan {
                 }
             } }.detach();
         }
+
+        WSASetLastError(error);
 
         return result;
     }
