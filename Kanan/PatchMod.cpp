@@ -4,6 +4,7 @@
 
 #include <Pattern.hpp>
 #include <Scan.hpp>
+#include <String.hpp>
 
 #include "Log.hpp"
 #include "PatchMod.hpp"
@@ -53,6 +54,101 @@ namespace kanan {
 
         patch.address = *address + offset;
         patch.bytes = move(patchBytes);
+
+        m_patches.emplace_back(patch);
+
+        return true;
+    }
+
+    static string hexOf(const uint8_t* data, size_t size) {
+        static const char digits[] = "0123456789ABCDEF";
+        string out{};
+
+        for (size_t i = 0; i < size; ++i) {
+            out += digits[data[i] >> 4];
+            out += digits[data[i] & 0xF];
+            out += ' ';
+        }
+
+        return out;
+    }
+
+    // The one instruction in the module that pushes the address of a whole UTF-16 string
+    // (68 imm32). Strings and the code that uses them survive client rebuilds far better than
+    // code bytes, so this anchors a patch without baking in any address.
+    optional<uintptr_t> PatchMod::findStringPush(const string& location, const string& text) {
+        vector<uint8_t> utf16{};
+
+        for (auto c : widen(text)) {
+            utf16.push_back((uint8_t)(c & 0xFF));
+            utf16.push_back((uint8_t)(c >> 8));
+        }
+
+        utf16.push_back(0);
+        utf16.push_back(0);
+
+        auto stringPattern = hexOf(utf16.data(), utf16.size());
+        auto str = scan(location, stringPattern);
+
+        if (!str || scan(location, *str + 2, stringPattern)) {
+            log("[%s] %s the string \"%s\"", m_patchName.c_str(), str ? "Found more than one copy of" : "Failed to find", text.c_str());
+            return {};
+        }
+
+        uint8_t push[5]{ 0x68 };
+        auto strAddress = (uint32_t)*str;
+        memcpy(push + 1, &strAddress, 4);
+
+        auto pushPattern = hexOf(push, sizeof(push));
+        auto site = scan(location, pushPattern);
+
+        if (!site || scan(location, *site + 1, pushPattern)) {
+            log("[%s] %s push of \"%s\"", m_patchName.c_str(), site ? "Found more than one" : "Failed to find the", text.c_str());
+            return {};
+        }
+
+        log("[%s] Found the push of \"%s\" at %p", m_patchName.c_str(), text.c_str(), (void*)*site);
+
+        return site;
+    }
+
+    // A jmp from the patch site to the code found by a second signature, searched for in the
+    // `range` bytes after the site. The jump distance is computed here, so it keeps working when
+    // a client rebuild moves the code around.
+    bool PatchMod::addJumpPatch(const string& location, uintptr_t site, const string& targetPattern, int targetOffset,
+        size_t range, vector<int16_t> tailBytes)
+    {
+        auto target = scan(site + 1, range, targetPattern);
+
+        if (!target) {
+            log("[%s] Failed to find the jump target %s", m_patchName.c_str(), targetPattern.c_str());
+            m_hasFailingPatch = true;
+            return false;
+        }
+
+        auto end = site + 1 + range;
+
+        if (*target + 1 < end && scan(*target + 1, end - (*target + 1), targetPattern)) {
+            log("[%s] Found more than one jump target %s", m_patchName.c_str(), targetPattern.c_str());
+            m_hasFailingPatch = true;
+            return false;
+        }
+
+        auto to = *target + targetOffset;
+        auto rel = (int32_t)(to - (site + 5));
+
+        Patch patch{};
+
+        patch.address = site;
+        patch.bytes = { 0xE9 };
+
+        for (int i = 0; i < 4; ++i) {
+            patch.bytes.push_back((int16_t)((rel >> (i * 8)) & 0xFF));
+        }
+
+        patch.bytes.insert(patch.bytes.end(), tailBytes.begin(), tailBytes.end());
+
+        log("[%s] Jump at %p to %p (%s)", m_patchName.c_str(), (void*)site, (void*)to, location.c_str());
 
         m_patches.emplace_back(patch);
 
@@ -182,8 +278,6 @@ namespace kanan {
 
         for (const auto& patch : j.at("patches")) {
 			auto location = patch.at("location").get<string>();
-            auto pattern = patch.at("pattern").get<string>();
-            auto patchPattern = patch.at("patch").get<string>();
             int offset{ 0 };
 
             if (patch.find("offset") != patch.end()) {
@@ -195,6 +289,56 @@ namespace kanan {
             if (patch.find("n") != patch.end()) {
                 n = patch.at("n").get<int>();
             }
+
+            // Optional: write a jmp to a second signature instead of fixed bytes.
+            //   "jumpTo": { "pattern": "...", "offset": 0, "range": 4096 }
+            // "patch" (optional) then holds the bytes written after the 5-byte jmp.
+            // The site is "pattern" (+ "offset") or, with "pushString", the push of that string.
+            if (patch.find("jumpTo") != patch.end()) {
+                const auto& jumpTo = patch.at("jumpTo");
+                optional<uintptr_t> site{};
+
+                if (patch.find("pushString") != patch.end()) {
+                    site = mod.findStringPush(location, patch.at("pushString").get<string>());
+                }
+                else {
+                    auto pattern = patch.at("pattern").get<string>();
+
+                    site = scan(location, pattern);
+                    log(site ? "[%s] Found address for pattern %s" : "[%s] Failed to find pattern %s",
+                        mod.m_patchName.c_str(), pattern.c_str());
+                }
+
+                if (!site) {
+                    mod.m_hasFailingPatch = true;
+                    continue;
+                }
+
+                auto tail = patch.find("patch") != patch.end() ? buildPattern(patch.at("patch").get<string>()) : vector<int16_t>{};
+
+                mod.addJumpPatch(location, *site + offset, jumpTo.at("pattern").get<string>(),
+                    jumpTo.value("offset", 0), jumpTo.value("range", (size_t)0x1000), move(tail));
+                continue;
+            }
+
+            auto patchPattern = patch.at("patch").get<string>();
+
+            if (patch.find("pushString") != patch.end()) {
+                auto site = mod.findStringPush(location, patch.at("pushString").get<string>());
+
+                if (!site) {
+                    mod.m_hasFailingPatch = true;
+                    continue;
+                }
+
+                Patch p{};
+                p.address = *site + offset;
+                p.bytes = buildPattern(patchPattern);
+                mod.m_patches.emplace_back(p);
+                continue;
+            }
+
+            auto pattern = patch.at("pattern").get<string>();
 
             mod.addPatch(location, pattern, offset, buildPattern(patchPattern), n);
         }
