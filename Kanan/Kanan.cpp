@@ -541,9 +541,11 @@ namespace kanan {
 
         auto& io = ImGui::GetIO();
 
-        //update our metrics with framerate data
-        frameTimeMetric.AddNewValue(1.f / io.Framerate);
-        frameTimePlot.UpdateAxes();
+        // Only compute rolling framerate plot metrics when the Metrics window is open.
+        if (m_ismetricsopen) {
+            frameTimeMetric.AddNewValue(1.f / io.Framerate);
+            frameTimePlot.UpdateAxes();
+        }
 
         if (m_areModsReady) {
             // Make sure the config for all the mods gets loaded.
@@ -635,14 +637,18 @@ namespace kanan {
 
 
 
-        // This fixes mabi's Film Style Post Shader making ImGui render as a black box.
-        auto device = m_d3d9Hook->getDevice();
-
-        device->SetTextureStageState(1, D3DTSS_COLOROP, D3DTOP_DISABLE);
-        device->SetTextureStageState(1, D3DTSS_ALPHAOP, D3DTOP_DISABLE);
-
         ImGui::Render();
-        ImGui_ImplDX9_RenderDrawData(ImGui::GetDrawData());
+
+        auto drawData = ImGui::GetDrawData();
+        if (drawData != nullptr && drawData->TotalVtxCount > 0) {
+            // This fixes mabi's Film Style Post Shader making ImGui render as a black box.
+            auto device = m_d3d9Hook->getDevice();
+
+            device->SetTextureStageState(1, D3DTSS_COLOROP, D3DTOP_DISABLE);
+            device->SetTextureStageState(1, D3DTSS_ALPHAOP, D3DTOP_DISABLE);
+
+            ImGui_ImplDX9_RenderDrawData(drawData);
+        }
 
         if (m_areModsReady) {
             for (const auto& mod : m_mods.getMods()) {
@@ -722,12 +728,17 @@ namespace kanan {
             }
         }
         else {
-            // Keep ImGui focus, keyboard codepage, and key/button release state in sync while the
-            // menu is closed so Alt-Tab or closing mid-press never leaves modifiers/buttons stuck.
+            // Keep ImGui focus, cursor position, keyboard codepage, and key/button release state
+            // in sync while the menu is closed so Alt-Tab or closing mid-press never leaves state
+            // stuck and click-through locked overlays (e.g. Buff Indicators) still get live hover.
             switch (message) {
             case WM_SETFOCUS:
             case WM_KILLFOCUS:
             case WM_INPUTLANGCHANGE:
+            case WM_MOUSEMOVE:
+            case WM_NCMOUSEMOVE:
+            case WM_MOUSELEAVE:
+            case WM_NCMOUSELEAVE:
             case WM_KEYUP:
             case WM_SYSKEYUP:
             case WM_LBUTTONUP:
