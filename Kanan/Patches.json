@@ -1,22 +1,5 @@
 [
   {
-    "name": "Remove Chat Restrictions",
-    "desc": "Allows chat spam and repeat messages.",
-    "category": "Chat & Messages",
-    "patches": [
-      {
-        "location": "Pleione.dll",
-        "pattern": "74 0E 2B 45 E4 8D 9C 00 88 13 00 00 85 DB 7D 02 33 DB 8D",
-        "patch": "EB 0E 2B 45 E4 8D 9C 00 88 13 00 00 85 DB 7D 02 33 DB 8D"
-      },
-      {
-        "location": "Pleione.dll",
-        "pattern": "83 F8 0A 0F 86 AD",
-        "patch": "83 F8 0A 0F 87 AD"
-      }
-    ]
-  },
-  {
     "name": "Disable Skill Locks",
     "desc": "Allows you to use other skills after using flameburst",
     "category": "Combat & Skills",
@@ -440,13 +423,17 @@
   },
   {
     "name": "Derandomize Login Screen",
-    "desc": "Forces the Morrighan statue to appear on login\n\nCredits: InterestingFailure",
+    "desc": "Always shows the Morrighan statue login scene instead of the current season's.\n\nCredits: InterestingFailure",
     "category": "Fun",
     "patches": [
       {
         "location": "Pleione.dll",
-        "pattern": "55 8b ec 0f 31 3c 1e 72 0c 3c 7f 7f 0e 3c 64 72 04 3c c8 7f 06",
-        "patch": "55 8b ec 0f 31 3c ff 72 0c 3c 7f 7f 0e 3c 64 72 04 3c c8 7f 06"
+        "pattern": "FF 15 ? ? ? ? 84 C0 74 ? A1 ? ? ? ? 8B 48 28 E8 ? ? ? ? 84 C0 74 ? 6A 60 E8",
+        "jumpTo": {
+          "pattern": "6A 2C E8 ? ? ? ? 59 89 44 24 2C C6 44 24 20 ? 85 C0 74 ? 8B C8 E8",
+          "range": 1024
+        },
+        "patch": "90"
       }
     ]
   },
@@ -601,19 +588,6 @@
         "location": "Pleione.dll",
         "pattern": "0F 84 ? ? ? ? 68 ? ? ? ? 8D 4D EC FF D7 8D 45 EC 50 8D 45 D4 89",
         "patch": "E9 5A 01 00 00 90"
-      }
-    ]
-  },
-  {
-    "name": "Block Ending Ads",
-    "desc": "Stops the advertisement popup from appearing when you close the game.",
-    "category": "Convenience",
-    "patches": [
-      {
-        "location": "Pleione.dll",
-        "pattern": "6A 3C FF 75 E8 57 90 E8 ? ? ? ? 50 90 E8 ? ? ? ? 83 C4 14",
-        "offset": 14,
-        "patch": "90 90 90 90 90"
       }
     ]
   },
@@ -876,13 +850,13 @@
     "patches": [
       {
         "location": "Pleione.dll",
-        "pattern": "6A 0A 59 33 D2 F7 F1 8B 0D ? ? ? ? 29 55 48",
+        "pattern": "6A 0A 59 33 D2 F7 F1 8B 0D ? ? ? ? 29 55 ?",
         "patch": "90 90",
         "offset": 5
       },
       {
         "location": "Pleione.dll",
-        "pattern": "6A 0A 59 33 D2 F7 F1 8B 1D ? ? ? ? 68 ? ? ? ? 8D 4D 3C 29 55 48",
+        "pattern": "6A 0A 59 33 D2 F7 F1 8B 1D ? ? ? ? 68 ? ? ? ? 8D 4D ? 29 55 ?",
         "patch": "90 90",
         "offset": 5
       }
@@ -1092,8 +1066,11 @@
     "patches": [
       {
         "location": "Pleione.dll",
-        "pattern": "A1 B9 C8 63",
-        "patch": "50 C7"
+        "pushString": "code.interface.PLI_WindowPopUpCharacter.9",
+        "jumpTo": {
+          "pattern": "FF 4D ? 0F 85 ? ? ? ? 8D 4D ? C6 45 FC 00 FF D6",
+          "range": 8192
+        }
       }
     ]
   },

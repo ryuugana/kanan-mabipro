@@ -1,5 +1,6 @@
 #pragma once
 
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -38,6 +39,9 @@ namespace kanan {
 
     protected:
         bool addPatch(const std::string& location, const std::string& pattern, int offset, std::vector<int16_t> patchBytes, int n = 0);
+        std::optional<uintptr_t> findStringPush(const std::string& location, const std::string& text);
+        bool addJumpPatch(const std::string& location, uintptr_t site, const std::string& targetPattern, int targetOffset,
+            size_t range, std::vector<int16_t> tailBytes);
         void buildConfigName();
 
     protected:
