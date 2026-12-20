@@ -70,14 +70,18 @@ namespace kanan {
         auto originalSocket = (decltype(socket)*)dn->m_hook->getOriginal();
         auto result = originalSocket(af, type, protocol);
 
-        if (dn->m_isEnabled) {
+        // TCP_NODELAY only exists for TCP sockets; the game also opens UDP/raw sockets, which used
+        // to fail here and log "Failed to disable nagle 0!".
+        if (dn->m_isEnabled && result != INVALID_SOCKET && type == SOCK_STREAM &&
+            (protocol == 0 || protocol == IPPROTO_TCP))
+        {
             int nodelay = 1;
 
             if (setsockopt(result, IPPROTO_TCP, TCP_NODELAY, (const char*)&nodelay, sizeof(nodelay)) == 0) {
                 log("Nagle disabled successfully.");
             }
             else {
-                log("Failed to disable nagle %d!", errno);
+                log("Failed to disable nagle (WSA error %d)!", WSAGetLastError());
             }
         }
 

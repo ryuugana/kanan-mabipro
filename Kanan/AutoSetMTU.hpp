@@ -36,6 +36,8 @@ namespace kanan {
 
         std::optional<DWORD> runProcess(const std::string& name, const std::string& params);
 
-        static char __cdecl createConnection(int a1, int a2);
+        // ws2_32!connect(SOCKET, const sockaddr*, int), declared with plain types so this header
+        // doesn't need WinSock2.h.
+        static int __stdcall hookedConnect(uintptr_t s, const void* name, int namelen);
     };
 }
