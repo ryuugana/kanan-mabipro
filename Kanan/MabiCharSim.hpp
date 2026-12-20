@@ -151,10 +151,12 @@ namespace kanan {
         std::mutex m_snapshotMutex;
         LiveSnapshot m_snapshot;
         uint32_t m_lastSnapshotTick{ 0 };
+        std::atomic<uint32_t> m_lastHttpActivityTick{ 0 };
 
         // Pending apply/revert queue (pushed on HTTP/UI thread, executed on main thread)
         std::mutex m_actionMutex;
         std::condition_variable m_actionCv;
+        std::atomic<bool> m_hasPendingAction{ false };
         PendingAction m_pendingAction{ PendingAction::None };
         ApplyPayload m_pendingPayload;
         bool m_actionDone{ false };

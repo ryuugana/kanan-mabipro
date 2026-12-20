@@ -22,6 +22,7 @@
 #include <json.hpp>
 #include "../Dependencies/miniz/miniz.h"
 #include <FunctionHook.hpp>
+#include <Scan.hpp>
 #include <String.hpp>
 
 #include "GroundDrawing.hpp"
@@ -54,27 +55,80 @@ namespace kanan {
         constexpr uintptr_t kEquipOwnerCharOff  = 0x04;  // pleione::CEquipment::owner (FUN_638ea705)
         constexpr uintptr_t kInvWeaponSetOff    = 0x20;  // core::IInventory::activeWeaponSet (uint32_t, 0 or 1)
 
-        // Verified Pleione.dll appearance, animation, movement & actor RVAs (from g13decomp/mabipro/Pleione + live Pleione.dll):
-        constexpr uintptr_t kRebuildActorOffset           = 0x0C51F0; // FUN_638c51f0(CCharacter*) __thiscall (ret)
-        constexpr uintptr_t kGetMotionPathOffset          = 0x0DBAE1; // FUN_638dbae1(outStr, CCharacter*, elem, idx, extra) __cdecl (ret)
-        constexpr uintptr_t kGetStandingMotionOffset      = 0x0DC436; // FUN_638dc436(CAction*, outStr, isBattle) __thiscall (ret 8)
-        constexpr uintptr_t kPrepareDefaultMotionOffset   = 0x0DDA1D; // CAction::PrepareDefaultMotion(CAction*, u32, char)
-        constexpr uintptr_t kGetItemMeshNameOffset        = 0x0E65A0; // FUN_638e65a0(outStr, CCharacter*, itemId) __cdecl (ret)
-        constexpr uintptr_t kClearPocketOffset            = 0x0E99DC; // FUN_638e99dc(CEquipment*, u32 slot)
-        constexpr uintptr_t kDetachAllPocketsOffset       = 0x0E9B41; // FUN_638e9b41(CEquipment*)
-        constexpr uintptr_t kUpdateWeaponSlotsOffset      = 0x0EA320; // FUN_638ea320(CEquipment*, u32 slot)
-        constexpr uintptr_t kRebuildPocketsOffset         = 0x0EA6C1; // FUN_638ea6c1(CEquipment*)
-        constexpr uintptr_t kSetWeaponSetOffset           = 0x0EA705; // FUN_638ea705(CEquipment*, uint8_t newSet) __thiscall (ret 4)
-        constexpr uintptr_t kUpdateEmblemsOffset          = 0x0EAF71; // FUN_638eaf71(CEquipment*)
-        constexpr uintptr_t kSetEyeMouthOffset            = 0x0ED0CB; // FUN_638ed0cb(renderEntry, eyeType, mouthType) __thiscall (ret 8)
-        constexpr uintptr_t kGetDefaultBodyMeshOffset     = 0x0F2034; // FUN_638f2034(renderEntry, outStr) __thiscall (ret 4)
-        constexpr uintptr_t kGetRightHandItemDBDescOffset = 0x12887B; // CCharacter::GetRightHandItemDBDesc(CCharacter*) __thiscall (ret)
-        constexpr uintptr_t kGetLeftHandItemDBDescOffset  = 0x12891E; // CCharacter::GetLeftHandItemDBDesc(CCharacter*) __thiscall (ret)
-        constexpr uintptr_t kSetEyeColorOffset            = 0x135CE9; // FUN_63935ce9(renderEntry, eyeColor) __thiscall (ret 4)
-        constexpr uintptr_t kSetSkinColorOffset           = 0x135D9D; // FUN_63935d9d(renderEntry, skinColor) __thiscall (ret 4)
-        constexpr uintptr_t kSetScaleOffset               = 0x136C7D; // FUN_63936c7d(renderEntry, h, fat, up, lo) __thiscall (ret 10)
-        constexpr uintptr_t kMoveRunOffset                = 0x1E37B5; // CAction::MoveRun(this, x, z, report, force, checkCol) __thiscall (ret 14)
-        constexpr uintptr_t kMoveWalkOffset               = 0x1E40B5; // CAction::MoveWalk(this, x, z, report, force, checkCol) __thiscall (ret 14)
+        // Pleione.dll appearance, animation, movement & actor functions resolved dynamically via AOB scans
+        // (verified against C:\Nexon\MabiPro\Pleione.dll and npcclient PleioneD.dll).
+        struct PleioneFns {
+            bool resolved{ false };
+            uintptr_t rebuildActor{ 0 };           // CCharacter::RebuildActor (thiscall, ret)
+            uintptr_t getMotionPath{ 0 };          // GetMotionPath (cdecl, ret)
+            uintptr_t getStandingMotion{ 0 };      // CAction::GetStandingMotionName (thiscall, ret 8)
+            uintptr_t prepareDefaultMotion{ 0 };   // CAction::PrepareDefaultMotion (thiscall, ret 8)
+            uintptr_t getItemMeshName{ 0 };        // GetItemMeshName (cdecl, ret)
+            uintptr_t detachAllPockets{ 0 };       // CEquipment::DetachAllPockets (thiscall, ret)
+            uintptr_t updateWeaponSlots{ 0 };      // CEquipment::UpdateWeaponSlots (thiscall, ret 4)
+            uintptr_t rebuildPockets{ 0 };         // CEquipment::RebuildPockets (thiscall, ret)
+            uintptr_t setWeaponSet{ 0 };           // CEquipment::SetWeaponSet (thiscall, ret 4)
+            uintptr_t updateEmblems{ 0 };          // CEquipment::UpdateEmblems (thiscall, ret)
+            uintptr_t setEyeMouth{ 0 };            // CCharacterRenderEntry::SetEyeMouth (thiscall, ret 8)
+            uintptr_t getDefaultBodyMesh{ 0 };     // CCharacterRenderEntry::GetDefaultBodyMesh (thiscall, ret 4)
+            uintptr_t getRightHandItemDBDesc{ 0 }; // CCharacter::GetRightHandItemDBDesc (thiscall, ret)
+            uintptr_t getLeftHandItemDBDesc{ 0 };  // CCharacter::GetLeftHandItemDBDesc (thiscall, ret)
+            uintptr_t setEyeColor{ 0 };            // CCharacterRenderEntry::SetEyeColor (thiscall, ret 4)
+            uintptr_t setSkinColor{ 0 };           // CCharacterRenderEntry::SetSkinColor (thiscall, ret 4)
+            uintptr_t setScale{ 0 };               // CCharacterRenderEntry::SetScale (thiscall, ret 10)
+            uintptr_t moveRun{ 0 };                // CAction::MoveRun (thiscall, ret 14)
+            uintptr_t moveWalk{ 0 };               // CAction::MoveWalk (thiscall, ret 14)
+        };
+
+        PleioneFns g_pleioneFns{};
+
+        // SetEyeColor and SetSkinColor share an identical 157-byte body except for the
+        // pushed property name ("e" vs "skin") and final field store ([ebx+0x40] vs [ebx+0x41]).
+        // Scan their unique tails and walk backward to the EH prolog ("6A 08 B8 .. E8 .. 8B D9").
+        uintptr_t findColorSetterPrologue(uintptr_t tailAddr) {
+            if (tailAddr < 0xC0) return 0;
+            const auto* base = reinterpret_cast<const uint8_t*>(tailAddr);
+            for (int back = 0x80; back <= 0xC0; ++back) {
+                const uint8_t* p = base - back;
+                if (p[0] == 0x6A && p[1] == 0x08 && p[2] == 0xB8 &&
+                    p[7] == 0xE8 && p[12] == 0x8B && p[13] == 0xD9) {
+                    return tailAddr - static_cast<uintptr_t>(back);
+                }
+            }
+            return 0;
+        }
+
+        void resolvePleioneFns() {
+            if (g_pleioneFns.resolved) return;
+            if (GetModuleHandleA("Pleione.dll") == nullptr) return;
+            g_pleioneFns.resolved = true;
+
+            auto opt = [](std::optional<uintptr_t> v) -> uintptr_t { return v ? *v : 0; };
+
+            g_pleioneFns.rebuildActor           = opt(scan("Pleione.dll", "6A 38 B8 ? ? ? ? E8 ? ? ? ? 8B F1 83 BE 98 01 00 00 00"));
+            g_pleioneFns.getMotionPath          = opt(scan("Pleione.dll", "55 8B EC 51 8B 4D 0C 83 65 FC 00 E8"));
+            g_pleioneFns.getStandingMotion      = opt(scan("Pleione.dll", "6A 10 B8 ? ? ? ? E8 ? ? ? ? 8B F1 33 FF 89 7D EC 8B 4E 40 FF 15"));
+            g_pleioneFns.prepareDefaultMotion   = opt(scan("Pleione.dll", "6A 04 B8 ? ? ? ? E8 ? ? ? ? 8B F1 E8 ? ? ? ? 84 C0 0F 84 ? ? ? ? 8B 06 8B CE FF 90 94 00 00 00 83 F8 15"));
+            g_pleioneFns.getItemMeshName        = opt(scan("Pleione.dll", "6A 14 B8 ? ? ? ? E8 ? ? ? ? 83 65 EC 00 8B 35"));
+            g_pleioneFns.detachAllPockets       = opt(scan("Pleione.dll", "56 57 8B F9 33 F6 56 8B CF E8 ? ? ? ? 46 83 FE 11 72 F2"));
+            g_pleioneFns.updateWeaponSlots      = opt(scan("Pleione.dll", "6A 2C B8 ? ? ? ? E8 ? ? ? ? 8B F1 89 75 E8 8B 46 04"));
+            g_pleioneFns.rebuildPockets         = opt(scan("Pleione.dll", "6A 08 B8 ? ? ? ? E8 ? ? ? ? 8B D9 8B 35 ? ? ? ? 33 FF 51 8B"));
+            g_pleioneFns.setWeaponSet           = opt(scan("Pleione.dll", "6A 20 B8 ? ? ? ? E8 ? ? ? ? 8B F1 0F B6 45 08 39 86 E0 05 00 00"));
+            g_pleioneFns.updateEmblems          = opt(scan("Pleione.dll", "6A 1C B8 ? ? ? ? E8 ? ? ? ? 8B F1 68 8C 00 00 00"));
+            g_pleioneFns.setEyeMouth            = opt(scan("Pleione.dll", "8A 44 24 04 88 41 42 8A 44 24 08 6A 00 88 41 43"));
+            g_pleioneFns.getDefaultBodyMesh     = opt(scan("Pleione.dll", "6A 0C B8 ? ? ? ? E8 ? ? ? ? 8B F9 8B 47 04 8B 88 88 00 00 00 83"));
+            g_pleioneFns.getRightHandItemDBDesc = opt(scan("Pleione.dll", "56 8B F1 8B 8E A4 00 00 00 6A 53 FF 15 ? ? ? ? 84 C0 74 04 33 C0 5E C3 57 68 BA"));
+            g_pleioneFns.getLeftHandItemDBDesc  = opt(scan("Pleione.dll", "56 8B F1 8B 8E A4 00 00 00 6A 53 FF 15 ? ? ? ? 84 C0 74 04 33 C0 5E C3 68 BA 00"));
+            if (auto tail = scan("Pleione.dll", "8D 4D F0 FF 15 ? ? ? ? 8A 45 08 88 43 40 E8 ? ? ? ? C2 04 00")) {
+                g_pleioneFns.setEyeColor = findColorSetterPrologue(*tail);
+            }
+            if (auto tail = scan("Pleione.dll", "8D 4D F0 FF 15 ? ? ? ? 8A 45 08 88 43 41 E8 ? ? ? ? C2 04 00")) {
+                g_pleioneFns.setSkinColor = findColorSetterPrologue(*tail);
+            }
+            g_pleioneFns.setScale               = opt(scan("Pleione.dll", "6A 34 B8 ? ? ? ? E8 ? ? ? ? 8B D9 89 5D D0 E8"));
+            g_pleioneFns.moveRun                = opt(scan("Pleione.dll", "6A 58 B8 ? ? ? ? E8 ? ? ? ? 8B F1 E8"));
+            g_pleioneFns.moveWalk               = opt(scan("Pleione.dll", "6A 44 B8 ? ? ? ? E8 ? ? ? ? 8B F1 E8 ? ? ? ? 84 C0 75 08 E8"));
+        }
 
         // Verified Pleione.dll CEquipment layout (FUN_638eb050, FUN_638eb35f, FUN_638e59ae, FUN_638ea705):
         constexpr uintptr_t kEquipPrimaryBaseOff = 0x08;  // 17 slots (0..16), stride 0x2C
@@ -515,41 +569,46 @@ namespace kanan {
             }
         }
 
-        void callDetachAllPocketsUnsafe(uintptr_t pleioneBase, void* appearance) {
+        void callDetachAllPocketsUnsafe(void* appearance) {
+            if (g_pleioneFns.detachAllPockets == 0) return;
             __try {
-                auto fn = (VoidThisFn)(pleioneBase + kDetachAllPocketsOffset);
+                auto fn = (VoidThisFn)g_pleioneFns.detachAllPockets;
                 fn(appearance);
             }
             __except (EXCEPTION_EXECUTE_HANDLER) {}
         }
 
-        void callRebuildActorUnsafe(uintptr_t pleioneBase, void* character) {
+        void callRebuildActorUnsafe(void* character) {
+            if (g_pleioneFns.rebuildActor == 0) return;
             __try {
-                auto fn = (VoidThisFn)(pleioneBase + kRebuildActorOffset);
+                auto fn = (VoidThisFn)g_pleioneFns.rebuildActor;
                 fn(character);
             }
             __except (EXCEPTION_EXECUTE_HANDLER) {}
         }
 
-        void callRebuildPocketsUnsafe(uintptr_t pleioneBase, void* appearance) {
+        void callRebuildPocketsUnsafe(void* appearance) {
+            if (g_pleioneFns.rebuildPockets == 0) return;
             __try {
-                auto fn = (VoidThisFn)(pleioneBase + kRebuildPocketsOffset);
+                auto fn = (VoidThisFn)g_pleioneFns.rebuildPockets;
                 fn(appearance);
             }
             __except (EXCEPTION_EXECUTE_HANDLER) {}
         }
 
-        void callUpdateEmblemsUnsafe(uintptr_t pleioneBase, void* appearance) {
+        void callUpdateEmblemsUnsafe(void* appearance) {
+            if (g_pleioneFns.updateEmblems == 0) return;
             __try {
-                auto fn = (VoidThisFn)(pleioneBase + kUpdateEmblemsOffset);
+                auto fn = (VoidThisFn)g_pleioneFns.updateEmblems;
                 fn(appearance);
             }
             __except (EXCEPTION_EXECUTE_HANDLER) {}
         }
 
-        void callUpdateWeaponSlotsUnsafe(uintptr_t pleioneBase, void* appearance, uint32_t slot) {
+        void callUpdateWeaponSlotsUnsafe(void* appearance, uint32_t slot) {
+            if (g_pleioneFns.updateWeaponSlots == 0) return;
             __try {
-                auto fn = (U32ThisFn)(pleioneBase + kUpdateWeaponSlotsOffset);
+                auto fn = (U32ThisFn)g_pleioneFns.updateWeaponSlots;
                 fn(appearance, slot);
             }
             __except (EXCEPTION_EXECUTE_HANDLER) {}
@@ -581,11 +640,12 @@ namespace kanan {
             __except (EXCEPTION_EXECUTE_HANDLER) {}
         }
 
-        void callPrepareDefaultMotionUnsafe(uintptr_t pleioneBase, uintptr_t character) {
+        void callPrepareDefaultMotionUnsafe(uintptr_t character) {
+            if (g_pleioneFns.prepareDefaultMotion == 0) return;
             __try {
                 auto action = *(void**)(character + kCharActionOff);
                 if (action == nullptr) return;
-                auto fn = (PrepareMotionFn)(pleioneBase + kPrepareDefaultMotionOffset);
+                auto fn = (PrepareMotionFn)g_pleioneFns.prepareDefaultMotion;
                 fn(action, 200u, 0);
             }
             __except (EXCEPTION_EXECUTE_HANDLER) {}
@@ -937,62 +997,65 @@ namespace kanan {
             return orig(character);
         }
 
-        bool ensureVisualHooks(uintptr_t pleioneBase) {
+        bool ensureVisualHooks() {
             if (g_visualHooksInstalled) return true;
-            if (pleioneBase == 0) return false;
+            resolvePleioneFns();
+            if (!g_pleioneFns.resolved) return false;
+
+            auto valid = [](const unique_ptr<FunctionHook>& h) { return h && h->isValid(); };
 
             // Defer enabling until every unique_ptr is assigned so no hook can fire before its
-            // original pointer is reachable.
+            // original pointer is reachable. Never hook an unresolved (0) address.
             FunctionHook::setDeferEnabling(true);
-            if (!g_setScaleHook)               g_setScaleHook               = make_unique<FunctionHook>(pleioneBase + kSetScaleOffset,               (uintptr_t)&hookSetScale);
-            if (!g_getMotionPathHook)          g_getMotionPathHook          = make_unique<FunctionHook>(pleioneBase + kGetMotionPathOffset,          (uintptr_t)&hookGetMotionPath);
-            if (!g_getStandingMotionHook)      g_getStandingMotionHook      = make_unique<FunctionHook>(pleioneBase + kGetStandingMotionOffset,      (uintptr_t)&hookGetStandingMotion);
-            if (!g_getItemMeshNameHook)        g_getItemMeshNameHook        = make_unique<FunctionHook>(pleioneBase + kGetItemMeshNameOffset,        (uintptr_t)&hookGetItemMeshName);
-            if (!g_getDefaultBodyMeshHook)     g_getDefaultBodyMeshHook     = make_unique<FunctionHook>(pleioneBase + kGetDefaultBodyMeshOffset,     (uintptr_t)&hookGetDefaultBodyMesh);
-            if (!g_rebuildActorHook)           g_rebuildActorHook           = make_unique<FunctionHook>(pleioneBase + kRebuildActorOffset,           (uintptr_t)&hookRebuildActor);
-            if (!g_setSkinColorHook)           g_setSkinColorHook           = make_unique<FunctionHook>(pleioneBase + kSetSkinColorOffset,           (uintptr_t)&hookSetSkinColor);
-            if (!g_setEyeColorHook)            g_setEyeColorHook            = make_unique<FunctionHook>(pleioneBase + kSetEyeColorOffset,            (uintptr_t)&hookSetEyeColor);
-            if (!g_setEyeMouthHook)            g_setEyeMouthHook            = make_unique<FunctionHook>(pleioneBase + kSetEyeMouthOffset,            (uintptr_t)&hookSetEyeMouth);
-            if (!g_moveRunHook)                g_moveRunHook                = make_unique<FunctionHook>(pleioneBase + kMoveRunOffset,                (uintptr_t)&hookMoveRun);
-            if (!g_moveWalkHook)               g_moveWalkHook               = make_unique<FunctionHook>(pleioneBase + kMoveWalkOffset,               (uintptr_t)&hookMoveWalk);
-            if (!g_setWeaponSetHook)           g_setWeaponSetHook           = make_unique<FunctionHook>(pleioneBase + kSetWeaponSetOffset,           (uintptr_t)&hookSetWeaponSet);
-            if (!g_getRightHandItemDBDescHook) g_getRightHandItemDBDescHook = make_unique<FunctionHook>(pleioneBase + kGetRightHandItemDBDescOffset, (uintptr_t)&hookGetRightHandItemDBDesc);
-            if (!g_getLeftHandItemDBDescHook)  g_getLeftHandItemDBDescHook  = make_unique<FunctionHook>(pleioneBase + kGetLeftHandItemDBDescOffset,  (uintptr_t)&hookGetLeftHandItemDBDesc);
+            if (!g_setScaleHook               && g_pleioneFns.setScale)               g_setScaleHook               = make_unique<FunctionHook>(g_pleioneFns.setScale,               (uintptr_t)&hookSetScale);
+            if (!g_getMotionPathHook          && g_pleioneFns.getMotionPath)          g_getMotionPathHook          = make_unique<FunctionHook>(g_pleioneFns.getMotionPath,          (uintptr_t)&hookGetMotionPath);
+            if (!g_getStandingMotionHook      && g_pleioneFns.getStandingMotion)      g_getStandingMotionHook      = make_unique<FunctionHook>(g_pleioneFns.getStandingMotion,      (uintptr_t)&hookGetStandingMotion);
+            if (!g_getItemMeshNameHook        && g_pleioneFns.getItemMeshName)        g_getItemMeshNameHook        = make_unique<FunctionHook>(g_pleioneFns.getItemMeshName,        (uintptr_t)&hookGetItemMeshName);
+            if (!g_getDefaultBodyMeshHook     && g_pleioneFns.getDefaultBodyMesh)     g_getDefaultBodyMeshHook     = make_unique<FunctionHook>(g_pleioneFns.getDefaultBodyMesh,     (uintptr_t)&hookGetDefaultBodyMesh);
+            if (!g_rebuildActorHook           && g_pleioneFns.rebuildActor)           g_rebuildActorHook           = make_unique<FunctionHook>(g_pleioneFns.rebuildActor,           (uintptr_t)&hookRebuildActor);
+            if (!g_setSkinColorHook           && g_pleioneFns.setSkinColor)           g_setSkinColorHook           = make_unique<FunctionHook>(g_pleioneFns.setSkinColor,           (uintptr_t)&hookSetSkinColor);
+            if (!g_setEyeColorHook            && g_pleioneFns.setEyeColor)            g_setEyeColorHook            = make_unique<FunctionHook>(g_pleioneFns.setEyeColor,            (uintptr_t)&hookSetEyeColor);
+            if (!g_setEyeMouthHook            && g_pleioneFns.setEyeMouth)            g_setEyeMouthHook            = make_unique<FunctionHook>(g_pleioneFns.setEyeMouth,            (uintptr_t)&hookSetEyeMouth);
+            if (!g_moveRunHook                && g_pleioneFns.moveRun)                g_moveRunHook                = make_unique<FunctionHook>(g_pleioneFns.moveRun,                (uintptr_t)&hookMoveRun);
+            if (!g_moveWalkHook               && g_pleioneFns.moveWalk)               g_moveWalkHook               = make_unique<FunctionHook>(g_pleioneFns.moveWalk,               (uintptr_t)&hookMoveWalk);
+            if (!g_setWeaponSetHook           && g_pleioneFns.setWeaponSet)           g_setWeaponSetHook           = make_unique<FunctionHook>(g_pleioneFns.setWeaponSet,           (uintptr_t)&hookSetWeaponSet);
+            if (!g_getRightHandItemDBDescHook && g_pleioneFns.getRightHandItemDBDesc) g_getRightHandItemDBDescHook = make_unique<FunctionHook>(g_pleioneFns.getRightHandItemDBDesc, (uintptr_t)&hookGetRightHandItemDBDesc);
+            if (!g_getLeftHandItemDBDescHook  && g_pleioneFns.getLeftHandItemDBDesc)  g_getLeftHandItemDBDescHook  = make_unique<FunctionHook>(g_pleioneFns.getLeftHandItemDBDesc,  (uintptr_t)&hookGetLeftHandItemDBDesc);
             FunctionHook::setDeferEnabling(false);
             FunctionHook::enableDeferred();
 
             g_visualHooksInstalled =
-                g_setScaleHook->isValid() &&
-                g_getMotionPathHook->isValid() &&
-                g_getStandingMotionHook->isValid() &&
-                g_getItemMeshNameHook->isValid() &&
-                g_getDefaultBodyMeshHook->isValid() &&
-                g_rebuildActorHook->isValid() &&
-                g_setSkinColorHook->isValid() &&
-                g_setEyeColorHook->isValid() &&
-                g_setEyeMouthHook->isValid() &&
-                g_moveRunHook->isValid() &&
-                g_moveWalkHook->isValid() &&
-                g_setWeaponSetHook->isValid() &&
-                g_getRightHandItemDBDescHook->isValid() &&
-                g_getLeftHandItemDBDescHook->isValid();
+                valid(g_setScaleHook) &&
+                valid(g_getMotionPathHook) &&
+                valid(g_getStandingMotionHook) &&
+                valid(g_getItemMeshNameHook) &&
+                valid(g_getDefaultBodyMeshHook) &&
+                valid(g_rebuildActorHook) &&
+                valid(g_setSkinColorHook) &&
+                valid(g_setEyeColorHook) &&
+                valid(g_setEyeMouthHook) &&
+                valid(g_moveRunHook) &&
+                valid(g_moveWalkHook) &&
+                valid(g_setWeaponSetHook) &&
+                valid(g_getRightHandItemDBDescHook) &&
+                valid(g_getLeftHandItemDBDescHook);
 
             log("[MabiCharSim] Visual disguise hooks %s (scale=%d motion=%d stand=%d mesh=%d body=%d rebuild=%d skin=%d eyeC=%d eyeM=%d run=%d walk=%d wset=%d rdesc=%d ldesc=%d)",
                 g_visualHooksInstalled ? "installed" : "partially failed",
-                (int)g_setScaleHook->isValid(),
-                (int)g_getMotionPathHook->isValid(),
-                (int)g_getStandingMotionHook->isValid(),
-                (int)g_getItemMeshNameHook->isValid(),
-                (int)g_getDefaultBodyMeshHook->isValid(),
-                (int)g_rebuildActorHook->isValid(),
-                (int)g_setSkinColorHook->isValid(),
-                (int)g_setEyeColorHook->isValid(),
-                (int)g_setEyeMouthHook->isValid(),
-                (int)g_moveRunHook->isValid(),
-                (int)g_moveWalkHook->isValid(),
-                (int)g_setWeaponSetHook->isValid(),
-                (int)g_getRightHandItemDBDescHook->isValid(),
-                (int)g_getLeftHandItemDBDescHook->isValid());
+                (int)valid(g_setScaleHook),
+                (int)valid(g_getMotionPathHook),
+                (int)valid(g_getStandingMotionHook),
+                (int)valid(g_getItemMeshNameHook),
+                (int)valid(g_getDefaultBodyMeshHook),
+                (int)valid(g_rebuildActorHook),
+                (int)valid(g_setSkinColorHook),
+                (int)valid(g_setEyeColorHook),
+                (int)valid(g_setEyeMouthHook),
+                (int)valid(g_moveRunHook),
+                (int)valid(g_moveWalkHook),
+                (int)valid(g_setWeaponSetHook),
+                (int)valid(g_getRightHandItemDBDescHook),
+                (int)valid(g_getLeftHandItemDBDescHook));
             return g_visualHooksInstalled;
         }
 
@@ -1049,6 +1112,7 @@ namespace kanan {
         if (!m_serverRunning.load()) {
             startServer();
         }
+        m_lastHttpActivityTick.store(GetTickCount() | 1u, memory_order_release);
         auto path = pagePath();
         if (path.empty()) {
             error = L"MabiCharSim_Standalone.html wasn't found. Put it in your Mabinogi folder.";
@@ -1370,6 +1434,9 @@ namespace kanan {
             return;
         }
 
+        // Wake main-thread snapshot polling while a browser client is talking to the bridge.
+        m_lastHttpActivityTick.store(GetTickCount() | 1u, memory_order_release);
+
         if (method == "GET" && (target == "/" || target == "/index.html")) {
             auto path = pagePath();
             if (path.empty()) {
@@ -1514,12 +1581,14 @@ namespace kanan {
                 m_pendingPayload = move(payload);
                 m_pendingAction = PendingAction::Apply;
                 m_actionDone = false;
+                m_hasPendingAction.store(true, memory_order_release);
                 if (m_actionCv.wait_for(lk, chrono::milliseconds(2500), [this]() { return m_actionDone; })) {
                     ok = m_actionOk;
                     msg = m_actionMessage;
                 }
                 else {
                     m_pendingAction = PendingAction::None;
+                    m_hasPendingAction.store(false, memory_order_release);
                     ok = false;
                     msg = "Timed out waiting for game frame (are you logged into a character?)";
                 }
@@ -1537,12 +1606,14 @@ namespace kanan {
                 unique_lock<mutex> lk(m_actionMutex);
                 m_pendingAction = PendingAction::Revert;
                 m_actionDone = false;
+                m_hasPendingAction.store(true, memory_order_release);
                 if (m_actionCv.wait_for(lk, chrono::milliseconds(2500), [this]() { return m_actionDone; })) {
                     ok = m_actionOk;
                     msg = m_actionMessage;
                 }
                 else {
                     m_pendingAction = PendingAction::None;
+                    m_hasPendingAction.store(false, memory_order_release);
                     ok = false;
                     msg = "Timed out waiting for game frame";
                 }
@@ -1612,8 +1683,18 @@ namespace kanan {
     }
 
     void MabiCharSim::onFrame() {
-        auto now = GetTickCount();
-        if (m_lastSnapshotTick == 0 || now - m_lastSnapshotTick >= 300) {
+        const uint32_t lastHttp = m_lastHttpActivityTick.load(memory_order_acquire);
+        const bool hasAction = m_hasPendingAction.load(memory_order_acquire);
+        const bool hasApplied = g_applied.active || m_original.valid;
+        const uint32_t now = GetTickCount();
+        const bool httpActive = lastHttp != 0 && (now - lastHttp) < 15000u;
+
+        // Zero-cost fast path when the Character Simulator browser isn't active and nothing is applied.
+        if (!httpActive && !hasAction && !hasApplied) {
+            return;
+        }
+
+        if (httpActive && (m_lastSnapshotTick == 0 || now - m_lastSnapshotTick >= 300)) {
             m_lastSnapshotTick = now;
             refreshSnapshotOnMainThread();
         }
@@ -1630,7 +1711,9 @@ namespace kanan {
                 m_original = OriginalAppearance{};
                 m_isApplied.store(false);
             }
-            processPendingActionOnMainThread(ch);
+            if (hasAction) {
+                processPendingActionOnMainThread(ch);
+            }
         }
         else {
             if (g_applied.active || m_original.valid) {
@@ -1639,13 +1722,16 @@ namespace kanan {
                 m_original = OriginalAppearance{};
                 m_isApplied.store(false);
             }
-            lock_guard<mutex> lk(m_actionMutex);
-            if (m_pendingAction != PendingAction::None) {
-                m_pendingAction = PendingAction::None;
-                m_actionOk = false;
-                m_actionMessage = "Log into a character in-game first.";
-                m_actionDone = true;
-                m_actionCv.notify_all();
+            if (hasAction) {
+                lock_guard<mutex> lk(m_actionMutex);
+                if (m_pendingAction != PendingAction::None) {
+                    m_pendingAction = PendingAction::None;
+                    m_hasPendingAction.store(false, memory_order_release);
+                    m_actionOk = false;
+                    m_actionMessage = "Log into a character in-game first.";
+                    m_actionDone = true;
+                    m_actionCv.notify_all();
+                }
             }
         }
     }
@@ -1655,6 +1741,7 @@ namespace kanan {
         ApplyPayload payload{};
         {
             lock_guard<mutex> lk(m_actionMutex);
+            m_hasPendingAction.store(false, memory_order_release);
             if (m_pendingAction == PendingAction::None) return;
             act = m_pendingAction;
             if (act == PendingAction::Apply) payload = m_pendingPayload;
@@ -1710,7 +1797,7 @@ namespace kanan {
         // Lazily install Pleione.dll visual-only hooks on first Apply.
         // We never overwrite IParameterBase2 persistently so real gameplay systems
         // (movement speed, pet mounting, combat, skills, server weight sync) stay intact.
-        ensureVisualHooks(pleioneBase);
+        ensureVisualHooks();
 
         // Snapshot original verified 17-slot CEquipment PODs on first apply for this character
         if (!m_original.valid || m_original.characterPtr != character || m_original.appearancePtr != appearance) {
@@ -1794,7 +1881,7 @@ namespace kanan {
             ScopedVisualRaceSwap raceSwap(param, nextVis.raceId, nextVis.hasRace);
 
             // 1. Detach all currently attached meshes cleanly before mutating slots/skeleton
-            callDetachAllPocketsUnsafe(pleioneBase, (void*)appearance);
+            callDetachAllPocketsUnsafe((void*)appearance);
 
             // 2. Write clean visual equipment slots (IParameterBase2 stays untouched!)
             if (m_original.hasEquipSnapshot) {
@@ -1855,14 +1942,14 @@ namespace kanan {
             // 3. Rebuild skeleton/actor if visual race changed, then refresh skin/eyes/mouth/scales,
             // equipment, weapons, and idle motion (all reading disguised visuals via our hooks).
             if (raceChanged) {
-                callRebuildActorUnsafe(pleioneBase, (void*)character);
+                callRebuildActorUnsafe((void*)character);
             }
             callRefreshRenderEntryAppearanceUnsafe(character);
-            callRebuildPocketsUnsafe(pleioneBase, (void*)appearance);
-            callUpdateEmblemsUnsafe(pleioneBase, (void*)appearance);
-            callUpdateWeaponSlotsUnsafe(pleioneBase, (void*)appearance, 0xFFFFFFFFu);
+            callRebuildPocketsUnsafe((void*)appearance);
+            callUpdateEmblemsUnsafe((void*)appearance);
+            callUpdateWeaponSlotsUnsafe((void*)appearance, 0xFFFFFFFFu);
             callRefreshRenderEntryWeaponsUnsafe(character);
-            callPrepareDefaultMotionUnsafe(pleioneBase, character);
+            callPrepareDefaultMotionUnsafe(character);
         }
 
         m_currentVisualRace = nextVisualRace;
@@ -1907,8 +1994,9 @@ namespace kanan {
         clearAppliedVisuals();
         m_currentVisualRace = 0;
 
+        resolvePleioneFns();
         if (appearance != 0) {
-            callDetachAllPocketsUnsafe(pleioneBase, (void*)appearance);
+            callDetachAllPocketsUnsafe((void*)appearance);
         }
 
         if (appearance != 0 && appearance == m_original.appearancePtr && m_original.hasEquipSnapshot) {
@@ -1941,16 +2029,16 @@ namespace kanan {
         }
 
         if (raceChanged) {
-            callRebuildActorUnsafe(pleioneBase, (void*)character);
+            callRebuildActorUnsafe((void*)character);
         }
         callRefreshRenderEntryAppearanceUnsafe(character);
         if (appearance != 0) {
-            callRebuildPocketsUnsafe(pleioneBase, (void*)appearance);
-            callUpdateEmblemsUnsafe(pleioneBase, (void*)appearance);
-            callUpdateWeaponSlotsUnsafe(pleioneBase, (void*)appearance, 0xFFFFFFFFu);
+            callRebuildPocketsUnsafe((void*)appearance);
+            callUpdateEmblemsUnsafe((void*)appearance);
+            callUpdateWeaponSlotsUnsafe((void*)appearance, 0xFFFFFFFFu);
         }
         callRefreshRenderEntryWeaponsUnsafe(character);
-        callPrepareDefaultMotionUnsafe(pleioneBase, character);
+        callPrepareDefaultMotionUnsafe(character);
 
         m_original = OriginalAppearance{};
         m_isApplied.store(false);
@@ -1994,6 +2082,7 @@ namespace kanan {
                     unique_lock<mutex> lk(m_actionMutex);
                     m_pendingAction = PendingAction::Revert;
                     m_actionDone = false;
+                    m_hasPendingAction.store(true, memory_order_release);
                     m_openStatus = "Reverting in-game appearance...";
                 }
             }
