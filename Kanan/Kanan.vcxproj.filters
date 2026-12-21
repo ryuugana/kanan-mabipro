@@ -282,6 +282,9 @@
     <ClCompile Include="HailstormCharges.cpp">
       <Filter>Source Files\Mods</Filter>
     </ClCompile>
+    <ClCompile Include="OpenProgram.cpp">
+      <Filter>Source Files\Mods</Filter>
+    </ClCompile>
     <ClCompile Include="TargetProps.cpp">
       <Filter>Source Files\Mods</Filter>
     </ClCompile>
@@ -645,6 +648,9 @@
       <Filter>Header Files\Mods</Filter>
     </ClInclude>
     <ClInclude Include="HailstormCharges.hpp">
+      <Filter>Header Files\Mods</Filter>
+    </ClInclude>
+    <ClInclude Include="OpenProgram.hpp">
       <Filter>Header Files\Mods</Filter>
     </ClInclude>
     <ClInclude Include="TargetProps.hpp">

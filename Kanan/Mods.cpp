@@ -98,6 +98,7 @@
 #include "MaintLogin.hpp"
 #include "NaoCounter.hpp"
 #include "TickTracker.hpp"
+#include "OpenProgram.hpp"
 
 
 using namespace std;
@@ -258,6 +259,7 @@ namespace kanan {
         addMessageMod(make_unique<ChooseLoginNode>(), debug, "Choose Node", "Chooses the login server node.");
         addMessageMod(make_unique<MaintLogin>(), debug, "Maintenance Login", "Logs in during maintenance.");
         addMessageMod(make_unique<MessageViewer>(), debug, "Message Viewer", "Shows the network messages the game sends and receives.");
+        addMod(make_unique<OpenProgram>(), debug, "Open Program", "Opens any program or file you choose.");
 #endif
 
         addMessageMod(make_unique<AutoLoginChannel>(), convenience, "Auto Login Channel",
