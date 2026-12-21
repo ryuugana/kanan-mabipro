@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <unordered_map>
 #include <vector>
 
 #include "GroundDrawing.hpp"
@@ -101,13 +102,23 @@ namespace kanan {
         void planTiming(void* me);
         // Gives back every area's points.
         void releaseAll();
+        // Draws active Rain Casting clouds (and preview ring while casting Rain Casting).
+        void drawRainClouds(ground::Painter& painter, void* me, uint16_t loaded);
 
         bool m_isEnabled;
         // Only drawn while its key is held, if asked (casts are still followed meanwhile).
         HoldKey m_holdKey;
         // Whether used areas stay until their hits come (else only the area while aiming).
         bool m_keepAfterCast;
+        bool m_showRainClouds;
+        bool m_showOtherRainClouds;
         RangeRing m_targetRing;
+        RangeRing m_rainCloudRing;
+
+        // Cached ground discs for active Rain Casting cloud props (keyed by prop entity ID)
+        // and the local cast-preview ring while preparing/processing Rain Casting.
+        std::unordered_map<uint64_t, ground::Disc> m_rainDiscs;
+        ground::Disc m_rainPreviewDisc;
 
         // The loaded skill's area (skill 0: none), and the used ones waiting for their hits.
         Area m_aim;
