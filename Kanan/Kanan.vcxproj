@@ -152,6 +152,7 @@
     <ClInclude Include="EntityWindow.hpp" />
     <ClCompile Include="GetInfo.cpp" />
     <ClCompile Include="RainCloudTracker.cpp" />
+    <ClCompile Include="OpenProgram.cpp" />
     <ClCompile Include="MaintLogin.cpp" />
     <ClInclude Include="MaintLogin.hpp" />
     <ClCompile Include="MaxFrameRate.cpp" />
@@ -273,6 +274,7 @@
     <ClInclude Include="DpsMeter.hpp" />
     <ClInclude Include="EntityViewer.hpp" />
     <ClInclude Include="GetInfo.hpp" />
+    <ClInclude Include="OpenProgram.hpp" />
     <ClInclude Include="RainCloudTracker.hpp" />
     <ClInclude Include="Hotkey.hpp" />
     <ClInclude Include="ChatLog.hpp" />
