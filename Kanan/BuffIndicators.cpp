@@ -121,6 +121,7 @@ namespace kanan {
 
         using IsTurnedOnFn = bool(__thiscall*)(void* skillMgr, uint16_t skillId);
         using FindSkillFn = void*(__thiscall*)(void* skillMgr, uint16_t skillId);
+        using GetSkillLevelFn = uint16_t(__thiscall*)(void* skillMgr, uint16_t skillId);
         using GetCurrentSkillFn = uint16_t(__thiscall*)(void* skillMgr, int alternative);
         using GetSkillProgressFn = int(__thiscall*)(void* skillMgr, uint16_t skillId);
         using GetStackLimitTimeFn = uint64_t(__thiscall*)(void* skillMgr, int alternative);
@@ -170,6 +171,7 @@ namespace kanan {
 
             IsTurnedOnFn isTurnedOn{ nullptr };
             FindSkillFn findSkill{ nullptr };
+            GetSkillLevelFn getSkillLevel{ nullptr };
             GetCurrentSkillFn getCurrentSkill{ nullptr };
             GetSkillProgressFn getSkillProgress{ nullptr };
             GetStackLimitTimeFn getStackLimitTime{ nullptr };
@@ -919,6 +921,22 @@ namespace kanan {
             }
             __except (EXCEPTION_EXECUTE_HANDLER) {
                 return false;
+            }
+        }
+
+        static int readSkillLevelSafe(void* skillMgr, uint16_t skillId) {
+            if (skillMgr == nullptr || g_fns.findSkill == nullptr || g_fns.getSkillLevel == nullptr) {
+                return -1;
+            }
+
+            __try {
+                if (g_fns.findSkill(skillMgr, skillId) == nullptr) {
+                    return -1;
+                }
+                return static_cast<int>(g_fns.getSkillLevel(skillMgr, skillId));
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER) {
+                return -1;
             }
         }
 
@@ -1997,9 +2015,165 @@ namespace kanan {
         // Skill icon fallbacks for combat conditions that have no sprite (0,0) in gui_condition_change.dds.
         static uint16_t fallbackSkillIdForCondition(uint32_t cid) {
             switch (cid) {
+            case 74:  return RainCloudTracker::rainCastingSkillId; // SkillCloudy -> Rain Casting icon
             case 130: return 20013; // Frenzy -> Berserk icon
             case 153: return 23057; // ArmorBearRoar -> Roar icon
             default:  return 0;
+            }
+        }
+
+        static void appendRainCloudTooltipLines(vector<BuffIndicators::TooltipLine>& lines,
+            const RainCloudTracker::RainCloudBenefits& b,
+            bool isOwnCloud, bool isInsideRange, float radius, float distFromCenter, bool hasCloudData)
+        {
+            char buf[160]{};
+
+            if (isOwnCloud) {
+                if (b.knownSkillLevel >= 0 && radius > 0.0f) {
+                    snprintf(buf, sizeof(buf), "Your Cloud (%s)  |  Radius: %.0f",
+                        RainCloudTracker::rankLabel(b.knownSkillLevel), radius);
+                }
+                else if (b.knownSkillLevel >= 0) {
+                    snprintf(buf, sizeof(buf), "Your Cloud (%s)", RainCloudTracker::rankLabel(b.knownSkillLevel));
+                }
+                else if (radius > 0.0f) {
+                    snprintf(buf, sizeof(buf), "Your Cloud  |  Radius: %.0f", radius);
+                }
+                else {
+                    snprintf(buf, sizeof(buf), "Your Cloud");
+                }
+                addLine(lines, buf, LineTone::Neutral);
+            }
+            else if (hasCloudData) {
+                if (b.knownSkillLevel >= 0 && radius > 0.0f) {
+                    snprintf(buf, sizeof(buf), "Other Player's Cloud (%s)  |  Radius: %.0f",
+                        RainCloudTracker::rankLabel(b.knownSkillLevel), radius);
+                }
+                else if (radius > 0.0f) {
+                    snprintf(buf, sizeof(buf), "Other Player's Cloud  |  Radius: %.0f", radius);
+                }
+                else {
+                    snprintf(buf, sizeof(buf), "Other Player's Cloud");
+                }
+                addLine(lines, buf, LineTone::Neutral);
+            }
+            else {
+                addLine(lines, "Standing inside a Rain Casting cloud", LineTone::Neutral);
+                return;
+            }
+
+            if (isInsideRange) {
+                addLine(lines, "Status: Inside range", LineTone::Buff);
+            }
+            else if (distFromCenter >= 0.0f && radius > 0.0f) {
+                snprintf(buf, sizeof(buf), "Status: Outside range (%.0f / %.0f)", distFromCenter, radius);
+                addLine(lines, buf, LineTone::Neutral);
+            }
+            else {
+                addLine(lines, "Status: Outside range", LineTone::Neutral);
+            }
+
+            if (b.tier == RainCloudTracker::WeatherTier::Thunderstorm) {
+                addLine(lines, "Weather: Thunderstorm (100% Rain)", LineTone::Buff);
+            }
+            else if (b.tier == RainCloudTracker::WeatherTier::Rain) {
+                if (fabsf(b.rainMaxPct - b.rainMinPct) < 0.05f) {
+                    snprintf(buf, sizeof(buf), "Weather: Rain (%.1f%% intensity)", b.rainMinPct);
+                }
+                else {
+                    snprintf(buf, sizeof(buf), "Weather: Rain (%.1f%%-%.1f%% intensity)", b.rainMinPct, b.rainMaxPct);
+                }
+                addLine(lines, buf, LineTone::Buff);
+            }
+            else {
+                addLine(lines, "Weather: Cloudy (No rain bonus)", LineTone::Neutral);
+            }
+
+            if (b.wcBonusMaxPct > 0) {
+                if (b.wcBonusMinPct == b.wcBonusMaxPct) {
+                    snprintf(buf, sizeof(buf), "Water Cannon Damage +%d%%", b.wcBonusMinPct);
+                }
+                else {
+                    snprintf(buf, sizeof(buf), "Water Cannon Damage +%d%%-%d%%", b.wcBonusMinPct, b.wcBonusMaxPct);
+                }
+                addLine(lines, buf, LineTone::Buff);
+            }
+
+            if (b.synthBonusPct >= 20) {
+                addLine(lines, "Synthesis Success +20%", LineTone::Buff);
+                addLine(lines, "Fragmentation Thunderstorm Bonus", LineTone::Buff);
+            }
+            else if (b.synthBonusPct >= 10) {
+                addLine(lines, "Synthesis & Fragmentation Success +10%", LineTone::Buff);
+            }
+
+            if (b.rainMaxPct > 0.0f) {
+                // Actual scaled bonuses from db/production.xml (SuccessRateBonusInRain up to +20%),
+                // db/manualform.xml (MaxProgressBonusInRain up to +15%), and
+                // db/collectingform.xml (ResourceReducingBonusInRain).
+                auto formatBonusRange = [&](const char* prefix, float maxAtFullRain, const char* suffix) {
+                    float lo = maxAtFullRain * (b.rainMinPct / 100.0f);
+                    float hi = maxAtFullRain * (b.rainMaxPct / 100.0f);
+                    if (hi < 0.05f) {
+                        return;
+                    }
+                    if (fabsf(hi - lo) < 0.05f) {
+                        if (hi < 1.0f) {
+                            snprintf(buf, sizeof(buf), "%s+%.1f%%%s", prefix, hi, suffix);
+                        }
+                        else {
+                            snprintf(buf, sizeof(buf), "%s+%.0f%%%s", prefix, roundf(hi), suffix);
+                        }
+                    }
+                    else if (hi < 2.0f) {
+                        snprintf(buf, sizeof(buf), "%s+%.1f%%-%.1f%%%s", prefix, lo, hi, suffix);
+                    }
+                    else {
+                        int loI = max(1, static_cast<int>(roundf(lo)));
+                        int hiI = max(loI, static_cast<int>(roundf(hi)));
+                        if (loI == hiI) {
+                            snprintf(buf, sizeof(buf), "%s+%d%%%s", prefix, hiI, suffix);
+                        }
+                        else {
+                            snprintf(buf, sizeof(buf), "%s+%d%%-%d%%%s", prefix, loI, hiI, suffix);
+                        }
+                    }
+                    addLine(lines, buf, LineTone::Buff);
+                };
+
+                formatBonusRange("Production Success: up to ", 20.0f, " (by recipe)");
+                formatBonusRange("Blacksmith / Tailoring Progress: up to ", 15.0f, "");
+
+                // Standard gatherables in db/collectingform.xml reduce resource/MP cost per gather by
+                // 25% (herbs, sheep, cows) up to 50% (crops, chickens, sulfur) at 100% rain intensity.
+                // Convert cost reduction r into extra gathers before running out: r / (1 - r).
+                float rLo = 0.25f * (b.rainMinPct / 100.0f);
+                float rHi = 0.50f * (b.rainMaxPct / 100.0f);
+                float moreLo = (rLo < 0.99f) ? (rLo / (1.0f - rLo)) * 100.0f : 0.0f;
+                float moreHi = (rHi < 0.99f) ? (rHi / (1.0f - rHi)) * 100.0f : 0.0f;
+                if (moreHi >= 0.05f) {
+                    if (moreLo < 0.1f) {
+                        if (moreHi < 2.0f) {
+                            snprintf(buf, sizeof(buf), "Gathering: up to +%.1f%% more gathers per spot/animal", moreHi);
+                        }
+                        else {
+                            snprintf(buf, sizeof(buf), "Gathering: up to +%.0f%% more gathers per spot/animal", roundf(moreHi));
+                        }
+                    }
+                    else if (moreHi < 2.0f) {
+                        snprintf(buf, sizeof(buf), "Gathering: +%.1f%%-%.1f%% more gathers per spot/animal", moreLo, moreHi);
+                    }
+                    else {
+                        int loI = max(1, static_cast<int>(roundf(moreLo)));
+                        int hiI = max(loI, static_cast<int>(roundf(moreHi)));
+                        snprintf(buf, sizeof(buf), "Gathering: +%d%%-%d%% more gathers per spot/animal", loI, hiI);
+                    }
+                    addLine(lines, buf, LineTone::Buff);
+                }
+            }
+
+            if (b.hasThunderBonus) {
+                addLine(lines, "Periodic Lightning Strikes (Rank 1)", LineTone::Buff);
             }
         }
 
@@ -2741,6 +2915,7 @@ namespace kanan {
 
                 g_fns.isTurnedOn = (IsTurnedOnFn)GetProcAddress(standard, "?IsTurnedOn@ISkillMgr@core@@QAE_NG@Z");
                 g_fns.findSkill = (FindSkillFn)GetProcAddress(standard, "?FindSkill@ISkillMgr@core@@QAEPAUSSkillState@2@G@Z");
+                g_fns.getSkillLevel = (GetSkillLevelFn)GetProcAddress(standard, "?GetSkillLevel@ISkillMgr@core@@QBEGG@Z");
                 g_fns.getCurrentSkill = (GetCurrentSkillFn)GetProcAddress(standard,
                     "?GetCurrentSkill@ISkillMgr@core@@QBEGW4ESkillAlternativeType@2@@Z");
                 g_fns.getSkillProgress = (GetSkillProgressFn)GetProcAddress(standard,
@@ -4906,6 +5081,149 @@ namespace kanan {
             }
         }
 
+        // 4b. Rain Casting in-range buff (Condition 74 / SkillCloudy) and separate caster cloud timer.
+        {
+            const bool cond74On = isCondOn(RainCloudTracker::rainCloudConditionId);
+            suppressedCond[RainCloudTracker::rainCloudConditionId] = true;
+
+            string cond74Meta;
+            if (cond74On) {
+                wchar_t metaBuf[256]{};
+                if (readConditionMetaSafe(condMgr, RainCloudTracker::rainCloudConditionId, metaBuf, 256)) {
+                    cond74Meta = wideToUtf8(metaBuf);
+                }
+            }
+
+            float myX = 0.0f;
+            float myY = 0.0f;
+            float myZ = 0.0f;
+            const bool hasMyPos = ground::feetPosition(character, myX, myY, myZ);
+            const int localRainLevel = readSkillLevelSafe(skillMgr, RainCloudTracker::rainCastingSkillId);
+
+            auto* tracker = RainCloudTracker::instance();
+            if (tracker != nullptr && hasMyPos) {
+                tracker->syncWithWorld(character, id, 0, myX, myY, myZ, localRainLevel, cond74On, cond74Meta);
+            }
+
+            auto fillRainSkillIcon = [&](IconRef& iconRef) {
+                RawSkillInfo sinfo{};
+                if (readSkillDescSafe(RainCloudTracker::rainCastingSkillId, race, sinfo) &&
+                    sinfo.imageFile != nullptr && sinfo.imageFile[0] != L'\0')
+                {
+                    iconRef.sheetPath = wideToUtf8(sinfo.imageFile);
+                    iconRef.cellX = sinfo.xOffset;
+                    iconRef.cellY = sinfo.yOffset;
+                    iconRef.cellSize = 32;
+                }
+            };
+
+            auto checkCond74Ignored = [&]() -> bool {
+                if (isIgnoredConditionId(RainCloudTracker::rainCloudConditionId)) {
+                    return true;
+                }
+                if (isIgnoredConditionName("Rain Casting") ||
+                    isIgnoredConditionName("SkillCloudy") ||
+                    isIgnoredConditionName("Cloud - Alchemy"))
+                {
+                    return true;
+                }
+                RawConditionInfo cinfo{};
+                if (readConditionDescSafe(RainCloudTracker::rainCloudConditionId, cinfo)) {
+                    if (cinfo.engName != nullptr && isIgnoredConditionName(wideToUtf8(cinfo.engName))) {
+                        return true;
+                    }
+                    if (cinfo.localName != nullptr && isIgnoredConditionName(wideToUtf8(cinfo.localName))) {
+                        return true;
+                    }
+                }
+                return false;
+            };
+
+            bool insideOwnCloud = false;
+            const bool rainIgnored = checkCond74Ignored();
+
+            if (cond74On) {
+                RainCloudTracker::ActiveCloud covering{};
+                bool foundCloud = (tracker != nullptr && hasMyPos) &&
+                    tracker->findCoveringCloud(myX, myZ, id, cond74Meta, covering);
+
+                bool isOwnCloud = foundCloud && (covering.isLocalCaster || (id != 0 && covering.casterId == id));
+                if (!isOwnCloud && id != 0 && !cond74Meta.empty()) {
+                    char* endPtr = nullptr;
+                    long long parsed = _strtoi64(cond74Meta.c_str(), &endPtr, 10);
+                    if (endPtr != cond74Meta.c_str() &&
+                        (static_cast<uint64_t>(parsed) == id ||
+                         static_cast<int32_t>(parsed) == static_cast<int32_t>(id & 0xFFFFFFFFull)))
+                    {
+                        isOwnCloud = true;
+                    }
+                }
+                insideOwnCloud = isOwnCloud;
+
+                if (m_showBoosts && !rainIgnored) {
+                    DisplayEntry e{};
+                    e.key = "cond:74";
+                    e.name = "Rain Casting";
+                    e.category = Category::Boost;
+                    e.fallbackTag = "RC";
+                    fillRainSkillIcon(e.icon);
+
+                    if (foundCloud) {
+                        e.hasTimer = true;
+                        e.isStartKnown = true;
+                        e.durationSec = static_cast<float>(covering.durationMs) / 1000.0f;
+                        e.remainingSec = max(0.0f, chrono::duration<float>(covering.expiresAt - now).count());
+                        e.elapsedSec = max(0.0f, chrono::duration<float>(now - covering.createdAt).count());
+                    }
+
+                    auto benefits = RainCloudTracker::computeBenefits(
+                        foundCloud ? covering.effect : "",
+                        foundCloud ? covering.radius : 0.0f,
+                        isOwnCloud ? localRainLevel : -1);
+
+                    appendRainCloudTooltipLines(e.detailLines, benefits, isOwnCloud, true,
+                        foundCloud ? covering.radius : 0.0f, -1.0f, foundCloud || isOwnCloud);
+
+                    m_entries.push_back(move(e));
+                }
+            }
+
+            // Separate caster cloud timer: shown whenever your own Rain Casting cloud is still active
+            // and you aren't currently inside your own cloud (when inside, the buff tile above already
+            // displays your cloud's exact remaining timer and benefits).
+            if (tracker != nullptr && m_showRainCasterTimer && m_showBoosts && !rainIgnored && !insideOwnCloud) {
+                RainCloudTracker::LocalCasterCloud myCloud{};
+                if (tracker->getLocalCasterCloud(myCloud)) {
+                    DisplayEntry ce{};
+                    ce.key = "raincloud:caster";
+                    ce.name = "Rain Casting (Your Cloud)";
+                    ce.badgeText = "Cloud";
+                    ce.category = Category::Boost;
+                    ce.fallbackTag = "RC";
+                    fillRainSkillIcon(ce.icon);
+
+                    ce.hasTimer = true;
+                    ce.isStartKnown = true;
+                    ce.durationSec = static_cast<float>(myCloud.durationMs) / 1000.0f;
+                    ce.remainingSec = max(0.0f, chrono::duration<float>(myCloud.expiresAt - now).count());
+                    ce.elapsedSec = max(0.0f, chrono::duration<float>(now - myCloud.createdAt).count());
+
+                    float dist = -1.0f;
+                    if (hasMyPos && myCloud.hasPos) {
+                        float dx = myX - myCloud.x;
+                        float dz = myZ - myCloud.z;
+                        dist = sqrtf(dx * dx + dz * dz);
+                    }
+
+                    int rankForBenefits = myCloud.knownSkillLevel >= 0 ? myCloud.knownSkillLevel : localRainLevel;
+                    auto benefits = RainCloudTracker::computeBenefits(myCloud.effect, myCloud.radius, rankForBenefits);
+                    appendRainCloudTooltipLines(ce.detailLines, benefits, true, false, myCloud.radius, dist, true);
+
+                    m_entries.push_back(move(ce));
+                }
+            }
+        }
+
         // Expire stale pending potion / recent item windows (4 seconds).
         if (m_pendingPotionBuff.valid &&
             chrono::duration<float>(now - m_pendingPotionBuff.consumedAt).count() > 4.0f)
@@ -5936,6 +6254,12 @@ namespace kanan {
                 ImGui::SetTooltip("Shows the Restoration condition icon above yourself and other players you cast Restoration on.");
             }
         }
+        if (ImGui::Checkbox("Show own Rain Casting cloud timer##BuffIndRainCaster", &m_showRainCasterTimer)) {
+            m_pollDirty.store(true, memory_order_release);
+        }
+        if (ImGui::IsItemHovered()) {
+            ImGui::SetTooltip("Shows a countdown indicator for your active Rain Casting cloud even when you step outside its radius.");
+        }
 
         ImGui::Separator();
 
@@ -6119,6 +6443,7 @@ namespace kanan {
         m_blinkExpiring = cfg.get<bool>("BuffIndicators.BlinkExpiring").value_or(true);
         m_blinkSeconds = clamp(cfg.get<float>("BuffIndicators.BlinkSeconds").value_or(5.0f), 2.0f, 15.0f);
         m_showRestorationOverhead = cfg.get<bool>("BuffIndicators.ShowRestorationOverhead").value_or(true);
+        m_showRainCasterTimer = cfg.get<bool>("BuffIndicators.ShowRainCasterTimer").value_or(true);
 
         m_showCombatBuffs = cfg.get<bool>("BuffIndicators.ShowCombatBuffs").value_or(true);
         m_showToggles = cfg.get<bool>("BuffIndicators.ShowToggles").value_or(true);
@@ -6155,6 +6480,7 @@ namespace kanan {
         cfg.set<bool>("BuffIndicators.BlinkExpiring", m_blinkExpiring);
         cfg.set<float>("BuffIndicators.BlinkSeconds", m_blinkSeconds);
         cfg.set<bool>("BuffIndicators.ShowRestorationOverhead", m_showRestorationOverhead);
+        cfg.set<bool>("BuffIndicators.ShowRainCasterTimer", m_showRainCasterTimer);
 
         cfg.set<bool>("BuffIndicators.ShowCombatBuffs", m_showCombatBuffs);
         cfg.set<bool>("BuffIndicators.ShowToggles", m_showToggles);

@@ -367,6 +367,7 @@ namespace kanan {
         float m_blinkSeconds{ 5.0f };
         bool m_showRestorationOverhead{ true };
         bool m_restorationCondLoaded{ false };
+        bool m_showRainCasterTimer{ true };
 
         // Live character tracking state.
         uint64_t m_characterId{ 0 };
