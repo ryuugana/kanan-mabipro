@@ -17,6 +17,7 @@
 #include "GroundDrawing.hpp"
 #include "Kanan.hpp"
 #include "Log.hpp"
+#include "RainCloudTracker.hpp"
 
 using namespace std;
 
@@ -2312,6 +2313,7 @@ namespace kanan {
     }
 
     void BuffIndicators::rebuildIgnoredConditions() {
+        m_ignoredTokens.clear();
         m_ignoredConditionIds.clear();
         m_ignoredConditionNames.clear();
 
@@ -2341,14 +2343,20 @@ namespace kanan {
                     try {
                         unsigned long value = stoul(token.substr(digitStart));
                         if (value <= 0xFFFFFFFFul) {
-                            m_ignoredConditionIds.insert((uint32_t)value);
+                            uint32_t cid = (uint32_t)value;
+                            if (m_ignoredConditionIds.insert(cid).second) {
+                                m_ignoredTokens.push_back(to_string(cid));
+                            }
                         }
                     }
                     catch (...) {
                     }
                 }
                 else {
-                    m_ignoredConditionNames.insert(lowerCopy(token));
+                    string lowered = lowerCopy(token);
+                    if (m_ignoredConditionNames.insert(lowered).second) {
+                        m_ignoredTokens.push_back(token);
+                    }
                 }
             }
 
@@ -2357,6 +2365,259 @@ namespace kanan {
             }
             pos = sep + 1;
         }
+    }
+
+    void BuffIndicators::syncIgnoredTextFromTokens() {
+        string joined;
+        for (size_t i = 0; i < m_ignoredTokens.size(); ++i) {
+            if (i > 0) {
+                joined += ", ";
+            }
+            joined += m_ignoredTokens[i];
+        }
+        strncpy_s(m_ignoredConditions.data(), m_ignoredConditions.size(), joined.c_str(), _TRUNCATE);
+        rebuildIgnoredConditions();
+        m_pollDirty.store(true, memory_order_release);
+    }
+
+    void BuffIndicators::ensureIgnoreCatalog() {
+        if (m_ignoreCatalogBuilt) {
+            return;
+        }
+
+        ensureInit();
+        m_ignoreCatalog.clear();
+
+        size_t loadedConds = 0;
+        if (g_fns.conditionDescMgr != 0 && g_fns.conditionFind != nullptr) {
+            for (uint32_t cid = 0; cid < conditionCount; ++cid) {
+                RawConditionInfo cinfo{};
+                if (!readConditionDescSafe(cid, cinfo)) {
+                    continue;
+                }
+
+                string localName = (cinfo.localName != nullptr) ? trimCopy(wideToUtf8(cinfo.localName)) : "";
+                string engName = (cinfo.engName != nullptr) ? trimCopy(wideToUtf8(cinfo.engName)) : "";
+                if (localName.empty() && engName.empty()) {
+                    continue;
+                }
+
+                ++loadedConds;
+
+                string displayName = !localName.empty() ? localName : engName;
+                if (cid == RainCloudTracker::rainCloudConditionId) {
+                    displayName = "Rain Casting";
+                }
+
+                IgnoreCatalogEntry e{};
+                e.displayName = displayName;
+                e.engName = engName;
+                e.condId = static_cast<int>(cid);
+                e.token = to_string(cid);
+
+                bool showEng = !engName.empty() && lowerCopy(engName) != lowerCopy(displayName);
+                if (showEng) {
+                    e.comboLabel = displayName + " (#" + e.token + ", " + engName + ")";
+                }
+                else {
+                    e.comboLabel = displayName + " (#" + e.token + ")";
+                }
+
+                string search = displayName;
+                if (!localName.empty() && lowerCopy(localName) != lowerCopy(displayName)) {
+                    search += " " + localName;
+                }
+                if (!engName.empty()) {
+                    search += " " + engName;
+                }
+                search += " #" + e.token + " " + e.token;
+                e.searchText = lowerCopy(move(search));
+
+                m_ignoreCatalog.push_back(move(e));
+            }
+        }
+
+        // Add tracked skill-based indicators (e.g. Final Hit, Hailstorm, Meditation, Restoration)
+        // that aren't already represented by a single condition ID.
+        unordered_set<string> seenSkillNames;
+        auto addSkillEntry = [&](const char* name, int linkedCondId) {
+            if (name == nullptr || name[0] == '\0') {
+                return;
+            }
+            string key = lowerCopy(name);
+            if (!seenSkillNames.insert(key).second) {
+                return;
+            }
+
+            IgnoreCatalogEntry e{};
+            e.displayName = name;
+            e.engName = name;
+            e.condId = linkedCondId;
+            e.token = (linkedCondId >= 0) ? to_string(linkedCondId) : string(name);
+            if (linkedCondId >= 0) {
+                e.comboLabel = string(name) + " (Skill, #" + e.token + ")";
+                e.searchText = lowerCopy(string(name) + " skill #" + e.token + " " + e.token);
+            }
+            else {
+                e.comboLabel = string(name) + " (Skill)";
+                e.searchText = lowerCopy(string(name) + " skill");
+            }
+            m_ignoreCatalog.push_back(move(e));
+        };
+
+        for (const auto& spec : trackedSkills) {
+            addSkillEntry(spec.fallbackName, -1);
+        }
+        addSkillEntry("Restoration", -1);
+
+        // Sort alphabetically by display name (case-insensitive), then by condition ID.
+        sort(m_ignoreCatalog.begin(), m_ignoreCatalog.end(),
+            [](const IgnoreCatalogEntry& a, const IgnoreCatalogEntry& b) {
+                string la = lowerCopy(a.displayName);
+                string lb = lowerCopy(b.displayName);
+                if (la != lb) {
+                    return la < lb;
+                }
+                if (a.condId != b.condId) {
+                    return a.condId < b.condId;
+                }
+                return a.comboLabel < b.comboLabel;
+            });
+
+        // Only lock in the catalog once game condition descriptions are actually loaded.
+        if (loadedConds > 0) {
+            m_ignoreCatalogBuilt = true;
+        }
+    }
+
+    bool BuffIndicators::isCatalogEntryIgnored(const IgnoreCatalogEntry& entry) const {
+        if (entry.condId >= 0 && isIgnoredConditionId(static_cast<uint32_t>(entry.condId))) {
+            return true;
+        }
+        if (isIgnoredConditionName(entry.displayName)) {
+            return true;
+        }
+        if (!entry.engName.empty() && isIgnoredConditionName(entry.engName)) {
+            return true;
+        }
+        return false;
+    }
+
+    void BuffIndicators::addIgnoredToken(const string& rawToken) {
+        string token = trimCopy(rawToken);
+        if (token.empty()) {
+            return;
+        }
+
+        // Normalize leading '#' on numeric tokens.
+        bool numeric = true;
+        size_t digitStart = (token[0] == '#') ? 1 : 0;
+        if (digitStart == token.size()) {
+            numeric = false;
+        }
+        for (size_t i = digitStart; i < token.size() && numeric; ++i) {
+            if (!isdigit((unsigned char)token[i])) {
+                numeric = false;
+            }
+        }
+        if (numeric) {
+            try {
+                unsigned long val = stoul(token.substr(digitStart));
+                if (val <= 0xFFFFFFFFul) {
+                    uint32_t cid = (uint32_t)val;
+                    if (m_ignoredConditionIds.count(cid) != 0) {
+                        return;
+                    }
+                    m_ignoredTokens.push_back(to_string(cid));
+                    syncIgnoredTextFromTokens();
+                }
+            }
+            catch (...) {
+            }
+            return;
+        }
+
+        string lowered = lowerCopy(token);
+        if (m_ignoredConditionNames.count(lowered) != 0) {
+            return;
+        }
+        m_ignoredTokens.push_back(token);
+        syncIgnoredTextFromTokens();
+    }
+
+    void BuffIndicators::removeIgnoredTokenByIndex(size_t index) {
+        if (index >= m_ignoredTokens.size()) {
+            return;
+        }
+        m_ignoredTokens.erase(m_ignoredTokens.begin() + static_cast<ptrdiff_t>(index));
+        syncIgnoredTextFromTokens();
+    }
+
+    void BuffIndicators::removeIgnoredCatalogEntry(const IgnoreCatalogEntry& entry) {
+        string dispLower = lowerCopy(entry.displayName);
+        string engLower = lowerCopy(entry.engName);
+
+        bool removed = false;
+        for (auto it = m_ignoredTokens.begin(); it != m_ignoredTokens.end();) {
+            bool match = false;
+            if (entry.condId >= 0 && *it == to_string(entry.condId)) {
+                match = true;
+            }
+            else {
+                string tl = lowerCopy(*it);
+                if (tl == dispLower || (!engLower.empty() && tl == engLower)) {
+                    match = true;
+                }
+            }
+            if (match) {
+                it = m_ignoredTokens.erase(it);
+                removed = true;
+            }
+            else {
+                ++it;
+            }
+        }
+        if (removed) {
+            syncIgnoredTextFromTokens();
+        }
+    }
+
+    string BuffIndicators::friendlyIgnoredLabel(const string& token) const {
+        if (token.empty()) {
+            return token;
+        }
+
+        bool numeric = true;
+        for (char c : token) {
+            if (!isdigit((unsigned char)c)) {
+                numeric = false;
+                break;
+            }
+        }
+
+        if (numeric) {
+            try {
+                int cid = stoi(token);
+                for (const auto& entry : m_ignoreCatalog) {
+                    if (entry.condId == cid) {
+                        return entry.displayName + " (#" + token + ")";
+                    }
+                }
+            }
+            catch (...) {
+            }
+            return "Condition #" + token;
+        }
+
+        string lowered = lowerCopy(token);
+        for (const auto& entry : m_ignoreCatalog) {
+            if (lowerCopy(entry.displayName) == lowered ||
+                (!entry.engName.empty() && lowerCopy(entry.engName) == lowered))
+            {
+                return entry.comboLabel;
+            }
+        }
+        return token;
     }
 
     bool BuffIndicators::isIgnoredConditionId(uint32_t condId) const {
@@ -5695,17 +5956,146 @@ namespace kanan {
 
         ImGui::Separator();
 
-        ImGui::TextDisabled("Ignore conditions (comma-separated IDs or names):");
-        if (ImGui::InputTextWithHint("##BuffIndIgnoreConditions",
-            "e.g. 2, 66, PotionToxicosis", m_ignoredConditions.data(), m_ignoredConditions.size()))
-        {
-            rebuildIgnoredConditions();
-            m_pollDirty.store(true, memory_order_release);
+        ensureIgnoreCatalog();
+
+        ImGui::TextDisabled("Ignore conditions & skills:");
+        const float comboAvailW = ImGui::GetContentRegionAvail().x;
+        const float popupContentW = max(320.0f, comboAvailW - ImGui::GetStyle().WindowPadding.x * 2.0f);
+        ImGui::SetNextItemWidth(-1.0f);
+        if (ImGui::BeginCombo("##BuffIndIgnorePicker", "Search & select condition to ignore...", ImGuiComboFlags_HeightLarge)) {
+            if (ImGui::IsWindowAppearing()) {
+                ImGui::SetKeyboardFocusHere();
+            }
+
+            const bool hasSearch = m_ignoreSearchBuf[0] != '\0';
+            const float clearBtnW = hasSearch
+                ? (ImGui::CalcTextSize("Clear").x + ImGui::GetStyle().FramePadding.x * 2.0f + ImGui::GetStyle().ItemSpacing.x)
+                : 0.0f;
+            ImGui::SetNextItemWidth(max(120.0f, popupContentW - clearBtnW));
+            bool enterPressed = ImGui::InputTextWithHint("##BuffIndIgnoreFilter",
+                "Type to filter by name or ID...",
+                m_ignoreSearchBuf.data(), m_ignoreSearchBuf.size(),
+                ImGuiInputTextFlags_EnterReturnsTrue);
+
+            if (hasSearch) {
+                ImGui::SameLine();
+                if (ImGui::SmallButton("Clear##BuffIndIgnoreFilterClr")) {
+                    m_ignoreSearchBuf[0] = '\0';
+                }
+            }
+
+            ImGui::Separator();
+
+            string filterRaw = trimCopy(m_ignoreSearchBuf.data());
+            string filterLower = lowerCopy(filterRaw);
+
+            int firstMatchIdx = -1;
+            bool exactMatch = false;
+            int matchCount = 0;
+
+            if (ImGui::BeginChild("##BuffIndIgnoreDropdownList", ImVec2(popupContentW, 220.0f), false)) {
+                for (int i = 0; i < static_cast<int>(m_ignoreCatalog.size()); ++i) {
+                    const auto& item = m_ignoreCatalog[i];
+                    if (!filterLower.empty() && item.searchText.find(filterLower) == string::npos) {
+                        continue;
+                    }
+
+                    if (firstMatchIdx < 0) {
+                        firstMatchIdx = i;
+                    }
+                    if (!filterLower.empty() &&
+                        (lowerCopy(item.displayName) == filterLower ||
+                         lowerCopy(item.engName) == filterLower ||
+                         item.token == filterRaw))
+                    {
+                        exactMatch = true;
+                    }
+                    ++matchCount;
+
+                    bool ignored = isCatalogEntryIgnored(item);
+                    string rowLabel = (ignored ? "[Ignored] " : "") + item.comboLabel + "##BuffIndCat" + to_string(i);
+                    if (ImGui::Selectable(rowLabel.c_str(), ignored, ImGuiSelectableFlags_DontClosePopups)) {
+                        if (ignored) {
+                            removeIgnoredCatalogEntry(item);
+                        }
+                        else {
+                            addIgnoredToken(item.token);
+                        }
+                    }
+                }
+
+                if (matchCount == 0 && filterRaw.empty()) {
+                    ImGui::TextDisabled("Condition list will populate once in-game.");
+                }
+                else if (matchCount == 0) {
+                    ImGui::TextDisabled("No matching conditions.");
+                }
+
+                if (!filterRaw.empty() && !exactMatch) {
+                    ImGui::Separator();
+                    string customLabel = "Add custom ignore: \"" + filterRaw + "\"##BuffIndCustomIgnore";
+                    if (ImGui::Selectable(customLabel.c_str(), false, ImGuiSelectableFlags_DontClosePopups)) {
+                        addIgnoredToken(filterRaw);
+                        m_ignoreSearchBuf[0] = '\0';
+                    }
+                }
+            }
+            ImGui::EndChild();
+
+            if (enterPressed && !filterRaw.empty()) {
+                if (firstMatchIdx >= 0) {
+                    const auto& item = m_ignoreCatalog[firstMatchIdx];
+                    if (isCatalogEntryIgnored(item)) {
+                        removeIgnoredCatalogEntry(item);
+                    }
+                    else {
+                        addIgnoredToken(item.token);
+                    }
+                }
+                else {
+                    addIgnoredToken(filterRaw);
+                    m_ignoreSearchBuf[0] = '\0';
+                }
+            }
+
+            ImGui::EndCombo();
         }
         if (ImGui::IsItemHovered()) {
-            ImGui::SetTooltip(
-                "Hides matching indicators. Numeric entries match condition IDs (where the condition has an ID); "
-                "other entries match indicator/condition names case-insensitively.");
+            ImGui::SetTooltip("Open the dropdown to browse all conditions alphabetically or type to filter. Click any item to toggle ignoring it.");
+        }
+
+        char ignoredHeader[64]{};
+        snprintf(ignoredHeader, sizeof(ignoredHeader), "Ignored Conditions (%zu)###BuffIndIgnoredList", m_ignoredTokens.size());
+        if (ImGui::TreeNode(ignoredHeader)) {
+            if (m_ignoredTokens.empty()) {
+                ImGui::TextDisabled("No conditions are currently ignored.");
+            }
+            else {
+                size_t removeIdx = static_cast<size_t>(-1);
+                for (size_t i = 0; i < m_ignoredTokens.size(); ++i) {
+                    char btnLabel[48]{};
+                    snprintf(btnLabel, sizeof(btnLabel), "Remove##BuffIndUnignore%zu", i);
+                    if (ImGui::SmallButton(btnLabel)) {
+                        removeIdx = i;
+                    }
+                    ImGui::SameLine();
+                    string label = friendlyIgnoredLabel(m_ignoredTokens[i]);
+                    ImGui::TextUnformatted(label.c_str());
+                }
+
+                if (removeIdx != static_cast<size_t>(-1)) {
+                    removeIgnoredTokenByIndex(removeIdx);
+                }
+
+                if (m_ignoredTokens.size() >= 2) {
+                    ImGui::Spacing();
+                    if (ImGui::SmallButton("Clear all##BuffIndIgnoreClearAll")) {
+                        m_ignoredTokens.clear();
+                        syncIgnoredTextFromTokens();
+                    }
+                }
+            }
+            ImGui::TreePop();
         }
 
         if (ImGui::Button("Reset position & size##BuffIndReset")) {
