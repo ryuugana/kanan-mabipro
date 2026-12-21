@@ -287,8 +287,24 @@ namespace kanan {
             bool geometryPending{ true };
         };
 
+        struct IgnoreCatalogEntry {
+            std::string displayName;
+            std::string engName;
+            std::string comboLabel;
+            std::string searchText;
+            std::string token;       // Numeric ID string for conditions, or skill name for skill-only entries
+            int condId{ -1 };        // >= 0 for game conditions, -1 for skill-only entries
+        };
+
         bool ensureInit();
         void rebuildIgnoredConditions();
+        void syncIgnoredTextFromTokens();
+        void ensureIgnoreCatalog();
+        bool isCatalogEntryIgnored(const IgnoreCatalogEntry& entry) const;
+        void addIgnoredToken(const std::string& token);
+        void removeIgnoredTokenByIndex(size_t index);
+        void removeIgnoredCatalogEntry(const IgnoreCatalogEntry& entry);
+        std::string friendlyIgnoredLabel(const std::string& token) const;
         bool isIgnoredConditionId(uint32_t condId) const;
         bool isIgnoredConditionName(const std::string& name) const;
         void installFoodHooks();
@@ -337,8 +353,12 @@ namespace kanan {
 
         // Conditions to hide, specified as comma-separated condition IDs and/or names.
         std::array<char, 512> m_ignoredConditions{};
+        std::array<char, 128> m_ignoreSearchBuf{};
+        std::vector<std::string> m_ignoredTokens{};
         std::unordered_set<uint32_t> m_ignoredConditionIds{};
         std::unordered_set<std::string> m_ignoredConditionNames{};
+        std::vector<IgnoreCatalogEntry> m_ignoreCatalog{};
+        bool m_ignoreCatalogBuilt{ false };
 
         // Display options.
         bool m_showTimerText{ true };
