@@ -44,6 +44,7 @@
 #include "WeaponRange.hpp"
 #include "Hurtboxes.hpp"
 #include "EffectAreas.hpp"
+#include "RainCloudTracker.hpp"
 
 // Patch Mods
 #include "CombatMasterySwap.hpp"
@@ -269,6 +270,7 @@ namespace kanan {
         addMod(make_unique<CookingOverlay>(), ui, "Cooking Overlay", "Opens a new ImGui window with a cooking overlay.");
         addMessageMod(make_unique<DpsMeter>(), combat, "DPS Meter", "Shows your damage per second.");
         addMessageMod(make_unique<GetInfo>(), "", "", "");
+        addMessageMod(make_unique<RainCloudTracker>(), "", "", "");
         addMessageMod(make_unique<NaoCounter>(), convenience, "Nao Counter", "Counts Nao Soul Stone revives.");
         addMessageMod(make_unique<TickTimer>(), combat, "Tick Timer", "Shows the timing of the game's regeneration ticks.");
         // Keep ChatLog below ScrollingMessageToChat to log the messages
