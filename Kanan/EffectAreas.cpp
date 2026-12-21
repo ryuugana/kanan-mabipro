@@ -5,6 +5,7 @@
 
 #include "Log.hpp"
 #include "EffectAreas.hpp"
+#include "RainCloudTracker.hpp"
 
 using namespace std;
 
@@ -159,6 +160,7 @@ namespace kanan {
     static uintptr_t g_stormTime{ 0 };
     static uintptr_t g_wingsSpeed{ 0 };
     static uintptr_t g_wingsWidth{ 0 };
+    static uintptr_t g_rainCloudRange{ 0 };
     // Each entry's radius function (Source::Function), found by its radiusExport.
     static uintptr_t g_radiusFunctions[targetSkillCount]{};
 
@@ -202,7 +204,10 @@ namespace kanan {
     EffectAreas::EffectAreas()
         : m_isEnabled{ false },
         m_keepAfterCast{ true },
+        m_showRainClouds{ true },
+        m_showOtherRainClouds{ true },
         m_targetRing{ 1.0f, 0.35f, 0.75f, 0.9f, 0.2f, 12.0f },
+        m_rainCloudRing{ 0.25f, 0.72f, 1.0f, 0.9f, 0.14f, 14.0f },
         m_aim{},
         m_used{},
         m_radiusTick{ 0 },
@@ -246,6 +251,8 @@ namespace kanan {
                 "?GetAttackWidth@CSkillIceSpear@core@@ABEMAAUSSkillContext@2@@Z");
             g_hailstormSplash = (uintptr_t)GetProcAddress(skillDll,
                 "?_GetSplashRadius@CSkillBlizzardStrike@core@@ABEKAAUSSkillContext@2@@Z");
+            g_rainCloudRange = (uintptr_t)GetProcAddress(skillDll,
+                "?_GetRange@CSkillCloudMaking@core@@ABEKAAUSSkillContext@2@@Z");
         }
 
         if (g_progress == nullptr) {
@@ -268,13 +275,16 @@ namespace kanan {
     void EffectAreas::releaseAll() {
         m_aim = Area{};
         std::vector<Area>{}.swap(m_used);
+        m_rainDiscs.clear();
+        m_rainPreviewDisc = ground::Disc{};
     }
 
     void EffectAreas::onFrame() {
         ground::onFrame();
 
         // Turned off: the areas' points are given back.
-        if (!m_isEnabled && (m_aim.skill != 0 || m_used.capacity() != 0 || m_aim.disc.rim.capacity() != 0)) {
+        if (!m_isEnabled && (m_aim.skill != 0 || m_used.capacity() != 0 || m_aim.disc.rim.capacity() != 0 ||
+            !m_rainDiscs.empty() || m_rainPreviewDisc.rim.capacity() != 0)) {
             releaseAll();
         }
     }
@@ -350,6 +360,71 @@ namespace kanan {
         // (Skill Range already shows an area around you while it's loaded.)
         if (isShown && m_aim.skill != 0 && !m_isUsed && !m_aim.aroundYou) {
             draw(painter, me, m_aim, false);
+        }
+
+        if (isShown && m_showRainClouds) {
+            drawRainClouds(painter, me, loaded);
+        }
+    }
+
+    void EffectAreas::drawRainClouds(ground::Painter& painter, void* me, uint16_t loaded) {
+        float myX = 0.0f;
+        float myY = 0.0f;
+        float myZ = 0.0f;
+        const bool hasMePos = ground::feetPosition(me, myX, myY, myZ);
+
+        // 1. Cast preview ring around your feet while preparing/waiting/processing Rain Casting.
+        if (loaded == RainCloudTracker::rainCastingSkillId && g_rainCloudRange != 0 && hasMePos) {
+            int prog = progressOf(me, RainCloudTracker::rainCastingSkillId);
+            if (prog >= 1 && prog <= progressCompleting) {
+                float previewRadius = SkillRange::callSkillFunction(me, RainCloudTracker::rainCastingSkillId, g_rainCloudRange, false);
+                if (previewRadius > 0.0f) {
+                    m_rainCloudRing.drawAt(painter, m_rainPreviewDisc, myX, myY, myZ, previewRadius);
+                }
+            }
+        }
+
+        // 2. Active Rain Casting clouds tracked from server props/effects (yours and optionally others').
+        auto* tracker = RainCloudTracker::instance();
+        if (tracker == nullptr) {
+            return;
+        }
+
+        if (hasMePos) {
+            tracker->syncWithWorld(me, ground::localId(), 0, myX, myY, myZ, -1, false, {});
+        }
+
+        auto clouds = tracker->getActiveClouds();
+        if (clouds.empty()) {
+            if (!m_rainDiscs.empty()) {
+                m_rainDiscs.clear();
+            }
+            return;
+        }
+
+        const uint64_t myId = ground::localId();
+        for (auto it = m_rainDiscs.begin(); it != m_rainDiscs.end();) {
+            bool stillActive = false;
+            for (const auto& c : clouds) {
+                if (c.propId == it->first) {
+                    stillActive = true;
+                    break;
+                }
+            }
+            if (!stillActive) {
+                it = m_rainDiscs.erase(it);
+            }
+            else {
+                ++it;
+            }
+        }
+
+        for (const auto& c : clouds) {
+            if (!m_showOtherRainClouds && !c.isLocalCaster && (myId == 0 || c.casterId != myId)) {
+                continue;
+            }
+            float y = ground::heightAt(c.x, c.z, hasMePos ? myY : c.y);
+            m_rainCloudRing.drawAt(painter, m_rainDiscs[c.propId], c.x, y, c.z, c.radius);
         }
     }
 
@@ -828,8 +903,18 @@ namespace kanan {
             ImGui::TextDisabled("Off: the area only shows while you're aiming.");
 
             ImGui::TextDisabled("Fireball, Thunder, Hailstorm, Ice Spear, Shock, Crash Shot, Spear of Light, Rage of"
-                " Wings and Fury of Light, including magic stones and crystals.");
+                " Wings, Fury of Light and Rain Casting, including magic stones and crystals.");
             m_targetRing.onUI("EffectAreasTarget");
+
+            ImGui::Spacing();
+            ImGui::Checkbox("Show Rain Casting clouds##EffectAreasRain", &m_showRainClouds);
+            if (m_showRainClouds) {
+                ImGui::Checkbox("Include other players' Rain Casting clouds##EffectAreasRainOthers", &m_showOtherRainClouds);
+                if (ImGui::TreeNode("Rain Casting ring style##EffectAreasRainStyle")) {
+                    m_rainCloudRing.onUI("EffectAreasRainRing");
+                    ImGui::TreePop();
+                }
+            }
 
             if (m_aim.skill != 0 && m_aim.radius > 0.0f) {
                 ImGui::TextDisabled("Showing %.0f (%s).", m_aim.radius, m_aim.kind);
@@ -843,14 +928,20 @@ namespace kanan {
     void EffectAreas::onConfigLoad(const Config& cfg) {
         m_isEnabled = cfg.get<bool>("EffectAreas.Enabled").value_or(false);
         m_keepAfterCast = cfg.get<bool>("EffectAreas.KeepAfterCast").value_or(true);
+        m_showRainClouds = cfg.get<bool>("EffectAreas.ShowRainClouds").value_or(true);
+        m_showOtherRainClouds = cfg.get<bool>("EffectAreas.ShowOtherRainClouds").value_or(true);
         m_holdKey.load(cfg, "EffectAreas.");
         m_targetRing.load(cfg, "EffectAreas.Target.");
+        m_rainCloudRing.load(cfg, "EffectAreas.RainCloud.");
     }
 
     void EffectAreas::onConfigSave(Config& cfg) {
         cfg.set<bool>("EffectAreas.Enabled", m_isEnabled);
         cfg.set<bool>("EffectAreas.KeepAfterCast", m_keepAfterCast);
+        cfg.set<bool>("EffectAreas.ShowRainClouds", m_showRainClouds);
+        cfg.set<bool>("EffectAreas.ShowOtherRainClouds", m_showOtherRainClouds);
         m_holdKey.save(cfg, "EffectAreas.");
         m_targetRing.save(cfg, "EffectAreas.Target.");
+        m_rainCloudRing.save(cfg, "EffectAreas.RainCloud.");
     }
 }
