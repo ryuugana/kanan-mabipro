@@ -12,6 +12,7 @@
 #include "MabiPacket.h"
 #include <thread>
 #include <mutex>
+#include <atomic>
 
 
 namespace kanan {
@@ -22,6 +23,7 @@ namespace kanan {
 	std::vector<MabiMessage> mabiMessagesR;
 	std::vector<MabiMessage> mabiMessagesS;
 	std::mutex g_messageQueueMutex;
+	std::atomic<bool> g_hasQueuedRecv{ false };
 	unsigned int mintAddress = NULL;
 	unsigned int pleioneAddress = NULL;
 
@@ -63,6 +65,10 @@ namespace kanan {
 		result &= PatchReadFromNetworkBuffer();
 		log("Patching WriteToNetworkBuffer...");
 		result &= PatchWriteToNetworkBuffer();
+		log("Patching CVirtualMachine::Process...");
+		if (!PatchRun()) {
+			log("[MabiMessageHook] PatchRun skipped; queued recv messages will flush on network traffic.");
+		}
 		log(result ? "...success" : "...failed");
 
 		return result;
@@ -117,6 +123,9 @@ namespace kanan {
 	}
 
 	void __stdcall RunHookHandler() {
+		if (!g_hasQueuedRecv.load(std::memory_order_acquire)) {
+			return;
+		}
 		if (!InsideHookHandler) {
 			InsideHookHandler = TRUE;
 			InjectRecvQueue();
@@ -179,7 +188,9 @@ namespace kanan {
 	__declspec(naked) void RunHookTrap() {
 		__asm {
 			PUSHAD
+			PUSHFD
 			call    RunHookHandler
+			POPFD
 			POPAD
 
 			push esi
@@ -235,9 +246,11 @@ namespace kanan {
 		{
 			std::lock_guard<std::mutex> lock(g_messageQueueMutex);
 			if (mabiMessagesR.empty()) {
+				g_hasQueuedRecv.store(false, std::memory_order_release);
 				return;
 			}
 			local.swap(mabiMessagesR);
+			g_hasQueuedRecv.store(false, std::memory_order_release);
 		}
 
 		const bool canRecv = (mintMessageConstructor != nullptr && mintGetReceiverId != nullptr &&
@@ -326,6 +339,11 @@ namespace kanan {
 			log("[MabiMessageHook] Failed to find CVirtualMachine::Process.");
 			return FALSE;
 		}
+		const auto* p = reinterpret_cast<const uint8_t*>(fnAddr);
+		if (p[0] != 0x56 || p[1] != 0x8B || p[2] != 0xF1 || p[3] != 0x8B || p[4] != 0x4E || p[5] != 0x04) {
+			log("[MabiMessageHook] Unexpected CVirtualMachine::Process prologue at %p.", (void*)fnAddr);
+			return FALSE;
+		}
 		RunHookContinueAddress = static_cast<LONG>(fnAddr + 6);
 		return Hookjmp(reinterpret_cast<void*>(fnAddr), RunHookTrap, 6);
 	}
@@ -359,6 +377,7 @@ namespace kanan {
 	{
 		std::lock_guard<std::mutex> lock(g_messageQueueMutex);
 		mabiMessagesR.push_back(mabiMessage);
+		g_hasQueuedRecv.store(true, std::memory_order_release);
 	}
 
 	void AddToSendQ(MabiMessage mabiMessage)
