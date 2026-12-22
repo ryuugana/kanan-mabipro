@@ -76,6 +76,7 @@ namespace kanan {
         m_strength{ 1.0f },
         m_showCondition{ false },
         m_isReady{ false },
+        m_triedConditionLoad{ false },
         m_isConditionLoaded{ false },
         m_mutex{},
         m_characters{},
@@ -88,8 +89,6 @@ namespace kanan {
         if (auto standard = GetModuleHandleA("Standard.dll")) {
             g_isMeditating = (GetBool)GetProcAddress(standard, "?IsMeditating@IStateMgr@core@@QAE_NXZ");
         }
-
-        m_isConditionLoaded = registerCustomCondition(meditationConditionSpec);
 
         if (g_isMeditating == nullptr) {
             log("[MeditationTint] Failed to find IStateMgr::IsMeditating");
@@ -119,6 +118,13 @@ namespace kanan {
         }
 
         g_meditationTint = nullptr;
+    }
+
+    void MeditationTint::onFrame() {
+        if (!m_triedConditionLoad) {
+            m_triedConditionLoad = true;
+            m_isConditionLoaded = registerCustomCondition(meditationConditionSpec);
+        }
     }
 
     void MeditationTint::onUI() {
