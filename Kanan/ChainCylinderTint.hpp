@@ -27,6 +27,7 @@ namespace kanan {
 
         std::string getName() override { return "Chain Cylinder Condition"; }
 
+        void onFrame() override;
         void onUI() override;
 
         void onConfigLoad(const Config& cfg) override;
@@ -46,6 +47,7 @@ namespace kanan {
         bool m_showCondition;
 
         bool m_isReady;
+        bool m_triedConditionLoad;
         bool m_isConditionLoaded;
         std::mutex m_mutex;
         // Keyed by the character's render entry, which owns the color.
