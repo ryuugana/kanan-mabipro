@@ -94,6 +94,7 @@
 #include "MessageViewer.hpp"
 #include "ChooseLoginNode.hpp"
 #include "ChatLog.hpp"
+#include "ChatTranslator.hpp"
 #include "EntityViewer.hpp"
 #include "MaintLogin.hpp"
 #include "NaoCounter.hpp"
@@ -147,7 +148,7 @@ namespace kanan {
             // Skip Kanan data/state JSON files that are not PatchMod definitions.
             auto fname = path.filename().string();
             transform(fname.begin(), fname.end(), fname.begin(), [](unsigned char c) { return (char)tolower(c); });
-            if (fname == "kananbufftimers.json" || fname == "kananbuffpotions.json" || fname == "kananflyers.json") {
+            if (fname == "kananbufftimers.json" || fname == "kananbuffpotions.json" || fname == "kananflyers.json" || fname == "kananchattranslatecache.json") {
                 continue;
             }
 
@@ -277,6 +278,7 @@ namespace kanan {
         addMessageMod(make_unique<TickTimer>(), combat, "Tick Timer", "Shows the timing of the game's regeneration ticks.");
         // Keep ChatLog below ScrollingMessageToChat to log the messages
         addMessageMod(make_unique<ChatLog>(), chat, "Chat Mods", "Includes various chat mods including a chat logger and adding time to chat.");
+        addMessageMod(make_unique<ChatTranslator>(), chat, "Chat Translator", "Automatically translates incoming player chat messages before display.");
         addMod(make_unique<DisableNagle>(), system, "Disable Nagle", "Sends network messages right away, for less lag.");
         addMod(make_unique<BorderlessWindow>(), graphics, "Borderless Window", "Runs the game in a borderless window or fullscreen window.");
         addMessageMod(make_unique<EntityViewer>(), ui, "Entity Viewer", "Provides a window to view clothing, conditions, and other information from entities.");
