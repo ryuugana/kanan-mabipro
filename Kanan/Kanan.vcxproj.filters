@@ -348,6 +348,9 @@
     <ClCompile Include="ChatLog.cpp">
       <Filter>Source Files\MessageMods</Filter>
     </ClCompile>
+    <ClCompile Include="ChatTranslator.cpp">
+      <Filter>Source Files\MessageMods</Filter>
+    </ClCompile>
     <ClCompile Include="ChooseLoginNode.cpp">
       <Filter>Source Files\MessageMods</Filter>
     </ClCompile>
@@ -852,6 +855,9 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="AutoPlayingInstrument.hpp">
+      <Filter>Header Files\MessageMods</Filter>
+    </ClInclude>
+    <ClInclude Include="ChatTranslator.hpp">
       <Filter>Header Files\MessageMods</Filter>
     </ClInclude>
   </ItemGroup>
