@@ -84,6 +84,7 @@ namespace kanan {
         m_strength{ 1.0f },
         m_showCondition{ false },
         m_isReady{ false },
+        m_triedConditionLoad{ false },
         m_isConditionLoaded{ false },
         m_mutex{},
         m_characters{},
@@ -96,8 +97,6 @@ namespace kanan {
         if (auto standard = GetModuleHandleA("Standard.dll")) {
             g_isTurnedOn = (IsTurnedOnFn)GetProcAddress(standard, "?IsTurnedOn@ISkillMgr@core@@QAE_NG@Z");
         }
-
-        m_isConditionLoaded = registerCustomCondition(chainCylinderConditionSpec);
 
         if (g_isTurnedOn == nullptr) {
             log("[ChainCylinderTint] Failed to find ISkillMgr::IsTurnedOn in Standard.dll");
@@ -127,6 +126,13 @@ namespace kanan {
         }
 
         g_chainCylinderTint = nullptr;
+    }
+
+    void ChainCylinderTint::onFrame() {
+        if (!m_triedConditionLoad) {
+            m_triedConditionLoad = true;
+            m_isConditionLoaded = registerCustomCondition(chainCylinderConditionSpec);
+        }
     }
 
     void ChainCylinderTint::onUI() {
