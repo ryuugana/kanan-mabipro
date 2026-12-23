@@ -150,9 +150,23 @@ namespace kanan {
         // Non-local renderEntries currently displaying a showOnOthers custom condition.
         unordered_set<uintptr_t> g_otherCustomEntries{};
         atomic<uint64_t> g_showOnOthersMask{ 0 };
+        atomic<bool> g_hasAnyCustomConds{ false };
         atomic<bool> g_hasOtherCustomConds{ false };
+        DWORD g_lastCustomCondPruneTick{ 0 };
         unique_ptr<FunctionHook> g_balloonRenderHook{};
         bool g_triedBalloonRenderHook{ false };
+
+        static uintptr_t readRenderEntrySafe(void* character) {
+            if (character == nullptr) {
+                return 0;
+            }
+            __try {
+                return *reinterpret_cast<const uintptr_t*>(reinterpret_cast<uintptr_t>(character) + 0x198);
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER) {
+                return 0;
+            }
+        }
 
         // Finds the immediate `161` (0xA1) byte in `cmp dword ptr [ebp+??], 0xA1; jl ...` inside
         // CConditionDescMgr::LoadXML so client rebuilds that shift stack/code offsets still work.
@@ -667,12 +681,14 @@ namespace kanan {
 
         if (nextBits == 0) {
             g_customCondBits.erase(renderEntry);
+            g_hasAnyCustomConds.store(!g_customCondBits.empty(), memory_order_release);
             if (g_otherCustomEntries.erase(renderEntry) != 0) {
                 g_hasOtherCustomConds.store(!g_otherCustomEntries.empty(), memory_order_release);
             }
         }
         else {
             g_customCondBits[renderEntry] = nextBits;
+            g_hasAnyCustomConds.store(true, memory_order_release);
             if (isOtherChar) {
                 ensureBalloonRenderHook(balloon);
                 if (g_otherCustomEntries.insert(renderEntry).second) {
@@ -693,5 +709,46 @@ namespace kanan {
         }
 
         applyCustomConditionsSafe(conditionMgr, renderEntry, nextBits, isOtherChar, balloon, ownerId, localId);
+    }
+
+    void pruneStaleCustomConditions() {
+        if (!g_hasAnyCustomConds.load(memory_order_acquire)) {
+            return;
+        }
+
+        const DWORD nowTick = GetTickCount();
+        if (g_lastCustomCondPruneTick != 0 && (nowTick - g_lastCustomCondPruneTick) < 5000u) {
+            return;
+        }
+        g_lastCustomCondPruneTick = nowTick;
+
+        ground::CharacterEntry liveChars[256]{};
+        const int liveCount = ground::listCharacters(liveChars, 256);
+
+        unordered_set<uintptr_t> liveEntries;
+        liveEntries.reserve(static_cast<size_t>(liveCount) + 1u);
+        for (int i = 0; i < liveCount; ++i) {
+            if (auto re = readRenderEntrySafe(liveChars[i].character); re != 0) {
+                liveEntries.insert(re);
+            }
+        }
+        if (auto local = ground::localCharacter(); local != nullptr) {
+            if (auto re = readRenderEntrySafe(local); re != 0) {
+                liveEntries.insert(re);
+            }
+        }
+
+        scoped_lock<mutex> _{ g_condMutex };
+        for (auto it = g_customCondBits.begin(); it != g_customCondBits.end(); ) {
+            if (liveEntries.count(it->first) == 0) {
+                g_otherCustomEntries.erase(it->first);
+                it = g_customCondBits.erase(it);
+            }
+            else {
+                ++it;
+            }
+        }
+        g_hasAnyCustomConds.store(!g_customCondBits.empty(), memory_order_release);
+        g_hasOtherCustomConds.store(!g_otherCustomEntries.empty(), memory_order_release);
     }
 }
