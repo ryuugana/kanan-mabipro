@@ -13,10 +13,13 @@
 #include <Scan.hpp>
 
 #include "BuffIndicators.hpp"
+#include "ChainCylinderTint.hpp"
 #include "CharacterHook.hpp"
 #include "GroundDrawing.hpp"
 #include "Kanan.hpp"
 #include "Log.hpp"
+#include "MeditationTint.hpp"
+#include "MusicBuffTracker.hpp"
 #include "RainCloudTracker.hpp"
 
 using namespace std;
@@ -57,7 +60,8 @@ namespace kanan {
         constexpr uint16_t restorationSkillId = 30001; // Healing_Alpha (CSkillHealing)
         constexpr uint16_t hailstormSkillId = 30307;   // Hailstorm (CSkillBlizzardStrike)
 
-        // Client-only overhead condition icon for Restoration (ID 163, after Meditation=161, Chain Cylinder=162).
+        // Client-only overhead condition icons (Meditation=161, Chain Cylinder=162,
+        // Restoration=163, Music Buff=164).
         constexpr uint32_t restorationConditionId = 163;
         constexpr CustomConditionSpec restorationConditionSpec{
             restorationConditionId,
@@ -67,6 +71,19 @@ namespace kanan {
             "data/gfx/image/gui_condition_restoration.dds",
             L"data/gfx/image/gui_icon_skill_002.dds",
             2, 6,
+            true
+        };
+
+        // Playing Instrument (SkillID 10003): gui_icon_skill_000.dds cell (4, 0) (from db/skill/skillinfo.xml).
+        constexpr uint32_t musicBuffConditionId = 164;
+        constexpr CustomConditionSpec musicBuffConditionSpec{
+            musicBuffConditionId,
+            "Music Buff",
+            "Music Buff",
+            L"data/db/CharacterCondition_MusicBuff.xml",
+            "data/gfx/image/gui_condition_musicbuff.dds",
+            L"data/gfx/image/gui_icon_skill_000.dds",
+            4, 0,
             true
         };
 
@@ -139,6 +156,9 @@ namespace kanan {
         using ParamU16Fn = uint16_t(__thiscall*)(void* parameter);
         using ParamI16Fn = int16_t(__thiscall*)(void* parameter);
         using ParamFloatFn = float(__thiscall*)(void* parameter);
+        using ParamWeaponI16Fn = int16_t(__thiscall*)(void* parameter, int weaponType);
+        using ParamWeaponBoolFloatFn = float(__thiscall*)(void* parameter, int weaponType, bool flag);
+        using ParamWeaponBoolI16Fn = int16_t(__thiscall*)(void* parameter, int weaponType, bool flag);
         using FeatureMatrixInstFn = void*(__cdecl*)();
         using FeatureIsEnableFn = bool(__thiscall*)(void* mgr, uint32_t feature);
 
@@ -202,6 +222,16 @@ namespace kanan {
             ParamFloatFn getLuck{ nullptr };
             ParamI16Fn getDefense{ nullptr };
             ParamFloatFn getProtect{ nullptr };
+            ParamWeaponI16Fn getAttackMin{ nullptr };
+            ParamWeaponI16Fn getAttackMax{ nullptr };
+            ParamWeaponBoolFloatFn getCritical{ nullptr };
+            ParamWeaponBoolI16Fn getRate{ nullptr };
+
+            ParamFloatFn getCondStr{ nullptr };
+            ParamFloatFn getCondInt{ nullptr };
+            ParamFloatFn getCondDex{ nullptr };
+            ParamFloatFn getCondWill{ nullptr };
+            ParamFloatFn getCondLuck{ nullptr };
 
             ParamFloatFn getToxicStr{ nullptr };
             ParamFloatFn getToxicInt{ nullptr };
@@ -1044,6 +1074,10 @@ namespace kanan {
             float luck{ 0.0f };
             int def{ 0 };
             float prot{ 0.0f };
+            int minAtk{ 0 };
+            int maxAtk{ 0 };
+            float crit{ 0.0f };
+            int balance{ 0 };
         };
 
         static bool readLiveStatsSafe(void* character, RawLiveStats& out) {
@@ -1067,6 +1101,11 @@ namespace kanan {
                 out.luck = g_fns.getLuck != nullptr ? g_fns.getLuck(param) : 0.0f;
                 out.def = g_fns.getDefense != nullptr ? (int)g_fns.getDefense(param) : 0;
                 out.prot = g_fns.getProtect != nullptr ? g_fns.getProtect(param) : 0.0f;
+                // WeaponParameterType 1 = primary/right-hand weapon (verified in CCharacterView.cpp).
+                out.minAtk = g_fns.getAttackMin != nullptr ? (int)g_fns.getAttackMin(param, 1) : 0;
+                out.maxAtk = g_fns.getAttackMax != nullptr ? (int)g_fns.getAttackMax(param, 1) : 0;
+                out.crit = g_fns.getCritical != nullptr ? g_fns.getCritical(param, 1, true) : 0.0f;
+                out.balance = g_fns.getRate != nullptr ? (int)g_fns.getRate(param, 1, true) : 0;
                 return true;
             }
             __except (EXCEPTION_EXECUTE_HANDLER) {
@@ -1325,6 +1364,31 @@ namespace kanan {
                 out[2] = g_fns.getToxicDex(param);
                 out[3] = g_fns.getToxicWill(param);
                 out[4] = g_fns.getToxicLuck(param);
+                return true;
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER) {
+                return false;
+            }
+        }
+
+        static bool readConditionStatModsSafe(void* character, float out[5]) {
+            if (character == nullptr || g_fns.getCondStr == nullptr || g_fns.getCondInt == nullptr ||
+                g_fns.getCondDex == nullptr || g_fns.getCondWill == nullptr || g_fns.getCondLuck == nullptr)
+            {
+                return false;
+            }
+
+            __try {
+                auto param = parameterOf(character);
+                if (param == nullptr) {
+                    return false;
+                }
+
+                out[0] = g_fns.getCondStr(param);
+                out[1] = g_fns.getCondInt(param);
+                out[2] = g_fns.getCondDex(param);
+                out[3] = g_fns.getCondWill(param);
+                out[4] = g_fns.getCondLuck(param);
                 return true;
             }
             __except (EXCEPTION_EXECUTE_HANDLER) {
@@ -1837,6 +1901,10 @@ namespace kanan {
             case 55: // Sulfur Poison
                 addLine(lines, "Periodic HP Drain (Poison)", LineTone::Debuff);
                 break;
+            case 7:  // Berserk (Berserker Music)
+                addLine(lines, "Berserker Music boost active", LineTone::Buff);
+                addLine(lines, "Defense skill locked", LineTone::Debuff);
+                break;
             case 9:  // DoubleCombatExp (online)
             case 66: // DoubleCombatExp (real-time)
                 addLine(lines, "Combat EXP +100% (2x)", LineTone::Buff);
@@ -1852,9 +1920,15 @@ namespace kanan {
             case 12: // Unlucky
                 addLine(lines, "Luck -50%", LineTone::Debuff);
                 break;
+            case 17: // Weakness (failed Berserker Music)
+                addLine(lines, "Weakened by failed Berserker Music", LineTone::Debuff);
+                break;
             case 22: // Blessed
                 addLine(lines, "Critical Rate 100%", LineTone::Buff);
                 addLine(lines, "Balance 100%", LineTone::Buff);
+                break;
+            case 29: // Sharp Aiming (Music Buff) - verified in StandardD!ISkillMgr::QueryCurrentHitRatio (0.99 -> 1.2)
+                addLine(lines, "Max Ranged Accuracy Cap: 120% (up from 99%)", LineTone::Buff);
                 break;
             case 30: // Fast Casting
             case 62: // Fast Casting (Magic Speed Potion)
@@ -2954,6 +3028,16 @@ namespace kanan {
                 g_fns.getLuck = (ParamFloatFn)GetProcAddress(standard, "?GetLuck@IParameter@core@@QAEMXZ");
                 g_fns.getDefense = (ParamI16Fn)GetProcAddress(standard, "?GetDefense@IParameter@core@@QAEFXZ");
                 g_fns.getProtect = (ParamFloatFn)GetProcAddress(standard, "?GetProtect@IParameter@core@@QAEMXZ");
+                g_fns.getAttackMin = (ParamWeaponI16Fn)GetProcAddress(standard, "?GetAttackMin@IParameter@core@@QAEFW4EWeaponParameterType@@@Z");
+                g_fns.getAttackMax = (ParamWeaponI16Fn)GetProcAddress(standard, "?GetAttackMax@IParameter@core@@QAEFW4EWeaponParameterType@@@Z");
+                g_fns.getCritical = (ParamWeaponBoolFloatFn)GetProcAddress(standard, "?GetCritical@IParameter@core@@QAEMW4EWeaponParameterType@@_N@Z");
+                g_fns.getRate = (ParamWeaponBoolI16Fn)GetProcAddress(standard, "?GetRate@IParameter@core@@QAEFW4EWeaponParameterType@@_N@Z");
+
+                g_fns.getCondStr = (ParamFloatFn)GetProcAddress(standard, "?GetconditionStr@IParameterBase2@core@@QAEMXZ");
+                g_fns.getCondInt = (ParamFloatFn)GetProcAddress(standard, "?GetconditionInt@IParameterBase2@core@@QAEMXZ");
+                g_fns.getCondDex = (ParamFloatFn)GetProcAddress(standard, "?GetconditionDex@IParameterBase2@core@@QAEMXZ");
+                g_fns.getCondWill = (ParamFloatFn)GetProcAddress(standard, "?GetconditionWill@IParameterBase2@core@@QAEMXZ");
+                g_fns.getCondLuck = (ParamFloatFn)GetProcAddress(standard, "?GetconditionLuck@IParameterBase2@core@@QAEMXZ");
 
                 g_fns.getToxicStr = (ParamFloatFn)GetProcAddress(standard, "?GettoxicStr@IParameterBase2@core@@QAEMXZ");
                 g_fns.getToxicInt = (ParamFloatFn)GetProcAddress(standard, "?GettoxicInt@IParameterBase2@core@@QAEMXZ");
@@ -3000,7 +3084,8 @@ namespace kanan {
         installFoodHooks();
         installSkillHooks();
         m_restorationCondLoaded = registerCustomCondition(restorationConditionSpec);
-        if (g_fns.getObjectId != nullptr && (m_restorationCondLoaded || g_fns.isStatusDead != nullptr)) {
+        m_musicBuffCondLoaded = registerCustomCondition(musicBuffConditionSpec);
+        if (g_fns.getObjectId != nullptr && (m_restorationCondLoaded || m_musicBuffCondLoaded || g_fns.isStatusDead != nullptr)) {
             addCharacterUpdateCallback([this](uintptr_t character) {
                 onCharacterUpdate(character);
             });
@@ -3009,14 +3094,15 @@ namespace kanan {
 
         m_isReady = g_fns.conditionGetFlag != nullptr && g_fns.isTurnedOn != nullptr && g_fns.findSkill != nullptr;
 
-        log("[BuffIndicators] %s (icons: %s, food hooks: %s/%s/%s, restoration hook: %s, overhead icon: %s)",
+        log("[BuffIndicators] %s (icons: %s, food hooks: %s/%s/%s, restoration hook: %s, overhead icons: rest=%s music=%s)",
             m_isReady ? "Ready" : "Failed to resolve core functions",
             (g_fns.fileSystem != 0 && g_fns.fileLoad != nullptr) ? "yes" : "no",
             m_useItemDefaultHook ? "yes" : "no",
             m_invPlaySoundHook ? "yes" : "no",
             m_actionPlaySoundHook ? "yes" : "no",
             m_healingProcessHook ? "yes" : "no",
-            m_restorationCondLoaded ? "yes" : "no");
+            m_restorationCondLoaded ? "yes" : "no",
+            m_musicBuffCondLoaded ? "yes" : "no");
 
         return m_isReady;
     }
@@ -3994,7 +4080,7 @@ namespace kanan {
     }
 
     void BuffIndicators::onRestorationCast(void* caster, uint64_t targetId) {
-        if (!m_isEnabled || caster == nullptr || targetId == 0) {
+        if ((!m_isEnabled && !m_showRestorationOverhead) || caster == nullptr || targetId == 0) {
             return;
         }
 
@@ -4060,57 +4146,144 @@ namespace kanan {
         m_pollDirty.store(true, memory_order_release);
     }
 
+    void BuffIndicators::syncMusicOverheadTargets() {
+        auto* musicTracker = MusicBuffTracker::instance();
+        vector<uint64_t> activeIds;
+        if (musicTracker != nullptr && m_showMusicBuffOverhead && m_musicBuffCondLoaded) {
+            musicTracker->copyActiveOverheadTargets(activeIds);
+        }
+
+        scoped_lock<mutex> _{ m_restorationOverheadMutex };
+        m_musicOverheadTargetIds.clear();
+        for (uint64_t tid : activeIds) {
+            m_musicOverheadTargetIds.insert(tid);
+        }
+        if (!m_musicOverheadTargetIds.empty() || !m_musicOverheadShown.empty()) {
+            m_hasMusicOverheadWork.store(true, memory_order_release);
+        }
+        else {
+            m_hasMusicOverheadWork.store(false, memory_order_release);
+        }
+    }
+
     void BuffIndicators::onCharacterUpdate(uintptr_t character) {
-        if (character == 0 || !m_hasRestorationWork.load(memory_order_acquire)) {
+        const bool doRest = m_hasRestorationWork.load(memory_order_acquire);
+        const bool doMusic = m_hasMusicOverheadWork.load(memory_order_acquire);
+        if (character == 0 || (!doRest && !doMusic)) {
             return;
         }
 
         scoped_lock<mutex> _{ m_restorationOverheadMutex };
-        const bool hasActiveTargets = m_isEnabled && !m_restorationTargetIds.empty();
-        if (!hasActiveTargets && m_restorationOverheadShown.empty()) {
-            m_hasRestorationWork.store(false, memory_order_release);
-            return;
-        }
 
-        uint64_t objId = hasActiveTargets ? getObjectIdSafe((const void*)character) : 0;
-        bool isTracked = hasActiveTargets && objId != 0 && m_restorationTargetIds.count(objId) != 0;
+        uint64_t objId = 0;
+        bool objIdLoaded = false;
+        auto getObjId = [&]() -> uint64_t {
+            if (!objIdLoaded) {
+                objId = getObjectIdSafe((const void*)character);
+                objIdLoaded = true;
+            }
+            return objId;
+        };
 
-        // Restoration ends immediately on target death (self or ally).
-        if (isTracked && isCharacterDeadSafe((void*)character)) {
-            m_restorationTargetIds.erase(objId);
-            isTracked = false;
-            m_pollDirty.store(true, memory_order_release);
-        }
+        bool deadChecked = false;
+        bool isDead = false;
+        auto checkDead = [&]() -> bool {
+            if (!deadChecked) {
+                isDead = isCharacterDeadSafe((void*)character);
+                deadChecked = true;
+            }
+            return isDead;
+        };
 
-        if (!m_restorationCondLoaded) {
-            if (m_restorationTargetIds.empty() && m_restorationOverheadShown.empty()) {
+        uintptr_t renderEntry = 0;
+        bool renderEntryLoaded = false;
+        auto getRenderEntry = [&]() -> uintptr_t {
+            if (!renderEntryLoaded) {
+                renderEntry = (uintptr_t)readPtrSafe((void*)character, characterRenderEntryOffset);
+                renderEntryLoaded = true;
+            }
+            return renderEntry;
+        };
+
+        // 1. Restoration overhead condition icon (ID 163).
+        if (doRest) {
+            const bool hasActiveTargets = (m_isEnabled || m_showRestorationOverhead) && !m_restorationTargetIds.empty();
+            if (!hasActiveTargets && m_restorationOverheadShown.empty()) {
                 m_hasRestorationWork.store(false, memory_order_release);
             }
-            return;
+            else {
+                const uint64_t cid = hasActiveTargets ? getObjId() : 0;
+                bool isTracked = hasActiveTargets && cid != 0 && m_restorationTargetIds.count(cid) != 0;
+
+                if (isTracked && checkDead()) {
+                    m_restorationTargetIds.erase(cid);
+                    isTracked = false;
+                    m_pollDirty.store(true, memory_order_release);
+                }
+
+                if (!m_restorationCondLoaded) {
+                    if (m_restorationTargetIds.empty() && m_restorationOverheadShown.empty()) {
+                        m_hasRestorationWork.store(false, memory_order_release);
+                    }
+                }
+                else if (const uintptr_t re = getRenderEntry(); re != 0) {
+                    const bool shouldShow = m_showRestorationOverhead && isTracked &&
+                        !isIgnoredConditionId(restorationConditionId) && !isIgnoredConditionName("Restoration");
+                    const bool wasShown = m_restorationOverheadShown.count(re) != 0;
+
+                    if (shouldShow || wasShown) {
+                        setCustomConditionVisible(character, re, restorationConditionId, shouldShow);
+                        if (shouldShow) {
+                            m_restorationOverheadShown.insert(re);
+                        }
+                        else {
+                            m_restorationOverheadShown.erase(re);
+                            if (m_restorationTargetIds.empty() && m_restorationOverheadShown.empty()) {
+                                m_hasRestorationWork.store(false, memory_order_release);
+                            }
+                        }
+                    }
+                }
+            }
         }
 
-        auto renderEntry = (uintptr_t)readPtrSafe((void*)character, characterRenderEntryOffset);
-        if (renderEntry == 0) {
-            return;
-        }
+        // 2. Music Buff overhead condition icon (ID 164).
+        if (doMusic) {
+            const bool hasActiveMusic = m_showMusicBuffOverhead && m_musicBuffCondLoaded && !m_musicOverheadTargetIds.empty();
+            if (!hasActiveMusic && m_musicOverheadShown.empty()) {
+                m_hasMusicOverheadWork.store(false, memory_order_release);
+            }
+            else {
+                const uint64_t cid = hasActiveMusic ? getObjId() : 0;
+                bool isTracked = hasActiveMusic && cid != 0 && m_musicOverheadTargetIds.count(cid) != 0;
 
-        bool shouldShow = m_showRestorationOverhead && isTracked &&
-            !isIgnoredConditionId(restorationConditionId) && !isIgnoredConditionName("Restoration");
-        bool wasShown = m_restorationOverheadShown.count(renderEntry) != 0;
+                if (isTracked && checkDead()) {
+                    m_musicOverheadTargetIds.erase(cid);
+                    if (auto* mt = MusicBuffTracker::instance(); mt != nullptr) {
+                        mt->markTargetDead(cid);
+                    }
+                    isTracked = false;
+                    m_pollDirty.store(true, memory_order_release);
+                }
 
-        if (!shouldShow && !wasShown) {
-            return;
-        }
+                if (const uintptr_t re = getRenderEntry(); re != 0) {
+                    const bool shouldShow = m_showMusicBuffOverhead && m_musicBuffCondLoaded && isTracked &&
+                        !isIgnoredConditionId(musicBuffConditionId) && !isIgnoredConditionName("Music Buff");
+                    const bool wasShown = m_musicOverheadShown.count(re) != 0;
 
-        setCustomConditionVisible(character, renderEntry, restorationConditionId, shouldShow);
-
-        if (shouldShow) {
-            m_restorationOverheadShown.insert(renderEntry);
-        }
-        else {
-            m_restorationOverheadShown.erase(renderEntry);
-            if (m_restorationTargetIds.empty() && m_restorationOverheadShown.empty()) {
-                m_hasRestorationWork.store(false, memory_order_release);
+                    if (shouldShow || wasShown) {
+                        setCustomConditionVisible(character, re, musicBuffConditionId, shouldShow);
+                        if (shouldShow) {
+                            m_musicOverheadShown.insert(re);
+                        }
+                        else {
+                            m_musicOverheadShown.erase(re);
+                            if (m_musicOverheadTargetIds.empty() && m_musicOverheadShown.empty()) {
+                                m_hasMusicOverheadWork.store(false, memory_order_release);
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -4184,12 +4357,20 @@ namespace kanan {
         {
             scoped_lock<mutex> _{ m_restorationOverheadMutex };
             m_restorationTargetIds.clear();
+            m_restorationOverheadShown.clear();
+            m_hasRestorationWork.store(false, memory_order_release);
+            m_musicOverheadTargetIds.clear();
+            m_musicOverheadShown.clear();
+            m_hasMusicOverheadWork.store(false, memory_order_release);
         }
+        pruneStaleCustomConditions();
         m_pendingPotionBuff = {};
         m_recentItemUse = {};
         m_statHistory.clear();
         m_lastStatSample = {};
         m_transformStats = {};
+        m_berserkCondStats = {};
+        m_weaknessCondStats = {};
         m_entries.clear();
         m_isFirstPoll = true;
     }
@@ -4526,10 +4707,12 @@ namespace kanan {
 
         RawLiveStats curStats{};
         bool gotLiveStats = readLiveStatsSafe(character, curStats);
+        const bool cond7On = isCondOn(7);
+        const bool cond17On = isCondOn(17);
 
         if (activeTransformId == 0) {
             m_transformStats = {};
-            if (gotLiveStats && (m_statHistory.empty() ||
+            if (!cond7On && !cond17On && gotLiveStats && (m_statHistory.empty() ||
                 chrono::duration<float>(now - m_lastStatSample).count() >= 0.25f))
             {
                 m_lastStatSample = now;
@@ -4545,6 +4728,10 @@ namespace kanan {
                 snap.luck = curStats.luck;
                 snap.def = curStats.def;
                 snap.prot = curStats.prot;
+                snap.minAtk = curStats.minAtk;
+                snap.maxAtk = curStats.maxAtk;
+                snap.crit = curStats.crit;
+                snap.balance = curStats.balance;
                 m_statHistory.push_back(snap);
                 if (m_statHistory.size() > 8) {
                     m_statHistory.erase(m_statHistory.begin());
@@ -4577,6 +4764,10 @@ namespace kanan {
                 d.luck = curStats.luck - m_transformStats.baseline.luck;
                 d.def = curStats.def - m_transformStats.baseline.def;
                 d.prot = curStats.prot - m_transformStats.baseline.prot;
+                d.minAtk = curStats.minAtk - m_transformStats.baseline.minAtk;
+                d.maxAtk = curStats.maxAtk - m_transformStats.baseline.maxAtk;
+                d.crit = curStats.crit - m_transformStats.baseline.crit;
+                d.balance = curStats.balance - m_transformStats.baseline.balance;
 
                 bool anyChange =
                     fabsf(d.lifeMax) >= 0.5f || fabsf(d.manaMax) >= 0.5f || fabsf(d.staminaMax) >= 0.5f ||
@@ -4593,6 +4784,57 @@ namespace kanan {
                 }
             }
         }
+
+        // Track live stat deltas for music-applied Berserk (CC 7) and Weakness (CC 17).
+        auto updateCondStatDelta = [&](bool isActive, CondStatDeltaState& state) {
+            if (!isActive) {
+                state = {};
+                return;
+            }
+            if (!state.active) {
+                state = {};
+                state.active = true;
+                state.startedAt = now;
+                if (!m_isFirstPoll && !m_statHistory.empty()) {
+                    state.hasBaseline = true;
+                    state.baseline = m_statHistory.front();
+                }
+            }
+            if (state.hasBaseline && !state.settled && gotLiveStats) {
+                StatSnapshot d{};
+                d.lifeMax = curStats.lifeMax - state.baseline.lifeMax;
+                d.manaMax = curStats.manaMax - state.baseline.manaMax;
+                d.staminaMax = curStats.staminaMax - state.baseline.staminaMax;
+                d.str = curStats.str - state.baseline.str;
+                d.intel = curStats.intel - state.baseline.intel;
+                d.dex = curStats.dex - state.baseline.dex;
+                d.will = curStats.will - state.baseline.will;
+                d.luck = curStats.luck - state.baseline.luck;
+                d.def = curStats.def - state.baseline.def;
+                d.prot = curStats.prot - state.baseline.prot;
+                d.minAtk = curStats.minAtk - state.baseline.minAtk;
+                d.maxAtk = curStats.maxAtk - state.baseline.maxAtk;
+                d.crit = curStats.crit - state.baseline.crit;
+                d.balance = curStats.balance - state.baseline.balance;
+
+                bool anyChange =
+                    d.minAtk != 0 || d.maxAtk != 0 || d.def != 0 || fabsf(d.prot) >= 0.5f ||
+                    fabsf(d.crit) >= 0.5f || d.balance != 0 ||
+                    fabsf(d.str) >= 0.5f || fabsf(d.intel) >= 0.5f || fabsf(d.dex) >= 0.5f ||
+                    fabsf(d.will) >= 0.5f || fabsf(d.luck) >= 0.5f ||
+                    fabsf(d.lifeMax) >= 0.5f || fabsf(d.manaMax) >= 0.5f || fabsf(d.staminaMax) >= 0.5f;
+
+                if (anyChange) {
+                    state.delta = d;
+                    state.hasDelta = true;
+                }
+                if (chrono::duration<float>(now - state.startedAt).count() >= 1.2f) {
+                    state.settled = true;
+                }
+            }
+        };
+        updateCondStatDelta(cond7On, m_berserkCondStats);
+        updateCondStatDelta(cond17On, m_weaknessCondStats);
 
         bool suppressedCond[conditionCount]{};
         m_entries.clear();
@@ -5224,6 +5466,70 @@ namespace kanan {
             }
         }
 
+        // 4c. Music buffs received from Playing Instrument (Bard's Songs V1 & V2).
+        auto* musicTracker = MusicBuffTracker::instance();
+        if (musicTracker != nullptr) {
+            musicTracker->syncWithLocal(id, isCharacterDeadSafe(character), hasConds ? condWords[0] : 0ull, hasConds);
+            syncMusicOverheadTargets();
+
+            MusicBuffTracker::ActiveMusicStatBuff mb{};
+            if (m_showMusicBuffs && musicTracker->getActiveStatBuff(mb)) {
+                const Category mbCat = mb.isDebuffOnly ? Category::Debuff : Category::CombatBuff;
+                const bool catVisible = (mbCat == Category::Debuff) ? m_showDebuffs : m_showCombatBuffs;
+                const bool ignoredMusic = isIgnoredConditionName("Music Buff") ||
+                    isIgnoredConditionName("Playing Instrument") ||
+                    isIgnoredConditionName(mb.songName);
+
+                if (catVisible && !ignoredMusic) {
+                    DisplayEntry e{};
+                    e.key = "music:" + to_string(mb.songId) + ":" + mb.songName;
+                    e.name = mb.songName;
+                    e.badgeText = mb.badgeText;
+                    e.category = mbCat;
+                    e.fallbackTag = !mb.badgeText.empty() ? mb.badgeText : makeFallbackTag(mb.songName);
+
+                    RawSkillInfo playInfo{};
+                    if (readSkillDescSafe(MusicBuffTracker::playingInstrumentSkillId, race, playInfo) &&
+                        playInfo.imageFile != nullptr && playInfo.imageFile[0] != L'\0')
+                    {
+                        e.icon.sheetPath = wideToUtf8(playInfo.imageFile);
+                        e.icon.cellX = playInfo.xOffset;
+                        e.icon.cellY = playInfo.yOffset;
+                        e.icon.cellSize = 32;
+                    }
+
+                    if (!mb.bardName.empty()) {
+                        addLine(e.detailLines, "Played by " + mb.bardName, LineTone::Neutral);
+                    }
+                    else {
+                        addLine(e.detailLines, "Music Buff (Playing Instrument)", LineTone::Neutral);
+                    }
+
+                    for (const auto& ef : mb.effects) {
+                        LineTone tone = (ef.tone == MusicBuffTracker::EffectTone::Debuff)
+                            ? LineTone::Debuff
+                            : (ef.tone == MusicBuffTracker::EffectTone::Buff ? LineTone::Buff : LineTone::Neutral);
+                        addLine(e.detailLines, ef.text, tone);
+                    }
+
+                    if (mb.bardStillPlaying) {
+                        addLine(e.detailLines, "Refreshing every 10s while bard plays", LineTone::Neutral);
+                    }
+
+                    if (mb.durationSec > 0.0f) {
+                        e.hasTimer = true;
+                        e.isStartKnown = true;
+                        e.isEstimate = mb.isEstimate;
+                        e.durationSec = mb.durationSec;
+                        e.remainingSec = max(0.0f, chrono::duration<float>(mb.expiresAt - now).count());
+                        e.elapsedSec = max(0.0f, chrono::duration<float>(now - mb.startedAt).count());
+                    }
+
+                    m_entries.push_back(move(e));
+                }
+            }
+        }
+
         // Expire stale pending potion / recent item windows (4 seconds).
         if (m_pendingPotionBuff.valid &&
             chrono::duration<float>(now - m_pendingPotionBuff.consumedAt).count() > 4.0f)
@@ -5487,6 +5793,73 @@ namespace kanan {
 
                 appendConditionEffectLines(e.detailLines, cid, cinfo, hasDesc, debuff, condMgr, tr.sourceItemId);
 
+                // Populate live numeric stat changes for Outraged/Berserk (CC 7) & Weakness (CC 17)
+                // directly from IParameterBase2::Getcondition* and observed pre/post stat deltas.
+                if (cid == 7 || cid == 17) {
+                    if (cid == 7 && equalsIgnoreCase(e.name, "Outraged")) {
+                        e.name = "Outraged (Berserk)";
+                    }
+
+                    const auto& deltaState = (cid == 7) ? m_berserkCondStats : m_weaknessCondStats;
+                    float condMods[5]{};
+                    const bool gotCondMods = readConditionStatModsSafe(character, condMods);
+                    const bool hasDelta = deltaState.active && deltaState.hasDelta;
+
+                    vector<TooltipLine> statLines;
+                    auto pickStat = [&](float condVal, float deltaVal) -> int {
+                        if (gotCondMods && fabsf(condVal) >= 0.5f) {
+                            return (int)roundf(condVal);
+                        }
+                        if (hasDelta && fabsf(deltaVal) >= 0.5f) {
+                            return (int)roundf(deltaVal);
+                        }
+                        return 0;
+                    };
+
+                    if (hasDelta) {
+                        const auto& d = deltaState.delta;
+                        if (d.minAtk != 0) {
+                            addSignedStatLine(statLines, "Min Damage", d.minAtk);
+                        }
+                        if (d.maxAtk != 0) {
+                            addSignedStatLine(statLines, "Max Damage", d.maxAtk);
+                        }
+                    }
+
+                    const int dStr = pickStat(condMods[0], hasDelta ? deltaState.delta.str : 0.0f);
+                    const int dInt = pickStat(condMods[1], hasDelta ? deltaState.delta.intel : 0.0f);
+                    const int dDex = pickStat(condMods[2], hasDelta ? deltaState.delta.dex : 0.0f);
+                    const int dWill = pickStat(condMods[3], hasDelta ? deltaState.delta.will : 0.0f);
+                    const int dLuck = pickStat(condMods[4], hasDelta ? deltaState.delta.luck : 0.0f);
+
+                    if (dStr != 0) addSignedStatLine(statLines, "Str", dStr);
+                    if (dInt != 0) addSignedStatLine(statLines, "Int", dInt);
+                    if (dDex != 0) addSignedStatLine(statLines, "Dex", dDex);
+                    if (dWill != 0) addSignedStatLine(statLines, "Will", dWill);
+                    if (dLuck != 0) addSignedStatLine(statLines, "Luck", dLuck);
+
+                    if (hasDelta) {
+                        const auto& d = deltaState.delta;
+                        if (d.def != 0) addSignedStatLine(statLines, "Defense", d.def);
+                        if (fabsf(d.prot) >= 0.5f) addSignedStatLine(statLines, "Protection", (int)roundf(d.prot));
+                        if (fabsf(d.crit) >= 0.5f) addSignedStatLine(statLines, "Critical", (int)roundf(d.crit), "%");
+                        if (d.balance != 0) addSignedStatLine(statLines, "Balance", d.balance, "%");
+                        if (fabsf(d.lifeMax) >= 0.5f) addSignedStatLine(statLines, "Max HP", (int)roundf(d.lifeMax));
+                        if (fabsf(d.manaMax) >= 0.5f) addSignedStatLine(statLines, "Max MP", (int)roundf(d.manaMax));
+                        if (fabsf(d.staminaMax) >= 0.5f) addSignedStatLine(statLines, "Max Stamina", (int)roundf(d.staminaMax));
+                    }
+
+                    if (!statLines.empty()) {
+                        e.detailLines.clear();
+                        for (auto& sl : statLines) {
+                            e.detailLines.push_back(move(sl));
+                        }
+                        if (cid == 7) {
+                            addLine(e.detailLines, "Defense skill locked", LineTone::Debuff);
+                        }
+                    }
+                }
+
                 if (e.name.empty()) {
                     char buf[32]{};
                     snprintf(buf, sizeof(buf), "Condition %u", cid);
@@ -5501,6 +5874,29 @@ namespace kanan {
                     e.hasTimer = true;
                     e.durationSec = tr.durationSec;
                     e.remainingSec = max(0.0f, tr.durationSec - e.elapsedSec);
+                }
+
+                // Enrich music-applied conditions (Sharp Aiming=29, Fast Casting=30, Berserk=7, Weakness=17)
+                // with bard attribution and live pulse countdown timer.
+                if (musicTracker != nullptr && (cid == 29 || cid == 30 || cid == 7 || cid == 17)) {
+                    MusicBuffTracker::ActiveMusicCondBuff mcb{};
+                    if (musicTracker->getActiveCondBuff(cid, mcb)) {
+                        if (!mcb.bardName.empty()) {
+                            e.detailLines.insert(e.detailLines.begin(),
+                                TooltipLine{ "Played by " + mcb.bardName, LineTone::Neutral });
+                        }
+                        if (mcb.bardStillPlaying) {
+                            addLine(e.detailLines, "Refreshing every 10s while bard plays", LineTone::Neutral);
+                        }
+                        if (mcb.durationSec > 0.0f) {
+                            e.hasTimer = true;
+                            e.isStartKnown = true;
+                            e.isEstimate = mcb.isEstimate;
+                            e.durationSec = mcb.durationSec;
+                            e.remainingSec = max(0.0f, chrono::duration<float>(mcb.expiresAt - now).count());
+                            e.elapsedSec = max(0.0f, chrono::duration<float>(now - mcb.startedAt).count());
+                        }
+                    }
                 }
 
                 m_entries.push_back(move(e));
@@ -5532,13 +5928,115 @@ namespace kanan {
     }
 
     void BuffIndicators::onFrame() {
+        auto pruneStaleRestorationOverhead = [&]() {
+            if (!m_hasRestorationWork.load(memory_order_acquire) &&
+                !m_hasMusicOverheadWork.load(memory_order_acquire))
+            {
+                return;
+            }
+            static DWORD s_lastRestPrune = 0;
+            const DWORD nowTick = GetTickCount();
+            if (s_lastRestPrune != 0 && (nowTick - s_lastRestPrune) < 5000u) {
+                return;
+            }
+            s_lastRestPrune = nowTick;
+            pruneStaleCustomConditions();
+
+            ground::CharacterEntry liveChars[256]{};
+            const int liveCount = ground::listCharacters(liveChars, 256);
+            unordered_set<uintptr_t> liveEntries;
+            liveEntries.reserve(static_cast<size_t>(liveCount) + 1u);
+            for (int i = 0; i < liveCount; ++i) {
+                if (auto re = reinterpret_cast<uintptr_t>(readPtrSafe(liveChars[i].character, characterRenderEntryOffset)); re != 0) {
+                    liveEntries.insert(re);
+                }
+            }
+            if (auto local = ground::localCharacter(); local != nullptr) {
+                if (auto re = reinterpret_cast<uintptr_t>(readPtrSafe(local, characterRenderEntryOffset)); re != 0) {
+                    liveEntries.insert(re);
+                }
+            }
+
+            scoped_lock<mutex> _{ m_restorationOverheadMutex };
+            for (auto it = m_restorationOverheadShown.begin(); it != m_restorationOverheadShown.end(); ) {
+                if (liveEntries.count(*it) == 0) {
+                    it = m_restorationOverheadShown.erase(it);
+                }
+                else {
+                    ++it;
+                }
+            }
+            if (m_restorationTargetIds.empty() && m_restorationOverheadShown.empty()) {
+                m_hasRestorationWork.store(false, memory_order_release);
+            }
+
+            for (auto it = m_musicOverheadShown.begin(); it != m_musicOverheadShown.end(); ) {
+                if (liveEntries.count(*it) == 0) {
+                    it = m_musicOverheadShown.erase(it);
+                }
+                else {
+                    ++it;
+                }
+            }
+            if (m_musicOverheadTargetIds.empty() && m_musicOverheadShown.empty()) {
+                m_hasMusicOverheadWork.store(false, memory_order_release);
+            }
+        };
+
         if (!m_isEnabled) {
+            // Still support standalone Restoration & Music Buff under-name icons even when the Buff Bar is off.
+            const bool needStandaloneRest = m_showRestorationOverhead || m_hasRestorationWork.load(memory_order_acquire);
+            const bool needStandaloneMusic = m_showMusicBuffOverhead || m_hasMusicOverheadWork.load(memory_order_acquire);
+            if (needStandaloneRest || needStandaloneMusic) {
+                if (ensureInit()) {
+                    const auto now = Clock::now();
+                    if (needStandaloneRest && !m_restorationBuffs.empty()) {
+                        for (auto it = m_restorationBuffs.begin(); it != m_restorationBuffs.end(); ) {
+                            float elapsed = chrono::duration<float>(now - it->start).count();
+                            void* targetChar = it->isSelf ? ground::localCharacter() : ground::findCharacter(it->targetId);
+                            bool targetDead = targetChar != nullptr && isCharacterDeadSafe(targetChar);
+                            if (elapsed >= it->durationSec || targetDead) {
+                                {
+                                    scoped_lock<mutex> _{ m_restorationOverheadMutex };
+                                    m_restorationTargetIds.erase(it->targetId);
+                                }
+                                it = m_restorationBuffs.erase(it);
+                            }
+                            else {
+                                ++it;
+                            }
+                        }
+                    }
+
+                    if (needStandaloneMusic) {
+                        auto* musicTracker = MusicBuffTracker::instance();
+                        static Clock::time_point s_lastStandaloneMusicSync{};
+                        const bool musicDirty = (musicTracker != nullptr && musicTracker->consumeDirty());
+                        if (musicDirty || s_lastStandaloneMusicSync == Clock::time_point{} ||
+                            chrono::duration<float>(now - s_lastStandaloneMusicSync).count() >= 0.1f)
+                        {
+                            s_lastStandaloneMusicSync = now;
+                            if (musicTracker != nullptr) {
+                                void* local = ground::localCharacter();
+                                const uint64_t localId = (local != nullptr) ? getObjectIdSafe(local) : 0;
+                                const bool localDead = (local != nullptr) && isCharacterDeadSafe(local);
+                                musicTracker->syncWithLocal(localId, localDead);
+                            }
+                            syncMusicOverheadTargets();
+                        }
+                    }
+
+                    pruneStaleRestorationOverhead();
+                }
+            }
             return;
         }
 
         if (!ensureInit()) {
             return;
         }
+
+        pruneStaleRestorationOverhead();
 
         const auto now = Clock::now();
         const float frameDt = m_hasPolled
@@ -5551,6 +6049,7 @@ namespace kanan {
         // without rebuilding std::strings and descriptors on every frame.
         bool needPoll = !m_hasPolled ||
             m_pollDirty.exchange(false, memory_order_acq_rel) ||
+            (MusicBuffTracker::instance() != nullptr && MusicBuffTracker::instance()->consumeDirty()) ||
             chrono::duration<float>(now - m_lastPoll).count() >= 0.05f;
 
         if (!needPoll && frameDt > 0.0f) {
@@ -6248,17 +6747,17 @@ namespace kanan {
             ImGui::SetNextItemWidth(90.0f);
             ImGui::SliderFloat("sec##BuffIndBlink", &m_blinkSeconds, 2.0f, 15.0f, "%.0f s");
         }
-        if (m_restorationCondLoaded) {
-            ImGui::Checkbox("Show Restoration icon on characters##BuffIndRestOverhead", &m_showRestorationOverhead);
-            if (ImGui::IsItemHovered()) {
-                ImGui::SetTooltip("Shows the Restoration condition icon above yourself and other players you cast Restoration on.");
-            }
-        }
         if (ImGui::Checkbox("Show own Rain Casting cloud timer##BuffIndRainCaster", &m_showRainCasterTimer)) {
             m_pollDirty.store(true, memory_order_release);
         }
         if (ImGui::IsItemHovered()) {
             ImGui::SetTooltip("Shows a countdown indicator for your active Rain Casting cloud even when you step outside its radius.");
+        }
+        if (ImGui::Checkbox("Show music buffs (Playing Instrument)##BuffIndMusic", &m_showMusicBuffs)) {
+            m_pollDirty.store(true, memory_order_release);
+        }
+        if (ImGui::IsItemHovered()) {
+            ImGui::SetTooltip("Shows music buffs received from Playing Instrument (song type, bard name, exact stat bonuses, and duration).");
         }
 
         ImGui::Separator();
@@ -6432,6 +6931,217 @@ namespace kanan {
         }
 
         ImGui::EndDisabled();
+
+        // Dedicated section for under-name character condition icons (works independently of the Buff Bar).
+        ImGui::Spacing();
+        ImGui::Separator();
+        ImGui::Spacing();
+
+        if (!m_isInitialized) {
+            ensureInit();
+        }
+
+        const bool medAvail = MeditationTint::isConditionLoaded();
+        const bool ccAvail = ChainCylinderTint::isConditionLoaded();
+        const bool restAvail = m_restorationCondLoaded;
+        const bool musicAvail = m_musicBuffCondLoaded;
+
+        bool medOn = medAvail && MeditationTint::isConditionShown();
+        bool ccOn = ccAvail && ChainCylinderTint::isConditionShown();
+        bool restOn = restAvail && m_showRestorationOverhead;
+        bool musicOn = musicAvail && m_showMusicBuffOverhead;
+
+        const int totalIcons = (medAvail ? 1 : 0) + (ccAvail ? 1 : 0) + (restAvail ? 1 : 0) + (musicAvail ? 1 : 0);
+        const int activeIcons = (medOn ? 1 : 0) + (ccOn ? 1 : 0) + (restOn ? 1 : 0) + (musicOn ? 1 : 0);
+
+        char charIconHdr[96]{};
+        if (totalIcons > 0) {
+            snprintf(charIconHdr, sizeof(charIconHdr), "Character Icons (Under Name)  [%d / %d ON]###BuffIndCharIcons",
+                activeIcons, totalIcons);
+        }
+        else {
+            snprintf(charIconHdr, sizeof(charIconHdr), "Character Icons (Under Name)###BuffIndCharIcons");
+        }
+
+        if (ImGui::CollapsingHeader(charIconHdr, ImGuiTreeNodeFlags_DefaultOpen)) {
+            ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+            ImGui::TextWrapped("Shows extra status icons under player names alongside normal game conditions. Works even if the Buff Bar above is disabled.");
+            ImGui::PopStyleColor();
+
+            if (totalIcons == 0) {
+                ImGui::TextDisabled("Character icons become available once loaded into the game.");
+            }
+            else {
+                ImGui::Spacing();
+                if (ImGui::SmallButton("Enable All##BuffIndCharIconsAllOn")) {
+                    if (medAvail) MeditationTint::setConditionShown(true);
+                    if (ccAvail) ChainCylinderTint::setConditionShown(true);
+                    if (restAvail) {
+                        m_showRestorationOverhead = true;
+                        m_hasRestorationWork.store(true, memory_order_release);
+                    }
+                    if (musicAvail) {
+                        m_showMusicBuffOverhead = true;
+                        syncMusicOverheadTargets();
+                        m_hasMusicOverheadWork.store(true, memory_order_release);
+                    }
+                    medOn = medAvail;
+                    ccOn = ccAvail;
+                    restOn = restAvail;
+                    musicOn = musicAvail;
+                }
+                ImGui::SameLine();
+                if (ImGui::SmallButton("Disable All##BuffIndCharIconsAllOff")) {
+                    if (medAvail) MeditationTint::setConditionShown(false);
+                    if (ccAvail) ChainCylinderTint::setConditionShown(false);
+                    if (restAvail) {
+                        m_showRestorationOverhead = false;
+                        m_hasRestorationWork.store(true, memory_order_release);
+                    }
+                    if (musicAvail) {
+                        m_showMusicBuffOverhead = false;
+                        syncMusicOverheadTargets();
+                        m_hasMusicOverheadWork.store(true, memory_order_release);
+                    }
+                    medOn = false;
+                    ccOn = false;
+                    restOn = false;
+                    musicOn = false;
+                }
+
+                ImGui::Spacing();
+
+                auto drawCharIconCard = [&](const char* id, const char* title, const char* subtitle,
+                    const string& sheetPath, uint32_t cellX, uint32_t cellY, const char* fbTag,
+                    bool& value, bool available) -> bool
+                {
+                    if (!available) {
+                        return false;
+                    }
+
+                    const float availW = ImGui::GetContentRegionAvail().x;
+                    const float cardW = max(180.0f, availW);
+                    const float lineH = ImGui::GetTextLineHeight();
+                    const float fontSz = ImGui::GetFontSize();
+                    ImFont* font = ImGui::GetFont();
+                    const float iconSz = 26.0f;
+                    const float padX = 10.0f;
+                    const float padY = 8.0f;
+                    const float pillW = max(44.0f, ImGui::CalcTextSize("OFF").x + 18.0f);
+                    const float pillH = max(20.0f, lineH + 4.0f);
+                    const float textLeftOff = padX + iconSz + 10.0f;
+                    const float textMaxW = max(80.0f, cardW - textLeftOff - pillW - padX - 10.0f);
+                    const float subH = ImGui::CalcTextSize(subtitle, nullptr, false, textMaxW).y;
+                    const float cardH = max(iconSz + padY * 2.0f, lineH + 3.0f + subH + padY * 2.0f);
+
+                    ImVec2 pos = ImGui::GetCursorScreenPos();
+                    ImVec2 pMax(pos.x + cardW, pos.y + cardH);
+
+                    ImGui::PushID(id);
+                    bool clicked = ImGui::InvisibleButton("##CharIconCard", ImVec2(cardW, cardH));
+                    bool hovered = ImGui::IsItemHovered();
+                    if (clicked) {
+                        value = !value;
+                    }
+
+                    auto* dl = ImGui::GetWindowDrawList();
+                    const ImU32 bgCol = value
+                        ? (hovered ? IM_COL32(34, 62, 50, 225) : IM_COL32(28, 52, 42, 200))
+                        : (hovered ? IM_COL32(46, 52, 66, 210) : IM_COL32(32, 36, 46, 185));
+                    const ImU32 borderCol = value
+                        ? (hovered ? IM_COL32(95, 215, 145, 240) : IM_COL32(66, 175, 118, 185))
+                        : (hovered ? IM_COL32(120, 140, 175, 185) : IM_COL32(72, 82, 102, 130));
+
+                    dl->AddRectFilled(pos, pMax, bgCol, 6.0f);
+                    dl->AddRect(pos, pMax, borderCol, 6.0f, 0, 1.0f);
+
+                    // Left: live in-game skill icon (26x26) or crisp fallback badge.
+                    const ImVec2 icoMin(pos.x + padX, pos.y + (cardH - iconSz) * 0.5f);
+                    const ImVec2 icoMax(icoMin.x + iconSz, icoMin.y + iconSz);
+                    dl->AddRectFilled(icoMin, icoMax, IM_COL32(18, 22, 30, 220), 4.0f);
+
+                    bool drewIcon = false;
+                    if (!sheetPath.empty()) {
+                        if (auto* sheet = getIconSheet(sheetPath); sheet != nullptr && sheet->texture != nullptr &&
+                            sheet->width > 0 && sheet->height > 0)
+                        {
+                            float u0 = (float)(cellX * 32u) / (float)sheet->width;
+                            float v0 = (float)(cellY * 32u) / (float)sheet->height;
+                            float u1 = (float)((cellX + 1u) * 32u) / (float)sheet->width;
+                            float v1 = (float)((cellY + 1u) * 32u) / (float)sheet->height;
+                            dl->AddImage((ImTextureID)sheet->texture, icoMin, icoMax, ImVec2(u0, v0), ImVec2(u1, v1),
+                                value ? IM_COL32(255, 255, 255, 255) : IM_COL32(175, 180, 192, 200));
+                            drewIcon = true;
+                        }
+                    }
+                    if (!drewIcon) {
+                        ImVec2 ts = ImGui::CalcTextSize(fbTag);
+                        dl->AddText(ImVec2(icoMin.x + (iconSz - ts.x) * 0.5f, icoMin.y + (iconSz - ts.y) * 0.5f),
+                            IM_COL32(220, 225, 235, 230), fbTag);
+                    }
+                    dl->AddRect(icoMin, icoMax, value ? IM_COL32(95, 215, 145, 200) : IM_COL32(90, 100, 120, 140), 4.0f);
+
+                    // Center: title + wrapped subtitle.
+                    const float tx = pos.x + textLeftOff;
+                    const float ty = pos.y + padY;
+                    dl->AddText(font, fontSz, ImVec2(tx, ty),
+                        value ? IM_COL32(242, 248, 245, 255) : IM_COL32(195, 202, 215, 225), title);
+                    dl->AddText(font, fontSz, ImVec2(tx, ty + lineH + 3.0f),
+                        value ? IM_COL32(180, 215, 195, 235) : IM_COL32(138, 146, 162, 210),
+                        subtitle, nullptr, textMaxW);
+
+                    // Right: ON / OFF status pill.
+                    const ImVec2 pillMin(pMax.x - padX - pillW, pos.y + (cardH - pillH) * 0.5f);
+                    const ImVec2 pillMax(pillMin.x + pillW, pillMin.y + pillH);
+                    dl->AddRectFilled(pillMin, pillMax,
+                        value ? IM_COL32(46, 168, 102, 235) : IM_COL32(62, 68, 82, 200), pillH * 0.5f);
+                    const char* pillTxt = value ? "ON" : "OFF";
+                    ImVec2 pts = ImGui::CalcTextSize(pillTxt);
+                    dl->AddText(ImVec2(pillMin.x + (pillW - pts.x) * 0.5f, pillMin.y + (pillH - pts.y) * 0.5f),
+                        value ? IM_COL32(255, 255, 255, 255) : IM_COL32(175, 182, 196, 220), pillTxt);
+
+                    ImGui::PopID();
+                    ImGui::Dummy(ImVec2(0.0f, 3.0f));
+                    return clicked;
+                };
+
+                static const string kMedSheet = "data/gfx/image/gui_icon_skill_000.dds";
+                static const string kCcSheet = "data/gfx/image/gui_icon_skill_001.dds";
+                static const string kRestSheet = "data/gfx/image/gui_icon_skill_002.dds";
+
+                if (drawCharIconCard("MedIcon", "Meditation",
+                    "Shows under character names while meditating.",
+                    kMedSheet, 7, 2, "MD", medOn, medAvail))
+                {
+                    MeditationTint::setConditionShown(medOn);
+                }
+
+                if (drawCharIconCard("CCIcon", "Chain Cylinder",
+                    "Shows under character names while Chain Cylinder is active.",
+                    kCcSheet, 4, 12, "CC", ccOn, ccAvail))
+                {
+                    ChainCylinderTint::setConditionShown(ccOn);
+                }
+
+                if (drawCharIconCard("RestIcon", "Restoration",
+                    "Shows under yourself and allies you cast Restoration on.",
+                    kRestSheet, 2, 6, "RS", restOn, restAvail))
+                {
+                    m_showRestorationOverhead = restOn;
+                    m_hasRestorationWork.store(true, memory_order_release);
+                }
+
+                if (drawCharIconCard("MusicIcon", "Music Buff",
+                    "Shows under character names while receiving a Bard's Song music buff.",
+                    kMedSheet, 4, 0, "MB", musicOn, musicAvail))
+                {
+                    m_showMusicBuffOverhead = musicOn;
+                    syncMusicOverheadTargets();
+                    m_hasMusicOverheadWork.store(true, memory_order_release);
+                }
+            }
+        }
+
         ImGui::Dummy(ImVec2{ 0.0f, 4.0f });
         ImGui::TreePop();
     }
@@ -6443,7 +7153,9 @@ namespace kanan {
         m_blinkExpiring = cfg.get<bool>("BuffIndicators.BlinkExpiring").value_or(true);
         m_blinkSeconds = clamp(cfg.get<float>("BuffIndicators.BlinkSeconds").value_or(5.0f), 2.0f, 15.0f);
         m_showRestorationOverhead = cfg.get<bool>("BuffIndicators.ShowRestorationOverhead").value_or(true);
+        m_showMusicBuffOverhead = cfg.get<bool>("BuffIndicators.ShowMusicBuffOverhead").value_or(true);
         m_showRainCasterTimer = cfg.get<bool>("BuffIndicators.ShowRainCasterTimer").value_or(true);
+        m_showMusicBuffs = cfg.get<bool>("BuffIndicators.ShowMusicBuffs").value_or(true);
 
         m_showCombatBuffs = cfg.get<bool>("BuffIndicators.ShowCombatBuffs").value_or(true);
         m_showToggles = cfg.get<bool>("BuffIndicators.ShowToggles").value_or(true);
@@ -6480,7 +7192,9 @@ namespace kanan {
         cfg.set<bool>("BuffIndicators.BlinkExpiring", m_blinkExpiring);
         cfg.set<float>("BuffIndicators.BlinkSeconds", m_blinkSeconds);
         cfg.set<bool>("BuffIndicators.ShowRestorationOverhead", m_showRestorationOverhead);
+        cfg.set<bool>("BuffIndicators.ShowMusicBuffOverhead", m_showMusicBuffOverhead);
         cfg.set<bool>("BuffIndicators.ShowRainCasterTimer", m_showRainCasterTimer);
+        cfg.set<bool>("BuffIndicators.ShowMusicBuffs", m_showMusicBuffs);
 
         cfg.set<bool>("BuffIndicators.ShowCombatBuffs", m_showCombatBuffs);
         cfg.set<bool>("BuffIndicators.ShowToggles", m_showToggles);
