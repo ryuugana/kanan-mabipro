@@ -75,6 +75,7 @@
 #include "HailstormCharges.hpp"
 #include "TargetProps.hpp"
 #include "TimeAlarm.hpp"
+#include "UnicodeClipboard.hpp"
 #include "UserCommands.hpp"
 #include "MabiTrackers.hpp"
 #include "MabiWiki.hpp"
@@ -247,6 +248,7 @@ namespace kanan {
         addPatchMod(ui, make_unique<ShowTrueHP>());
         addPatchMod(ui, make_unique<HailstormCharges>());
         addPatchMod(combat, make_unique<TargetProps>());
+        addPatchMod(chat, make_unique<UnicodeClipboard>());
         addPatchMod(chat, make_unique<UserCommands>());
 
         for (auto& categories : m_patchMods) {

@@ -969,6 +969,7 @@ namespace kanan {
         cfg.set<bool>("ShowUnknownSkillRequirements.Enabled", true);
         cfg.set<bool>("ShowUnknownTitles.Enabled", true);
         cfg.set<bool>("ShowUnknownUpgrades.Enabled", true);
+        cfg.set<bool>("UnicodeClipboard.Enabled", true);
         cfg.set<bool>("MiddleClickCameraFix.Enabled", true);
 
 

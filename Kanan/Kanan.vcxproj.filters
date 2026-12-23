@@ -300,6 +300,9 @@
     <ClCompile Include="UserCommands.cpp">
       <Filter>Source Files\Mods</Filter>
     </ClCompile>
+    <ClCompile Include="UnicodeClipboard.cpp">
+      <Filter>Source Files\Mods</Filter>
+    </ClCompile>
     <ClCompile Include="MiddleClickCameraFix.cpp">
       <Filter>Source Files\Mods</Filter>
     </ClCompile>
@@ -675,6 +678,9 @@
       <Filter>Header Files\Mods</Filter>
     </ClInclude>
     <ClInclude Include="UserCommands.hpp">
+      <Filter>Header Files\Mods</Filter>
+    </ClInclude>
+    <ClInclude Include="UnicodeClipboard.hpp">
       <Filter>Header Files\Mods</Filter>
     </ClInclude>
     <ClInclude Include="MiddleClickCameraFix.hpp">
