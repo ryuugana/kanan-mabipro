@@ -38,6 +38,20 @@ namespace kanan {
         bool handleMessengerReceive(void* clientSelf, const void* buf, unsigned long size);
         void* onMessengerDestroyed(void* clientSelf, unsigned int flags);
 
+        // 12-byte ABI-compatible representation of mint::CMessage passed by value on x86.
+        struct RawCMessage {
+            uint32_t w0;
+            uint32_t w1;
+            uint32_t w2;
+        };
+
+        // Called by our outgoing send hooks on CGameClient::Send and CMessengerClient::Send.
+        bool handleGameClientSend(void* clientSelf, RawCMessage msg);
+        bool handleMessengerClientSend(void* clientSelf, RawCMessage msg);
+
+        // Handles .tr <args> chat command and returns the local status message to display.
+        std::wstring handleTranslateCommand(const std::wstring& args);
+
     private:
         enum class Provider : int {
             Auto = 0,           // Google (gtx -> clients5) with 429 backoff + MyMemory fallback
@@ -51,11 +65,19 @@ namespace kanan {
         struct PendingJob {
             bool isTest = false;
             bool isModelRefresh = false; // Background refresh of Ollama / LM Studio model list
-            bool isMessenger = false; // True for CMessengerClient packets (50026 Friend, 50031/50065 Guild)
+            bool isMessenger = false; // True for CMessengerClient packets (50026 Friend, 50031/50065 Guild, or outgoing 50024/50030/50064)
+            bool isOutgoing = false;  // True for outgoing player chat awaiting translation before send
             void* messengerClient = nullptr;
+            void* outgoingClient = nullptr;
             std::vector<unsigned char> rawPacket;
             int op = 0;
             unsigned int textElementIndex = 0;
+            uint64_t outgoingReceiverId = 0;
+            uint8_t outgoingNormalFlag = 0;
+            uint64_t outgoingSessionId = 0;
+            std::wstring outgoingWhisperTarget;
+            std::string outgoingLeadingPrefix;
+            bool outgoingEcho = false;
             std::string originalText;
             std::string sourceLang;
             std::string targetLang;
@@ -158,8 +180,18 @@ namespace kanan {
         void enqueuePacketDelivery(std::vector<unsigned char> packet,
             bool isMessenger, void* messengerClient);
         void installMessengerHook();
+        void installOutgoingHooks();
+        void resolveRuntimeApis();
         void ensureMessengerDtorHook(void* clientSelf);
         void drainMessengerReplayQueue();
+        void drainOutgoingReplayQueue();
+        bool handleOutgoingSend(bool isMessenger, void* clientSelf, RawCMessage msg);
+        bool sendRebuiltOutgoingMessage(bool isMessenger, void* clientSelf, int op, uint64_t receiverId,
+            uint8_t normalFlag, uint64_t sessionId, const std::wstring& whisperTarget,
+            const std::string& utf8Text);
+        void printLocalChat(const std::wstring& message) const;
+        void recordRecentOutgoingTranslation(const std::string& fullSentUtf8, const std::string& bodyUtf8);
+        bool consumeRecentOutgoingEcho(const std::string& incomingUtf8, bool isOwnSender, bool hasSenderIdentity);
         bool buildRewrittenPacket(const std::vector<unsigned char>& rawPacket, unsigned int textIndex,
             const std::string& newUtf8, std::vector<unsigned char>& outPacket);
         void refreshLocalCharacterName();
@@ -178,9 +210,15 @@ namespace kanan {
         bool m_srcChineseSimp = true;
         bool m_srcChineseTrad = true;
         bool m_srcEnglish = true;
+        bool m_srcOtherLanguages = true;
         bool m_skipOwnMessages = true;
         bool m_showLangTag = true;
         bool m_keepOriginal = false;
+
+        // Outgoing translation settings (OFF by default)
+        bool m_outgoingEnabled = false;
+        int m_outgoingLangIndex = 0;
+        bool m_outgoingEcho = false;
 
         // Optional power-user provider settings (stored in config.txt)
         char m_deeplKeyBuf[256]{};
@@ -189,6 +227,16 @@ namespace kanan {
         char m_localAiKeyBuf[256]{};
         char m_libreUrlBuf[256]{};
         char m_libreKeyBuf[256]{};
+
+        // Recently sent outgoing translations (prevents double-translating our own echoed messages
+        // even when "Skip my own messages" is unchecked). Bounded to 32 entries, 15s TTL.
+        struct RecentOutgoingEntry {
+            std::string fullText;
+            std::string bodyText;
+            std::chrono::steady_clock::time_point sentAt{};
+        };
+        std::mutex m_recentOutgoingMutex;
+        std::deque<RecentOutgoingEntry> m_recentOutgoingSent;
 
         // Cached local character name (updated safely on main thread in onWindow)
         std::mutex m_localNameMutex;
@@ -216,6 +264,7 @@ namespace kanan {
         std::string m_lastStatus{ "Ready (no setup required)" };
         std::string m_testResult;
         std::atomic<uint32_t> m_translatedCount{ 0 };
+        std::atomic<uint32_t> m_outgoingTranslatedCount{ 0 };
         std::atomic<uint32_t> m_errorCount{ 0 };
 
         // Discovered Local AI models (Ollama /api/tags + /api/ps, or OpenAI /v1/models)
@@ -229,6 +278,9 @@ namespace kanan {
         // Messenger socket hook (Friend Chat 50026 + Guild Chat 50031 / 50065)
         std::unique_ptr<FunctionHook> m_messengerRecvHook;
         std::unique_ptr<FunctionHook> m_messengerDtorHook;
+        std::unique_ptr<FunctionHook> m_gameSendHook;
+        std::unique_ptr<FunctionHook> m_messengerSendHook;
+        bool m_runtimeApisReady = false;
         void* m_activeMessengerClient = nullptr;
         bool m_inMessengerReplay = false;
         struct MessengerReplay {
@@ -237,6 +289,24 @@ namespace kanan {
         };
         std::mutex m_messengerReplayMutex;
         std::deque<MessengerReplay> m_messengerReplayQueue;
+
+        struct OutgoingReplay {
+            bool isMessenger = false;
+            void* clientSelf = nullptr;
+            int op = 0;
+            uint64_t receiverId = 0;
+            uint8_t normalFlag = 0;
+            uint64_t sessionId = 0;
+            std::wstring whisperTarget;
+            std::string finalUtf8;
+            std::string originalUtf8;
+            std::string targetLang;
+            bool wasTranslated = false;
+            bool echo = false;
+            std::string errorMsg;
+        };
+        std::mutex m_outgoingReplayMutex;
+        std::deque<OutgoingReplay> m_outgoingReplayQueue;
 
         // Persistent WinHTTP handles & circuit-breaker health state (owned exclusively by m_worker)
         void* m_hSession = nullptr;
