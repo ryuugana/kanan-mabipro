@@ -56,6 +56,7 @@
 #include "FarDiceThrow.hpp"
 #include "ItemSplitQuantity.hpp"
 #include "LargeClockText.hpp"
+#include "MiddleClickCameraFix.hpp"
 #include "ModifyFontSize.hpp"
 #include "ModifyRenderDistance.hpp"
 #include "NameColoring.hpp"
@@ -228,6 +229,7 @@ namespace kanan {
             "Mirage Missile, or Crash Shot).");
         addPatchMod(graphics, make_unique<DisableFlashyDyes>());
         addPatchMod(graphics, make_unique<DisableNighttime>());
+        addPatchMod(graphics, make_unique<MiddleClickCameraFix>());
         addPatchMod(ui, make_unique<DisableUndergroundMazeFog>());
         addPatchMod(ui, make_unique<DisplayNamesFar>());
         addPatchMod(graphics, make_unique<BiggerLRodLights>(), "",
