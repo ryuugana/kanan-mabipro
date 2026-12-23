@@ -1,5 +1,8 @@
 #include <algorithm>
+#include <cctype>
+#include <cstring>
 #include <cwctype>
+#include <mutex>
 #include <sstream>
 #include <vector>
 
@@ -33,6 +36,32 @@ namespace kanan {
 
     static UserCommands* g_userCommands{ nullptr };
     static function<int()> g_combatSwapQuery{};
+    static function<wstring(const wstring&)> g_translateCommandHandler{};
+    static mutex g_prefixMutex{};
+    static string g_commandPrefix{ "." };
+
+    // Keep 1..4 printable ASCII non-space chars, starting with a non-alphanumeric symbol
+    // so normal words/numbers are never eaten as commands. Falls back to "." if empty/invalid.
+    static string sanitizeCommandPrefix(const string& raw) {
+        string cleaned;
+        cleaned.reserve(4);
+        for (unsigned char c : raw) {
+            if (c >= 0x21 && c <= 0x7E) {
+                cleaned.push_back(static_cast<char>(c));
+                if (cleaned.size() == 4) {
+                    break;
+                }
+            }
+        }
+        if (cleaned.empty() || isalnum(static_cast<unsigned char>(cleaned[0]))) {
+            return ".";
+        }
+        return cleaned;
+    }
+
+    static bool isGameReservedPrefix(const string& pfx) {
+        return pfx == "/" || pfx == "!" || pfx == ">";
+    }
 
     // core::stdapi_GetGlobalTime: the server's clock in milliseconds, as the client keeps it.
     using GetGlobalTimeFn = uint64_t(__cdecl*)();
@@ -325,6 +354,7 @@ namespace kanan {
         : PatchMod{ "Chat Commands", "Adds chat commands such as .help and .ping." },
         m_enabled{ false },
         m_isAvailable{ false },
+        m_prefixBuf{ '.', '\0' },
         m_patch{},
         m_filterPatch{}
     {
@@ -417,6 +447,12 @@ namespace kanan {
     }
 
     UserCommands::~UserCommands() {
+        if (m_filterPatch.address != 0) {
+            undoPatch(m_filterPatch);
+        }
+        if (m_patch.address != 0) {
+            undoPatch(m_patch);
+        }
         if (g_userCommands == this) {
             g_userCommands = nullptr;
         }
@@ -424,6 +460,33 @@ namespace kanan {
 
     void UserCommands::setCombatSwapQuery(function<int()> query) {
         g_combatSwapQuery = move(query);
+    }
+
+    void UserCommands::setTranslateCommandHandler(function<wstring(const wstring&)> handler) {
+        g_translateCommandHandler = move(handler);
+    }
+
+    string UserCommands::getPrefix() {
+        lock_guard<mutex> lock(g_prefixMutex);
+        return g_commandPrefix.empty() ? string(".") : g_commandPrefix;
+    }
+
+    wstring UserCommands::getWidePrefix() {
+        string pfx = getPrefix();
+        wstring out;
+        out.reserve(pfx.size());
+        for (unsigned char c : pfx) {
+            out.push_back(static_cast<wchar_t>(c));
+        }
+        return out;
+    }
+
+    void UserCommands::syncPrefixFromBuf() {
+        string sanitized = sanitizeCommandPrefix(string(m_prefixBuf.data()));
+        {
+            lock_guard<mutex> lock(g_prefixMutex);
+            g_commandPrefix = sanitized;
+        }
     }
 
     void UserCommands::printToChat(const wstring& message) {
@@ -448,12 +511,22 @@ namespace kanan {
     }
 
     bool UserCommands::onChatInput(const wchar_t* message) {
-        if (!m_enabled || message == nullptr || message[0] != L'.') {
+        if (!m_enabled || message == nullptr) {
             return false;
         }
 
-        // The command is the word after the dot; anything else is a normal chat message.
-        wstring text{ message + 1 };
+        const wstring pfx = getWidePrefix();
+        if (pfx.empty()) {
+            return false;
+        }
+
+        const size_t msgLen = wcslen(message);
+        if (msgLen <= pfx.size() || wcsncmp(message, pfx.c_str(), pfx.size()) != 0) {
+            return false;
+        }
+
+        // The command is the word after the prefix; anything else is a normal chat message.
+        wstring text{ message + pfx.size() };
         auto end = text.find(L' ');
         auto command = text.substr(0, end);
 
@@ -465,17 +538,30 @@ namespace kanan {
 
         if (command == L"help" || command == L"h") {
             printToChat(
-                L"Available commands:\n"
-                L".help .h - shows the available commands\n"
-                L".ping .p - answers 'pong'\n"
-                L".swap .s - tells which skill the combat attack is swapped to\n"
-                L".price .rua .fleta .tarlach - where they are and how long until that changes\n"
-                L".sm - today's shadow missions in Taillteann and Tara\n"
-                L".weather - the weather where you are and what comes next\n"
-                L".tracker - opens the Erinn Tracker in your browser: the weather everywhere, where the moon gates lead, and when Price, Rua, Fleta and Tarlach are where\n"
-                L".wiki - opens the Mabinogi Wiki in your browser (MabiWiki_Standalone.html in your Mabinogi folder)\n"
-                L".sim - opens the 3D Character Simulator in your browser (MabiCharSim_Standalone.html)"
+                L"Available commands:\n" +
+                pfx + L"help " + pfx + L"h - shows the available commands\n" +
+                pfx + L"ping " + pfx + L"p - answers 'pong'\n" +
+                pfx + L"swap " + pfx + L"s - tells which skill the combat attack is swapped to\n" +
+                pfx + L"price " + pfx + L"rua " + pfx + L"fleta " + pfx + L"tarlach - where they are and how long until that changes\n" +
+                pfx + L"sm - today's shadow missions in Taillteann and Tara\n" +
+                pfx + L"weather - the weather where you are and what comes next\n" +
+                pfx + L"tracker - opens the Erinn Tracker in your browser: the weather everywhere, where the moon gates lead, and when Price, Rua, Fleta and Tarlach are where\n" +
+                pfx + L"wiki - opens the Mabinogi Wiki in your browser (MabiWiki_Standalone.html in your Mabinogi folder)\n" +
+                pfx + L"sim - opens the 3D Character Simulator in your browser (MabiCharSim_Standalone.html)\n" +
+                pfx + L"tr - outgoing chat translation (" + pfx + L"tr <lang>, " + pfx + L"tr on, " + pfx + L"tr off, " + pfx + L"tr reset)"
             );
+        }
+        else if (command == L"tr") {
+            if (!g_translateCommandHandler) {
+                printToChat(L"Chat Translator is not available.");
+            }
+            else {
+                wstring args = (end == wstring::npos) ? wstring{} : text.substr(end + 1);
+                auto reply = g_translateCommandHandler(args);
+                if (!reply.empty()) {
+                    printToChat(reply);
+                }
+            }
         }
         else if (command == L"sim") {
             auto sim = MabiCharSim::instance();
@@ -554,7 +640,7 @@ namespace kanan {
                 auto where = weather.place.empty() ? wstring{ L" here" } : L" in " + weather.place;
 
                 printToChat(nowThen(NOW[weather.now] + where, weather.untilNext, THEN[weather.next], weather.nextLength) +
-                    (weather.mayDiffer ? L" Part of this may differ for other players and the game servers (see .tracker)." : L""));
+                    (weather.mayDiffer ? (L" Part of this may differ for other players and the game servers (see " + pfx + L"tracker).") : L""));
             }
         }
         else if (command == L"sm") {
@@ -620,7 +706,7 @@ namespace kanan {
             printToChat(L"Kanan applies setting changes right away. Open the Kanan window to change them.");
         }
         else {
-            printToChat(L"Invalid command. Type .help for the available commands.");
+            printToChat(L"Invalid command. Type " + pfx + L"help for the available commands.");
         }
 
         return true;
@@ -654,22 +740,64 @@ namespace kanan {
             return;
         }
 
+        const string activePfx = getPrefix();
+
         if (ImGui::Checkbox("Chat Commands", &m_enabled)) {
             apply();
         }
 
         if (ImGui::IsItemHovered()) {
-            ImGui::SetTooltip("Type these in chat (they are not sent to other players):\n.help - list of commands\n.ping - answers pong\n.swap - which skill the combat attack is swapped to\n"
-                ".price .rua .fleta .tarlach - where they are and how long until that changes\n"
-                ".sm - today's shadow missions in Taillteann and Tara\n"
-                ".weather - the weather where you are and what comes next\n"
-                ".tracker - opens the Erinn Tracker: the weather everywhere, moon gates, and NPC schedules\n"
-                ".wiki - opens the Mabinogi Wiki (MabiWiki_Standalone.html in your Mabinogi folder)");
+            string tip =
+                "Type these in chat (they are not sent to other players):\n" +
+                activePfx + "help - list of commands\n" +
+                activePfx + "ping - answers pong\n" +
+                activePfx + "swap - which skill the combat attack is swapped to\n" +
+                activePfx + "price " + activePfx + "rua " + activePfx + "fleta " + activePfx + "tarlach - where they are and how long until that changes\n" +
+                activePfx + "sm - today's shadow missions in Taillteann and Tara\n" +
+                activePfx + "weather - the weather where you are and what comes next\n" +
+                activePfx + "tracker - opens the Erinn Tracker: the weather everywhere, moon gates, and NPC schedules\n" +
+                activePfx + "wiki - opens the Mabinogi Wiki (MabiWiki_Standalone.html in your Mabinogi folder)\n" +
+                activePfx + "tr - outgoing chat translation (" + activePfx + "tr <lang>, " + activePfx + "tr off, " + activePfx + "tr reset)";
+            ImGui::SetTooltip("%s", tip.c_str());
+        }
+
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextDisabled("Prefix:");
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(48.0f);
+        if (ImGui::InputText("##UserCmdPrefix", m_prefixBuf.data(), 5, ImGuiInputTextFlags_CharsNoBlank)) {
+            syncPrefixFromBuf();
+        }
+        if (ImGui::IsItemDeactivatedAfterEdit()) {
+            string sanitized = sanitizeCommandPrefix(string(m_prefixBuf.data()));
+            strncpy_s(m_prefixBuf.data(), m_prefixBuf.size(), sanitized.c_str(), _TRUNCATE);
+            syncPrefixFromBuf();
+        }
+        if (ImGui::IsItemHovered()) {
+            ImGui::SetTooltip("Symbol prefix for all Kanan chat commands (default: .).\n"
+                "1-4 symbols (e.g. . , ; ? @ # ~ ..). Applies to %shelp, %str, etc.\n"
+                "Avoid / (game commands), ! (global chat), and > (server commands).",
+                activePfx.c_str(), activePfx.c_str());
+        }
+        if (activePfx != ".") {
+            ImGui::SameLine();
+            if (ImGui::SmallButton("Reset##UserCmdPfxReset")) {
+                strncpy_s(m_prefixBuf.data(), m_prefixBuf.size(), ".", _TRUNCATE);
+                syncPrefixFromBuf();
+            }
+        }
+        if (isGameReservedPrefix(activePfx)) {
+            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.78f, 0.30f, 1.0f));
+            ImGui::TextWrapped("Note: '%s' is also used by Mabinogi/MabiPro.", activePfx.c_str());
+            ImGui::PopStyleColor();
         }
     }
 
     void UserCommands::onConfigLoad(const Config& cfg) {
         m_enabled = cfg.get<bool>("UserCommands.Enabled").value_or(false);
+        string pfx = sanitizeCommandPrefix(cfg.get("UserCommands.Prefix").value_or("."));
+        strncpy_s(m_prefixBuf.data(), m_prefixBuf.size(), pfx.c_str(), _TRUNCATE);
+        syncPrefixFromBuf();
 
         if (m_enabled) {
             apply();
@@ -678,5 +806,7 @@ namespace kanan {
 
     void UserCommands::onConfigSave(Config& cfg) {
         cfg.set<bool>("UserCommands.Enabled", m_enabled);
+        string pfx = sanitizeCommandPrefix(string(m_prefixBuf.data()));
+        cfg.set("UserCommands.Prefix", pfx);
     }
 }
