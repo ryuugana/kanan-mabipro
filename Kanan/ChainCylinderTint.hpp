@@ -33,6 +33,10 @@ namespace kanan {
         void onConfigLoad(const Config& cfg) override;
         void onConfigSave(Config& cfg) override;
 
+        static bool isConditionLoaded();
+        static bool isConditionShown();
+        static void setConditionShown(bool show);
+
     private:
         struct CharacterColor {
             // Color the client last asked for, restored when the tint lifts.
