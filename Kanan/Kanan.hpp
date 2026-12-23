@@ -2,7 +2,9 @@
 
 #include <atomic>
 #include <memory>
+#include <set>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include <Windows.h>
@@ -97,6 +99,75 @@ namespace kanan {
         // opened once it's cleared).
         char m_search[128]{};
         bool m_wasSearching{};
+
+        // Modern UI layout & theme state (persisted in config.txt)
+        enum class UITheme : int {
+            SlateBlue = 0,
+            ErinnGold = 1,
+            Classic = 2
+        };
+
+        enum class ModStatus {
+            Unknown,
+            Disabled,
+            Enabled
+        };
+
+        enum class SidebarView {
+            AllMods,
+            EnabledMods,
+            Favorites,
+            Section,
+            Settings
+        };
+
+        bool m_useModernUI{ true };
+        bool m_resizeForLayoutSwitch{ false };
+        int m_uiTheme{ static_cast<int>(UITheme::SlateBlue) };
+        int m_appliedTheme{ -1 };
+        int m_uiLanguage{ 0 };
+        int m_pendingLanguage{ 0 };
+        int m_indexedLanguage{ -1 };
+        bool m_focusSearchNextFrame{ false };
+        ULONGLONG m_lastSaveTick{ 0 };
+        SidebarView m_sidebarView{ SidebarView::Section };
+        std::string m_selectedSection{ "Interface" };
+        int m_quickFilter{ 0 }; // 0 = All, 1 = Enabled, 2 = Favorites
+        const Mods::MenuEntry* m_selectedMod{ nullptr };
+        int m_detailOpenSeq{ 0 };
+        std::set<std::string> m_favoriteMods{};
+        std::unordered_map<const Mod*, ModStatus> m_modStatusCache{};
+        bool m_statusCacheDirty{ true };
+        bool m_wasUIOpenLastFrame{ false };
+
+        // Precomputed per-menu-entry search haystacks and cached sidebar counts (zero per-frame allocs)
+        struct SectionCounts {
+            int total = 0;
+            int enabled = 0;
+        };
+        std::vector<std::string> m_menuSearchHaystacks{};
+        std::vector<int> m_menuSectionIndices{};
+        std::vector<SectionCounts> m_sectionCounts{};
+        int m_totalAvailableMods{ 0 };
+        int m_totalEnabledMods{ 0 };
+        int m_totalFavoriteMods{ 0 };
+        std::string m_cachedSearchQuery{};
+        std::vector<std::string> m_cachedSearchWords{};
+        std::vector<const Mods::MenuEntry*> m_scratchConfigs{};
+        std::vector<const Mods::MenuEntry*> m_scratchToggles{};
+
+        void applyTheme(bool force = false);
+        void setUILanguage(int lang);
+        void ensureMenuIndexBuilt();
+        void refreshModStatusCache(bool force = false);
+        void recomputeSidebarCounts();
+        ModStatus getModStatus(const Mod* mod) const;
+        bool isFavoriteMod(const std::string& name) const;
+        void toggleFavoriteMod(const std::string& name);
+
+        void drawClassicUI();
+        void drawModernUI();
+        void drawKananSettingsBody();
 
         // Keys like Insert share their virtual-key code with a numpad key when Num Lock is off
         // (Numpad 0 is Insert then), so for those the hotkeys go by DirectInput, which tells the

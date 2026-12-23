@@ -17,6 +17,8 @@ namespace kanan {
         PatchMod(std::string patchName, std::string tooltip);
 
         void onPatchUI() override;
+        bool isAvailable() const override { return !m_hasFailingPatch; }
+        int getQuickEnabledState() const override { return m_patches.empty() ? -1 : (m_isEnabled ? 1 : 0); }
 
         void onConfigLoad(const Config& cfg) override;
         void onConfigSave(Config& cfg) override;

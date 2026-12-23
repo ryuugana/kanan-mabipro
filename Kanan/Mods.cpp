@@ -222,20 +222,20 @@ namespace kanan {
         addPatchMod(convenience, make_unique<AutoMute>(), "Auto Mute", "Mutes the game's sound while it's in the background.");
 		addPatchMod(graphics, make_unique<DisableFlashy>(), "Disable Inventory Flashy",
             "Shows flashy items in your inventory and on the ground as their plain color.");
-        addPatchMod(ui, make_unique<FontStyle>(), "", "Interface text with TrueType fonts or bitmap fonts.");
+        addPatchMod(ui, make_unique<FontStyle>(), "", "Switch in-game UI text between smooth TrueType fonts and crisp classic bitmap fonts.");
         addPatchMod(combat, make_unique<DefaultRangedSwap>(), "",
-            "Uses another ranged skill in place of Ranged Attack: Magnum Shot, Arrow Revolver, Support Shot, "
-            "Mirage Missile, Crash Shot.");
+            "Replaces basic Ranged Attack with another archery skill (Magnum Shot, Arrow Revolver, Support Shot, "
+            "Mirage Missile, or Crash Shot).");
         addPatchMod(graphics, make_unique<DisableFlashyDyes>());
         addPatchMod(graphics, make_unique<DisableNighttime>());
         addPatchMod(ui, make_unique<DisableUndergroundMazeFog>());
         addPatchMod(ui, make_unique<DisplayNamesFar>());
         addPatchMod(graphics, make_unique<BiggerLRodLights>(), "",
-            "Makes the light the L-Rod gives off when it detects an artifact much bigger.");
+            "Makes the L-Rod's detection glow much larger so hidden artifacts are easier to spot.");
         addPatchMod(ui, make_unique<NameColoring>(), "", "Colors character names by type (player, NPC, pet, enemy).");
         addPatchMod(ui, make_unique<LargeClockText>(), "", "Shows the in-game clock in large text.");
         addPatchMod(fun, make_unique<FarDiceThrow>(), "", "Throw dice much farther away.");
-        addPatchMod(fun, make_unique<SelectiveNakedMode>(), "", "Keeps Face and Hair clothed while making all other equipment slots naked.");
+        addPatchMod(fun, make_unique<SelectiveNakedMode>(), "", "Hides all worn clothing and armor while keeping faces and hairstyles visible.");
         addPatchMod(ui, make_unique<ShowCombatPower>(), "", "Shows the combat power and max HP numbers next to character names.");
         addPatchMod(ui, make_unique<ShowExplorationPercent>(), "",
             "Shows your exploration level and percent in the character window.");
@@ -270,42 +270,40 @@ namespace kanan {
         addMessageMod(make_unique<AutoPlayingInstrument>(), convenience, "Auto Playing Instrument",
             "Plays instrument in a loop for training.");
         addMessageMod(make_unique<BlockSpam>(), chat, "Block Spam", "Hides spam messages from chat.");
-        addMod(make_unique<CookingOverlay>(), ui, "Cooking Overlay", "Opens a new ImGui window with a cooking overlay.");
+        addMod(make_unique<CookingOverlay>(), ui, "Cooking Overlay", "Shows an on-screen guide bar to help measure ingredients accurately while cooking.");
         addMessageMod(make_unique<DpsMeter>(), combat, "DPS Meter", "Shows your damage per second.");
         addMessageMod(make_unique<GetInfo>(), "", "", "");
         addMessageMod(make_unique<RainCloudTracker>(), "", "", "");
         addMessageMod(make_unique<NaoCounter>(), convenience, "Nao Counter", "Counts Nao Soul Stone revives.");
-        addMessageMod(make_unique<TickTimer>(), combat, "Tick Timer", "Shows the timing of the game's regeneration ticks.");
+        addMessageMod(make_unique<TickTimer>(), combat, "Tick Timer", "Shows a live countdown bar for the game's HP, MP, and Stamina recovery ticks.");
         // Keep ChatLog below ScrollingMessageToChat to log the messages
-        addMessageMod(make_unique<ChatLog>(), chat, "Chat Mods", "Includes various chat mods including a chat logger and adding time to chat.");
-        addMessageMod(make_unique<ChatTranslator>(), chat, "Chat Translator", "Automatically translates incoming player chat messages before display.");
-        addMod(make_unique<DisableNagle>(), system, "Disable Nagle", "Sends network messages right away, for less lag.");
+        addMessageMod(make_unique<ChatLog>(), chat, "Chat Mods", "Adds timestamps to chat, logs chat history to file, and routes field boss/auction notices to chat.");
+        addMessageMod(make_unique<ChatTranslator>(), chat, "Chat Translator", "Automatically translates incoming player chat and lets you translate what you type (.tr <lang>).");
+        addMod(make_unique<DisableNagle>(), system, "Disable Nagle", "Sends game packets immediately instead of batching them, reducing combat and skill lag.");
         addMod(make_unique<BorderlessWindow>(), graphics, "Borderless Window", "Runs the game in a borderless window or fullscreen window.");
-        addMessageMod(make_unique<EntityViewer>(), ui, "Entity Viewer", "Provides a window to view clothing, conditions, and other information from entities.");
-        addMod(make_unique<FieldOfView>(), graphics, "Field Of View", "Changes the camera's field of view.");
+        addMessageMod(make_unique<EntityViewer>(), ui, "Entity Viewer", "Opens a window to inspect nearby players, monsters, and NPCs (gear, buffs, stats, and colors).");
+        addMod(make_unique<FieldOfView>(), graphics, "Field Of View", "Adjusts how wide the camera sees (higher values show more of the world at once).");
         addMod(make_unique<DisplayScaling>(), graphics, "Display Scaling",
-            "Makes the game sharp instead of blurry on high resolution screens (1440p, 4K, laptops) with Windows "
-            "display scaling (DPI) above 100%.");
-        addMod(make_unique<MaxFrameRate>(), system, "Max Frame Rate", "Limits the frame rate (FPS cap), also in the background.");
+            "Keeps the game sharp instead of blurry on high-DPI monitors (1440p, 4K, laptops) using Windows display scaling.");
+        addMod(make_unique<MaxFrameRate>(), system, "Max Frame Rate", "Caps the game's frame rate (FPS), with a separate limit when the window is in the background.");
         addMod(make_unique<EntityHP>(), ui, "Entity HP", "Shows HP numbers over monsters and characters.");
         addMod(make_unique<DamageSkins>(), ui, "Damage Skins",
-            "Replaces floating combat damage numbers with customizable damage skins, crit effects, anti-overlap stacking, and custom PNG/DDS/font packs.");
+            "Customizes floating combat damage numbers with different visual styles, crit effects, and cleaner stacking.");
         addMessageMod(make_unique<FireballEffect>(), graphics, "Fireball Effect",
-            "Replaces Fireball's visual effects with live Mabinogi Fireball Effect Change Cards or the McWaffles 2nd Title (Cookie Witch's Shooting Star).");
+            "Changes Fireball's visual effects to different Mabinogi Fireball Effect Change Card styles.");
         addMod(make_unique<BuffIndicators>(), ui, "Buff Indicators",
-            "Shows active buffs, debuffs, toggles, food buffs, and potion timers in a movable, resizable icon bar.");
+            "Shows active buffs, music buffs, debuffs, toggles, food, and potion timers in a movable icon bar, plus extra status icons under player names.");
         addMod(make_unique<MeditationTint>(), ui, "Meditation Tint",
-            "Tints characters that are meditating and shows a Meditation condition icon.");
+            "Tints characters that are meditating with a custom color.");
         addMod(make_unique<ChainCylinderTint>(), ui, "Chain Cylinder Tint",
-            "Tints characters that have Chain Cylinder enabled.");
+            "Tints characters that have Chain Cylinder enabled with a custom color.");
         //addMod(make_unique<UIScale>(), ui, "UI Scale", "Makes the game's interface bigger, with sharp or smooth text.");
         //addMod(make_unique<StatusUI>());
-        addMod(make_unique<AutoSetMTU>(), system, "Auto Set MTU", "Sets your network MTU when you log in or change channels.");
+        addMod(make_unique<AutoSetMTU>(), system, "Auto Set MTU", "Automatically adjusts your Windows network packet size (MTU) on login or channel change to help reduce lag.");
         addMod(make_unique<CombatMasterySwap>(), combat, "Combat Mastery Swap",
-            "Attacking with no skill loaded loads a skill of your choice instead, like Smash.");
+            "When attacking with no skill ready, automatically loads a chosen skill (such as Smash) instead.");
         addMod(make_unique<SkillHotkey>(), combat, "Use Skills from Hotkey",
-            "Using a skill loads it and heads for your target; using it again uses it there once it's loaded. "
-            "Also Hold to Charge: hold a bolt's key to keep loading charges.");
+            "Press a skill hotkey to load and run toward your target, press again to cast, or hold a bolt key to keep charging.");
         addMod(make_unique<ShiftPetAttack>(), combat, "Shift-Click Pet Attack",
             "Shift+click an enemy to send your pet, even with a skill loaded.");
         addMod(make_unique<SkillRange>(), ranges, "Skill Range",
@@ -313,46 +311,46 @@ namespace kanan {
         addMod(make_unique<WeaponRange>(), ranges, "Weapon Range",
             "Shows how far your weapon reaches.");
         addMod(make_unique<Hurtboxes>(), ranges, "Hurtboxes",
-            "Shows how big each character is to melee attacks.");
+            "Draws ground rings showing each character and monster's melee hit area.");
         addMod(make_unique<EffectAreas>(), ranges, "Effect Areas",
-            "Shows the area your skills hit. Work in progress.");
+            "Draws the area of effect (AoE) your skills will hit on the ground.");
         addMod(make_unique<ItemSplitQuantity>(), convenience, "Item Split Quantity",
-            "The amount the item split window starts at.");
+            "Sets the default stack quantity pre-filled when splitting items.");
         addMod(make_unique<SkipItemDropAnimation>(), convenience, "Skip Item Drop Animation",
             "Items appear on the ground right away instead of playing their drop animation.");
-        addMod(make_unique<ModifyFontSize>(), ui, "Font Size", "Changes the size of TrueType interface text.");
-        addMod(make_unique<ModifyRenderDistance>(), graphics, "Render Distance", "How far away the world is drawn.");
+        addMod(make_unique<ModifyFontSize>(), ui, "Font Size", "Changes the text size of the game's interface when TrueType fonts are active.");
+        addMod(make_unique<ModifyRenderDistance>(), graphics, "Render Distance", "Increases how far away terrain, buildings, and objects stay visible.");
         addMod(make_unique<ModifyZoomLimit>(), graphics, "Zoom Limit", "Lets the camera zoom out farther.");
-        addMod(make_unique<ScreenshotQuality>(), screenshots, "Screenshot Quality", "The JPEG quality screenshots are saved at.");
+        addMod(make_unique<ScreenshotQuality>(), screenshots, "Screenshot Quality", "Adjusts the JPEG image quality (1-100) for saved screenshots.");
         addMod(make_unique<ShowTrueDurability>(), ui, "Show True Durability",
             "Shows exact item durability in descriptions, with item colors.");
         addMod(make_unique<ShowHiddenItemStats>(), ui, "Show Hidden Item Stats",
-            "Adds the stats the game keeps for an item but doesn't show, like a Kite Shield's bonuses, to its description.");
+            "Shows hidden item bonuses (such as shield melee/ranged defense stats) in item tooltips.");
         addMod(make_unique<ShowItemEffects>(), ui, "Show Item Effects",
-            "Adds the animations, effects and sounds an item is tied to to its description.");
+            "Shows any special animations, visual effects, or sounds attached to an item in its tooltip.");
         addMessageMod(make_unique<ReturnCouponTracker>(), ui, "Return Coupon Tracker",
             "Displays return destinations on Return Coupons and house owner / region details on Housing Flyers.");
         addMod(make_unique<TimeAlarm>(), convenience, "Time Alarm", "Alarms at in-game times, like transformation time.");
         addMod(make_unique<MabiTrackers>(), convenience, "Erinn Tracker",
-            "The weather forecast for every region, where the moon gates lead, today's shadow missions, and the schedules of Price, Rua, Fleta and Tarlach, with countdowns, opened in your browser.");
+            "Opens a live dashboard in your browser for Erinn weather, Moon Gates, daily Shadow Missions, and NPC schedules.");
         addMod(make_unique<MabiWiki>(), convenience, "Mabinogi Wiki",
-            "Opens the wiki of the game's items, enchants, skills and more (MabiWiki_Standalone.html in your Mabinogi folder) in your browser; works offline.");
+            "Opens the built-in offline Mabinogi Wiki (items, enchants, skills, and more) in your browser.");
         addMod(make_unique<MabiCharSim>(), convenience, "Character Simulator",
-            "Opens the 3D character simulator in your browser with live character loading, appearance & dye customization, gestures, and live in-game apply.");
+            "Opens the 3D character dress-up & dye simulator in your browser with live character preview.");
         addMod(make_unique<CpuScheduling>(), system, "CPU Scheduling",
-            "Fixes freezes on Intel CPUs with performance and efficiency cores; power throttling.");
+            "Prevents stutters and freezes on modern Intel CPUs (12th-gen+) by keeping the game off efficiency cores.");
         addMod(make_unique<ThreadPriority>(), system, "Thread Priority",
-            "Raises the game's main thread priority so it runs first when other programs are busy.");
+            "Gives Mabinogi higher CPU priority so background apps are less likely to cause stutters.");
         addMod(make_unique<OverlayDetection>(), system, "Overlay Detection",
-            "Finds overlays like MSI Afterburner/RTSS that can hide Kanan's menu.");
+            "Detects conflicting screen overlays (like MSI Afterburner or RTSS) that can block Kanan's menu.");
         addMod(make_unique<CrashDiagnostics>(), system, "Crash Diagnostics",
-            "Logs crashes and saves a crash file when the game closes on its own.");
-        addMod(make_unique<GoldFormat>(), ui, "Gold Format", "Shows gold with commas (46,500), periods (46.500), short (46.5k) or money letters, in thousands (k) and millions (m) (46k500).");
+            "Records detailed crash logs and minidumps if the game unexpectedly crashes.");
+        addMod(make_unique<GoldFormat>(), ui, "Gold Format", "Formats gold amounts for easier reading (e.g., 46,500, 46.5k, or 46k500).");
         addMod(make_unique<ScreenshotFix>(), screenshots, "Screenshot Fix",
-            "Fixes screenshots not being saved with Windows display scaling (DPI).");
-        addMod(make_unique<LosslessScreenshots>(), screenshots, "Lossless Screenshots", "Also saves each screenshot as a PNG.");
+            "Fixes broken or missing screenshots when using Windows display scaling above 100%.");
+        addMod(make_unique<LosslessScreenshots>(), screenshots, "Lossless Screenshots", "Saves an uncompressed, full-quality PNG copy of every screenshot you take.");
         addMod(make_unique<DisablePetPreview>(), system, "Disable Pet Preview",
-            "Stops the pet tab drawing its 3D pet previews while a pet is out.");
+            "Hides 3D pet preview models in the Pet window while a pet is summoned to reduce lag.");
 
         FunctionHook::setDeferEnabling(false);
         FunctionHook::enableDeferred();
