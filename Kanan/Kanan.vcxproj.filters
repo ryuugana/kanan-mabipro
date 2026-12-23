@@ -396,6 +396,9 @@
     <ClCompile Include="GetInfo.cpp">
       <Filter>Source Files\MessageMods</Filter>
     </ClCompile>
+    <ClCompile Include="MusicBuffTracker.cpp">
+      <Filter>Source Files\MessageMods</Filter>
+    </ClCompile>
     <ClCompile Include="RainCloudTracker.cpp">
       <Filter>Source Files\MessageMods</Filter>
     </ClCompile>
@@ -828,6 +831,9 @@
       <Filter>Header Files\MessageMods</Filter>
     </ClInclude>
     <ClInclude Include="GetInfo.hpp">
+      <Filter>Header Files\MessageMods</Filter>
+    </ClInclude>
+    <ClInclude Include="MusicBuffTracker.hpp">
       <Filter>Header Files\MessageMods</Filter>
     </ClInclude>
     <ClInclude Include="RainCloudTracker.hpp">

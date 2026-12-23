@@ -44,6 +44,7 @@
 #include "WeaponRange.hpp"
 #include "Hurtboxes.hpp"
 #include "EffectAreas.hpp"
+#include "MusicBuffTracker.hpp"
 #include "RainCloudTracker.hpp"
 
 // Patch Mods
@@ -277,6 +278,7 @@ namespace kanan {
         addMod(make_unique<CookingOverlay>(), ui, "Cooking Overlay", "Shows an on-screen guide bar to help measure ingredients accurately while cooking.");
         addMessageMod(make_unique<DpsMeter>(), combat, "DPS Meter", "Shows your damage per second.");
         addMessageMod(make_unique<GetInfo>(), "", "", "");
+        addMessageMod(make_unique<MusicBuffTracker>(), "", "", "");
         addMessageMod(make_unique<RainCloudTracker>(), "", "", "");
         addMessageMod(make_unique<NaoCounter>(), convenience, "Nao Counter", "Counts Nao Soul Stone revives.");
         addMessageMod(make_unique<TickTimer>(), combat, "Tick Timer", "Shows a live countdown bar for the game's HP, MP, and Stamina recovery ticks.");
