@@ -235,6 +235,7 @@
     <ClCompile Include="MabiTrackers.cpp" />
     <ClCompile Include="MabiWiki.cpp" />
     <ClCompile Include="MabiCharSim.cpp" />
+    <ClCompile Include="UnicodeClipboard.cpp" />
     <ClCompile Include="MiddleClickCameraFix.cpp" />
     <ClCompile Include="UserCommands.cpp" />
     <ClCompile Include="Game.cpp" />
@@ -358,6 +359,7 @@
     <ClInclude Include="MabiTrackers.hpp" />
     <ClInclude Include="MabiWiki.hpp" />
     <ClInclude Include="MabiCharSim.hpp" />
+    <ClInclude Include="UnicodeClipboard.hpp" />
     <ClInclude Include="MiddleClickCameraFix.hpp" />
     <ClInclude Include="UserCommands.hpp" />
     <ClInclude Include="UIScaleFilter.h" />
