@@ -35,4 +35,7 @@ namespace kanan {
     // Controls whether `conditionId` is displayed in `renderEntry`'s overhead CConditionBalloon.
     // Rebuilds the balloon only when the displayed custom-condition set differs from desired.
     void setCustomConditionVisible(uintptr_t character, uintptr_t renderEntry, uint32_t conditionId, bool visible);
+
+    // Removes despawned characters' renderEntry pointers from custom condition tracking maps.
+    void pruneStaleCustomConditions();
 }
