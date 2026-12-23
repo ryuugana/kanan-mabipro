@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <functional>
 #include <string>
 
@@ -46,16 +47,25 @@ namespace kanan {
         // Lets another mod answer .swap: return the skill ID the combat attack is swapped to, or 0.
         static void setCombatSwapQuery(std::function<int()> query);
 
+        // Lets ChatTranslator answer <prefix>tr <args> without hooking chat input a second time.
+        static void setTranslateCommandHandler(std::function<std::wstring(const std::wstring&)> handler);
+
+        // Active chat command prefix (defaults to "."). Thread-safe for use from ChatTranslator.
+        static std::string getPrefix();
+        static std::wstring getWidePrefix();
+
         // Called by the hook with the chat message. Returns true when it was a command.
         bool onChatInput(const wchar_t* message);
 
     private:
         bool m_enabled;
         bool m_isAvailable;
+        std::array<char, 8> m_prefixBuf;
         Patch m_patch;
         Patch m_filterPatch;    // the chat send filter, so its repeat/flood checks skip commands
 
         void apply();
+        void syncPrefixFromBuf();
         void printToChat(const std::wstring& message);
     };
 }
