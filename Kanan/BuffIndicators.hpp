@@ -246,11 +246,25 @@ namespace kanan {
             float luck{ 0.0f };
             int def{ 0 };
             float prot{ 0.0f };
+            int minAtk{ 0 };
+            int maxAtk{ 0 };
+            float crit{ 0.0f };
+            int balance{ 0 };
         };
 
         struct TransformStatState {
             bool active{ false };
             uint16_t skillId{ 0 };
+            bool hasBaseline{ false };
+            bool hasDelta{ false };
+            bool settled{ false };
+            Clock::time_point startedAt{};
+            StatSnapshot baseline{};
+            StatSnapshot delta{};
+        };
+
+        struct CondStatDeltaState {
+            bool active{ false };
             bool hasBaseline{ false };
             bool hasDelta{ false };
             bool settled{ false };
@@ -322,6 +336,7 @@ namespace kanan {
         IconSheet* getIconSheet(const std::string& path);
 
         void poll();
+        void syncMusicOverheadTargets();
         void onCharacterUpdate(uintptr_t character);
         void resetCharacterState();
         void syncPersistedToxic(uint64_t characterId, Clock::time_point now);
@@ -367,7 +382,10 @@ namespace kanan {
         float m_blinkSeconds{ 5.0f };
         bool m_showRestorationOverhead{ true };
         bool m_restorationCondLoaded{ false };
+        bool m_showMusicBuffOverhead{ true };
+        bool m_musicBuffCondLoaded{ false };
         bool m_showRainCasterTimer{ true };
+        bool m_showMusicBuffs{ true };
 
         // Live character tracking state.
         uint64_t m_characterId{ 0 };
@@ -378,6 +396,7 @@ namespace kanan {
         Clock::time_point m_lastFrameTick{};
         std::atomic<bool> m_pollDirty{ true };
         std::atomic<bool> m_hasRestorationWork{ false };
+        std::atomic<bool> m_hasMusicOverheadWork{ false };
         std::unordered_map<uint32_t, TrackedStart> m_conditionTimers{};
         std::unordered_map<uint16_t, TrackedStart> m_skillTimers{};
         PotionToxicState m_potionToxic{};
@@ -387,11 +406,15 @@ namespace kanan {
         std::mutex m_restorationOverheadMutex{};
         std::unordered_set<uint64_t> m_restorationTargetIds{};
         std::unordered_set<uintptr_t> m_restorationOverheadShown{};
+        std::unordered_set<uint64_t> m_musicOverheadTargetIds{};
+        std::unordered_set<uintptr_t> m_musicOverheadShown{};
         PendingPotionBuff m_pendingPotionBuff{};
         RecentItemUse m_recentItemUse{};
         std::vector<StatSnapshot> m_statHistory{};
         Clock::time_point m_lastStatSample{};
         TransformStatState m_transformStats{};
+        CondStatDeltaState m_berserkCondStats{};
+        CondStatDeltaState m_weaknessCondStats{};
 
         // Per-character persisted timers and potion toxicity across channel changes / relogs / character switches.
         std::unordered_map<uint64_t, std::string> m_characterNames{};
