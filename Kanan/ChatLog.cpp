@@ -40,6 +40,7 @@ namespace kanan {
 	static StringAssignFn g_stringAssign{ nullptr };
 	static uintptr_t g_lineContinue{ 0 };      // after the cmp/jne, when the caller gave no color
 	static uintptr_t g_lineColorGiven{ 0 };    // the jne's target
+	static int32_t g_nameOffset{ 0x10 };       // stack offset of raw name pointer ([ebp+10h] on rebuilt Pleione, [ebp+14h] on older)
 
 	// The line being added: its name as it came (the add-line function's first argument, at
 	// [ebp+14h] where the patch is) and its text, and that name with the time in front, for the chat
@@ -75,7 +76,8 @@ namespace kanan {
 		__asm {
 			pushad
 			pushfd
-			push    dword ptr [ebp + 14h]
+			mov     eax, g_nameOffset
+			push    dword ptr [ebp + eax]
 			lea     eax, [ebp - 10h]
 			push    eax
 			call    prefixLine
@@ -202,12 +204,14 @@ namespace kanan {
 			g_stringAssign = (StringAssignFn)GetProcAddress(esl, "??4?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@QAEAAV01@PB_W@Z");
 		}
 
-		auto lineText = scan("Pleione.dll", "8D 4D F0 FF 15 ? ? ? ? 83 7D 74 00 75 11 FF 75 14 8B 0D ? ? ? ? E8");
+		// Matches both rebuilt Pleione.dll (FF 75 10 -> [ebp+10h]) and older builds (FF 75 14 -> [ebp+14h]).
+		auto lineText = scan("Pleione.dll", "8D 4D F0 FF 15 ? ? ? ? 83 7D 74 00 75 11 FF 75 ? 8B 0D ? ? ? ? E8");
 
 		if (lineText && g_stringContent != nullptr && g_stringAssign != nullptr) {
 			auto at = *lineText + 9;    // the cmp dword ptr [ebp+74h], 0 (4 bytes) and jne (2 bytes)
 			g_lineContinue = at + 6;
 			g_lineColorGiven = at + 6 + 0x11;
+			g_nameOffset = *(int8_t*)(*lineText + 17);
 
 			auto rel = (int32_t)((uintptr_t)&hookLineText - (at + 5));
 
