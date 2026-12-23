@@ -19,6 +19,9 @@ namespace kanan {
 
         virtual void onUI() {}
         virtual void onPatchUI() {}
+        virtual bool isAvailable() const { return true; }
+        // Fast-path enabled state check: -1 = fall back to config probe, 0 = disabled, 1 = enabled.
+        virtual int getQuickEnabledState() const { return -1; }
 
         virtual bool onWindow() { return false; }
 

@@ -7,6 +7,7 @@
 #include <String.hpp>
 
 #include "Log.hpp"
+#include "MenuLocalization.hpp"
 #include "PatchMod.hpp"
 
 using namespace std;
@@ -171,12 +172,28 @@ namespace kanan {
             return;
         }
 
-        if (ImGui::Checkbox(m_patchName.c_str(), &m_isEnabled)) {
-            apply();
+        markLastPatchUILocalized();
+
+        const char* locName = trModName(m_patchName);
+        if (getMenuLanguage() != MenuLanguage::English && locName != m_patchName.c_str()) {
+            std::string label = std::string(locName) + "###" + m_patchName;
+            if (ImGui::Checkbox(label.c_str(), &m_isEnabled)) {
+                apply();
+            }
+        }
+        else {
+            if (ImGui::Checkbox(m_patchName.c_str(), &m_isEnabled)) {
+                apply();
+            }
         }
 
-        if (!m_tooltip.empty() && ImGui::IsItemHovered()) {
-            ImGui::SetTooltip(m_tooltip.c_str());
+        const char* locDesc = trModDesc(m_patchName, m_tooltip);
+        if (locDesc != nullptr && locDesc[0] != '\0' && ImGui::IsItemHovered()) {
+            ImGui::BeginTooltip();
+            ImGui::PushTextWrapPos(ImGui::GetFontSize() * 24.0f);
+            ImGui::TextUnformatted(locDesc);
+            ImGui::PopTextWrapPos();
+            ImGui::EndTooltip();
         }
     }
 

@@ -63,6 +63,9 @@
     <ClCompile Include="Kanan.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="MenuLocalization.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="Log.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -426,6 +429,9 @@
       <Filter>Header Files\Hooks</Filter>
     </ClInclude>
     <ClInclude Include="Kanan.hpp">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="MenuLocalization.hpp">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="Log.hpp">

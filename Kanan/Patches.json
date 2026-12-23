@@ -1,7 +1,7 @@
 [
   {
     "name": "Disable Skill Locks",
-    "desc": "Allows you to use other skills after using flameburst",
+    "desc": "Lets you load and use other skills right after Flame Burst without getting locked out.",
     "category": "Combat & Skills",
     "patches": [
       {
@@ -14,7 +14,7 @@
   },
   {
     "name": "Disable Full Screen Toggle",
-    "desc": "Will not enter or leave full screen when pressing alt+enter or the Full Screen button",
+    "desc": "Prevents Alt+Enter or the Full Screen button from switching between windowed and full screen.",
     "category": "Graphics & Camera",
     "patches": [
       {
@@ -27,7 +27,7 @@
   },
   {
     "name": "Disable Auto Camera",
-    "desc": "Great for tower cylinder, might have unknown issues in others",
+    "desc": "Stops the game from forcing automatic camera angles (helpful for Tower Cylinder; may behave oddly in some cutscenes).",
     "category": "Graphics & Camera",
     "patches": [
       {
@@ -44,7 +44,7 @@
   },
   {
     "name": "Disable Screen Flash",
-    "desc": "Disables most effects that flash the entire screen white",
+    "desc": "Disables most bright white full-screen flash effects.",
     "category": "Graphics & Camera",
     "patches": [
       {
@@ -56,7 +56,7 @@
   },
   {
     "name": "Keep Pet Window Open",
-    "desc": "After summoning a pet, prevent the pet window from closing.",
+    "desc": "Keeps the Pet list window open after summoning a pet instead of auto-closing it.",
     "category": "Interface",
     "patches": [
       {
@@ -69,7 +69,7 @@
   },
   {
     "name": "Always Enable Attack with Pet",
-    "desc": "Credits: Flipend0",
+    "desc": "Lets you command your summoned pet to attack even while your character has a skill loaded. (Credits: Flipend0)",
     "category": "Combat & Skills",
     "patches": [
       {
@@ -81,7 +81,7 @@
   },
   {
     "name": "Basic Ghost Lock",
-    "desc": "Allows aiming and use of non target skills on other players",
+    "desc": "Allows aiming and using non-targeted skills on other players.",
     "category": "Fun",
     "patches": [
       {
@@ -98,7 +98,7 @@
   },
   {
     "name": "Delag Skill",
-    "desc": "Decrease skill lag",
+    "desc": "Reduces client-side skill loading and casting delays for more responsive combat.",
     "category": "Combat & Skills",
     "patches": [
       {
@@ -140,7 +140,7 @@
   },
   {
     "name": "Fix Giant Camera",
-    "desc": "Forces regular camera on giant characters.",
+    "desc": "Uses the standard human camera height and angle on Giant characters.",
     "category": "Graphics & Camera",
     "patches": [
       {
@@ -152,7 +152,7 @@
   },
   {
     "name": "Free Indoor Camera",
-    "desc": "Allows you to freely rotate the camera while indoors.",
+    "desc": "Lets you rotate the camera freely indoors instead of locking it in place.",
     "category": "Graphics & Camera",
     "patches": [
       {
@@ -164,7 +164,7 @@
   },
   {
     "name": "Dungeon Map Resize",
-    "desc": "",
+    "desc": "Lets you resize the dungeon minimap smaller or larger than the default limits.",
     "category": "Interface",
     "patches": [
       {
@@ -181,7 +181,7 @@
   },
   {
     "name": "Blacksmith Cursor Fix",
-    "desc": "Stops the cursor jumping in the blacksmith minigame.",
+    "desc": "Stops the cursor from jumping randomly during the Blacksmithing minigame.",
     "category": "Convenience",
     "patches": [
       {
@@ -193,7 +193,7 @@
   },
   {
     "name": "Uncap Flying Height",
-    "desc": "No restrictions on how high mounts can fly",
+    "desc": "Removes the altitude ceiling so flying mounts can fly as high as you want.",
     "category": "Convenience",
     "patches": [
       {
@@ -211,7 +211,7 @@
   },
   {
     "name": "Uncap Alchemy Auto Production",
-    "desc": "Remove limit on auto production for alchemy",
+    "desc": "Removes the batch count limit when auto-producing with Alchemy skills.",
     "category": "Convenience",
     "patches": [
       {
@@ -229,7 +229,7 @@
   },
   {
     "name": "Fast Flight",
-    "desc": "Increases flight rotation and verticle speed",
+    "desc": "Increases turning and climb/descent speed while riding flying mounts.",
     "category": "Convenience",
     "patches": [
       {
@@ -246,7 +246,7 @@
   },
   {
     "name": "No SM Clear/Fail Message",
-    "desc": "Do not display Mission Complete or Mission Failed messages",
+    "desc": "Hides the large Mission Complete and Mission Failed banners in Shadow Missions.",
     "category": "Chat & Messages",
     "patches": [
       {
@@ -265,7 +265,7 @@
   },
   {
     "name": "Fast Nao",
-    "desc": "Nao appears immediately on revival",
+    "desc": "Skips the delay so Nao appears immediately when reviving with a Soul Stone.",
     "category": "Convenience",
     "patches": [
       {
@@ -277,7 +277,7 @@
   },
   {
     "name": "Assistant Character Location",
-    "desc": "Shows last location for assistant characters",
+    "desc": "Shows the last known location of your assistant characters.",
     "category": "Interface",
     "patches": [
       {
@@ -289,7 +289,7 @@
   },
   {
     "name": "No Pet Idle",
-    "desc": "When playing as pet, pet will not wonder while afk",
+    "desc": "Prevents your pet from wandering off automatically when AFK while playing as a pet.",
     "category": "Convenience",
     "patches": [
       {
@@ -301,7 +301,7 @@
   },
   {
     "name": "Perfect Cooking Bar",
-    "desc": "Bar will not shake when adding ingredients",
+    "desc": "Stops the ingredient meter bar from shaking while cooking.",
     "category": "Convenience",
     "patches": [
       {
@@ -313,7 +313,7 @@
   },
   {
     "name": "Disable Pet Summon Messages",
-    "desc": "",
+    "desc": "Hides the chat messages shown whenever a pet is summoned or unsummoned.",
     "category": "Chat & Messages",
     "patches": [
       {
@@ -330,7 +330,7 @@
   },
   {
     "name": "Disable Skill Rank Up Message",
-    "desc": "",
+    "desc": "Hides chat notices when a skill reaches enough training to rank up.",
     "category": "Chat & Messages",
     "patches": [
       {
@@ -343,7 +343,7 @@
   },
   {
     "name": "Disable Player Effects",
-    "desc": "Disables most player effects\nHelps with FPS in Tara castle",
+    "desc": "Hides most visual effects from players to boost FPS in crowded areas like Tara Castle.",
     "category": "Graphics & Camera",
     "patches": [
       {
@@ -372,7 +372,7 @@
   },
   {
     "name": "Debug Wireframe Mode",
-    "desc": "",
+    "desc": "Renders the 3D world as wireframe outlines (for debugging/visual inspection).",
     "category": "Debug",
     "patches": [
       {
@@ -389,7 +389,7 @@
   },
   {
     "name": "Disable Character Alpha Transparancy",
-    "desc": "Disables alpha transparancy on characters when zooming in.",
+    "desc": "Stops characters from turning see-through when zooming the camera in close.",
     "category": "Graphics & Camera",
     "patches": [
       {
@@ -411,7 +411,7 @@
   },
   {
     "name": "Freeze Camera Angle",
-    "desc": "Camera angle and position will be stuck while enabled.\nCan be useful for taking screenshots.",
+    "desc": "Locks the camera position and angle in place (great for staging screenshots).",
     "category": "Graphics & Camera",
     "patches": [
       {
@@ -423,7 +423,7 @@
   },
   {
     "name": "Derandomize Login Screen",
-    "desc": "Always shows the Morrighan statue login scene instead of the current season's.\n\nCredits: InterestingFailure",
+    "desc": "Always shows the classic Morrighan statue login screen instead of the seasonal scene. (Credits: InterestingFailure)",
     "category": "Fun",
     "patches": [
       {
@@ -439,7 +439,7 @@
   },
   {
     "name": "No Render Sky",
-    "desc": "",
+    "desc": "Hides the skybox background completely to help with performance or screenshots.",
     "category": "Graphics & Camera",
     "patches": [
       {
@@ -456,7 +456,7 @@
   },
   {
     "name": "Texture Stop",
-    "desc": "Reduce texture to minimum",
+    "desc": "Drops world textures to minimum detail to improve FPS on low-end PCs.",
     "category": "Graphics & Camera",
     "patches": [
       {
@@ -493,7 +493,7 @@
   },
   {
     "name": "Block Critical Hit Effects",
-    "desc": "Blocks all Critical Hit effects from showing",
+    "desc": "Hides the visual flash and spark effects on Critical Hits.",
     "category": "Graphics & Camera",
     "patches": [
       {
@@ -505,7 +505,7 @@
   },
   {
     "name": "Disable Lights",
-    "desc": "Disables most light props from lighting\nHelps with FPS in areas like Emain\nMay require cc/relog to fully enable",
+    "desc": "Turns off most decorative light sources to boost FPS in areas like Emain Macha (may need channel change/relog).",
     "category": "Graphics & Camera",
     "patches": [
       {
@@ -523,7 +523,7 @@
   },
   {
     "name": "Block Pet Pickup Messages",
-    "desc": "",
+    "desc": "Hides chat notifications whenever your pet picks up an item.",
     "category": "Chat & Messages",
     "patches": [
       {
@@ -535,7 +535,7 @@
   },
   {
     "name": "Block Pet Status Messages",
-    "desc": "",
+    "desc": "Hides chat messages about your pet's hunger, fatigue, or status changes.",
     "category": "Chat & Messages",
     "patches": [
       {
@@ -557,7 +557,7 @@
   },
   {
     "name": "Block Party Ads",
-    "desc": "",
+    "desc": "Hides party recruitment ad messages from chat.",
     "category": "Chat & Messages",
     "patches": [
       {
@@ -569,7 +569,7 @@
   },
   {
     "name": "Block System Spam",
-    "desc": "Blocks many <SYSTEM> chats and some <COMBAT>, including EXP gained",
+    "desc": "Hides repetitive <SYSTEM> and <COMBAT> chat messages, including EXP gain notices.",
     "category": "Chat & Messages",
     "patches": [
       {
@@ -581,7 +581,7 @@
   },
   {
     "name": "Block Critical Text",
-    "desc": "Blocks Critical Hit!!! from showing in chat",
+    "desc": "Hides 'Critical Hit!!!' messages from chat.",
     "category": "Chat & Messages",
     "patches": [
       {
@@ -593,7 +593,7 @@
   },
   {
     "name": "Clear Dungeon Fog",
-    "desc": "Removes the fog of war from dungeon minimaps.",
+    "desc": "Reveals the entire dungeon minimap layout without fog of war.",
     "category": "Interface",
     "patches": [
       {
@@ -606,7 +606,7 @@
   },
   {
     "name": "Disable Cloud Render",
-    "desc": "Stops the sky texture (clouds) from being drawn.",
+    "desc": "Hides clouds in the sky.",
     "category": "Graphics & Camera",
     "patches": [
       {
@@ -619,7 +619,7 @@
   },
   {
     "name": "Disable Gray Fog",
-    "desc": "Removes the gray distance fog.",
+    "desc": "Removes the gray distance haze so faraway scenery looks clearer.",
     "category": "Graphics & Camera",
     "patches": [
       {
@@ -638,7 +638,7 @@
   },
   {
     "name": "Disable Screen Shake",
-    "desc": "Stops the camera from shaking.",
+    "desc": "Stops the camera from shaking during explosions, stomps, and big hits.",
     "category": "Graphics & Camera",
     "patches": [
       {
@@ -650,7 +650,7 @@
   },
   {
     "name": "Disable Sunlight Glare",
-    "desc": "Removes the bright sunlight glare and glow overlay.",
+    "desc": "Removes the bright sun glare and bloom glow overlay.",
     "category": "Graphics & Camera",
     "patches": [
       {
@@ -663,7 +663,7 @@
   },
   {
     "name": "Elf Lag Fix",
-    "desc": "Fixes ranged skills misbehaving on high ping by turning off aiming while moving.",
+    "desc": "Prevents ranged skills from glitching on high ping by disabling moving while aiming.",
     "category": "Combat & Skills",
     "patches": [
       {
@@ -675,7 +675,7 @@
   },
   {
     "name": "Enable Cutscene Skip",
-    "desc": "Lets you skip cutscenes.",
+    "desc": "Allows skipping cutscenes that normally cannot be skipped.",
     "category": "Convenience",
     "patches": [
       {
@@ -688,7 +688,7 @@
   },
   {
     "name": "Enable Minimap Zoom",
-    "desc": "Allows zooming the minimap on every map.\nCredits: Rydian",
+    "desc": "Lets you zoom in and out on the minimap in every area. (Credits: Rydian)",
     "category": "Interface",
     "patches": [
       {
@@ -700,7 +700,7 @@
   },
   {
     "name": "Enable NPC Equip View",
-    "desc": "Allows viewing the equipment of NPCs.",
+    "desc": "Lets you inspect the equipped outfits and gear of NPCs.",
     "category": "Interface",
     "patches": [
       {
@@ -712,7 +712,7 @@
   },
   {
     "name": "Enable Self Right-Click",
-    "desc": "Allows opening the right-click menu on your own character.",
+    "desc": "Allows opening the right-click context menu on your own character.",
     "category": "Interface",
     "patches": [
       {
@@ -724,7 +724,7 @@
   },
   {
     "name": "Enter Remote Shop",
-    "desc": "Allows opening player shops from any distance.",
+    "desc": "Lets you open player personal shops from any distance.",
     "category": "Convenience",
     "patches": [
       {
@@ -737,7 +737,7 @@
   },
   {
     "name": "Faster Interface Windows",
-    "desc": "Removes the fade and open/close animations of windows like the character and skill windows.",
+    "desc": "Removes open/close fade animations so menus like Inventory and Skills open instantly.",
     "category": "Interface",
     "patches": [
       {
@@ -756,7 +756,7 @@
   },
   {
     "name": "Move While Talking",
-    "desc": "Lets you walk around while a conversation with an NPC is open.",
+    "desc": "Lets you walk around freely while talking to an NPC.",
     "category": "Convenience",
     "patches": [
       {
@@ -769,7 +769,7 @@
   },
   {
     "name": "No Channel Move Denial",
-    "desc": "Removes the check that stops you from changing channels in some situations.",
+    "desc": "Removes client-side blocks that prevent changing channels in certain situations.",
     "category": "Convenience",
     "patches": [
       {
@@ -782,7 +782,7 @@
   },
   {
     "name": "No Channel Penalty Message",
-    "desc": "Hides the pop-up warning when you change channels during or right after combat.",
+    "desc": "Hides the warning popup when switching channels during or right after combat.",
     "category": "Chat & Messages",
     "patches": [
       {
@@ -794,7 +794,7 @@
   },
   {
     "name": "No Mount Timeout",
-    "desc": "Your mount is not sent away after a while.",
+    "desc": "Stops your mount from automatically desummoning after sitting idle.",
     "category": "Convenience",
     "patches": [
       {
@@ -807,7 +807,7 @@
   },
   {
     "name": "Party Board To Housing",
-    "desc": "The party board and party buttons open the housing board instead.",
+    "desc": "Makes the Party Board shortcut and buttons open the Housing Board instead.",
     "category": "Interface",
     "patches": [
       {
@@ -832,7 +832,7 @@
   },
   {
     "name": "Remove Login Delay",
-    "desc": "Removes the 30-second wait before you can log in again after a disconnect.",
+    "desc": "Removes the 30-second cooldown before you can log back in after disconnecting.",
     "category": "Convenience",
     "patches": [
       {
@@ -845,7 +845,7 @@
   },
   {
     "name": "Show Clock Minutes",
-    "desc": "The in-game clock shows exact minutes instead of rounding down to 10.",
+    "desc": "Shows exact in-game minutes on the clock instead of rounding to 10-minute increments.",
     "category": "Interface",
     "patches": [
       {
@@ -864,7 +864,7 @@
   },
   {
     "name": "Show Detailed FPS",
-    "desc": "Shows the detailed frame rate and rendering statistics display.",
+    "desc": "Displays detailed frame rate and rendering performance stats on screen.",
     "category": "Interface",
     "patches": [
       {
@@ -877,7 +877,7 @@
   },
   {
     "name": "Show Item Price",
-    "desc": "Shows the shop buying and selling price in item descriptions.",
+    "desc": "Shows NPC buy and sell prices directly in item tooltips.",
     "category": "Interface",
     "patches": [
       {
@@ -890,7 +890,7 @@
   },
   {
     "name": "Show Negative HP",
-    "desc": "Shows HP below zero instead of stopping at 0.",
+    "desc": "Displays negative HP values (deadly state) instead of stopping at 0.",
     "category": "Interface",
     "patches": [
       {
@@ -903,7 +903,7 @@
   },
   {
     "name": "Show Negative Stats",
-    "desc": "Shows Strength, Dexterity, Intelligence, Will and Luck below zero instead of stopping at 0.",
+    "desc": "Displays Strength, Dexterity, Intelligence, Will, and Luck below 0 instead of clamping at 0.",
     "category": "Interface",
     "patches": [
       {
@@ -943,7 +943,7 @@
   },
   {
     "name": "Show Simple FPS",
-    "desc": "Shows a small frames-per-second counter on screen.",
+    "desc": "Displays a compact FPS counter on screen.",
     "category": "Interface",
     "patches": [
       {
@@ -955,7 +955,7 @@
   },
   {
     "name": "Stay As Alchemy Golem",
-    "desc": "Keeps you in control of your alchemy golem when it goes out of range, instead of switching back to your character.",
+    "desc": "Keeps you controlling your Alchemy Golem even if it moves far away from your character.",
     "category": "Convenience",
     "patches": [
       {
@@ -968,7 +968,7 @@
   },
   {
     "name": "Talk To Unequipped Ego",
-    "desc": "Lets you talk to your spirit weapon without equipping it first.",
+    "desc": "Lets you talk to your Spirit Weapon directly from your inventory without equipping it.",
     "category": "Convenience",
     "patches": [
       {
@@ -981,7 +981,7 @@
   },
   {
     "name": "Target Resting Enemies",
-    "desc": "Lets you target mimics, watermelons, sulfur golems and flying books while they are still resting.",
+    "desc": "Lets you target disguised enemies (mimics, watermelons, sulfur golems, flying books) before they wake up.",
     "category": "Combat & Skills",
     "patches": [
       {
@@ -1012,7 +1012,7 @@
   },
   {
     "name": "Uncap Auto Production",
-    "desc": "Removes the limit on how many items the production window will make in one go (production skills such as weaving or refining; alchemy has its own patch).",
+    "desc": "Removes the batch count limit when auto-producing items (Weaving, Refining, etc.; Alchemy has its own toggle).",
     "category": "Convenience",
     "patches": [
       {
@@ -1025,7 +1025,7 @@
   },
   {
     "name": "Instant Conversation",
-    "desc": "NPC conversations show their text at once instead of letter by letter.",
+    "desc": "Displays NPC dialogue text all at once instead of typing letter by letter.",
     "category": "Convenience",
     "patches": [
       {
@@ -1037,7 +1037,7 @@
   },
   {
     "name": "No Window Close On Talk",
-    "desc": "Open windows, like your inventory, stay open when you talk to an NPC.",
+    "desc": "Keeps open windows (like Inventory) on screen when starting an NPC conversation.",
     "category": "Interface",
     "patches": [
       {
@@ -1049,7 +1049,7 @@
   },
   {
     "name": "Remove Blacklist Button",
-    "desc": "Removes the Blacklist button from other players' right-click menu.",
+    "desc": "Hides the Blacklist option from other players' right-click menu to avoid accidental clicks.",
     "category": "Interface",
     "patches": [
       {
@@ -1061,7 +1061,7 @@
   },
   {
     "name": "Remove Pet Card Button",
-    "desc": "Removes the Pet card button from other pets' right-click menu.",
+    "desc": "Hides the Pet Card option from other pets' right-click menu.",
     "category": "Interface",
     "patches": [
       {
@@ -1076,7 +1076,7 @@
   },
   {
     "name": "Show Objects In Hide",
-    "desc": "Shows characters and things that are hidden, like elves using Hide.",
+    "desc": "Makes hidden players and objects (such as Elves using Hide) visible.",
     "category": "Combat & Skills",
     "patches": [
       {
@@ -1088,7 +1088,7 @@
   },
   {
     "name": "Show Unknown Quest Objectives",
-    "desc": "Shows quest objectives that have not been revealed yet.",
+    "desc": "Reveals hidden quest objectives before they are normally unlocked.",
     "category": "Interface",
     "patches": [
       {
@@ -1100,7 +1100,7 @@
   },
   {
     "name": "Show Unknown Skill Requirements",
-    "desc": "Shows the hidden requirements for training skills.",
+    "desc": "Shows hidden training requirements in your Skills window.",
     "category": "Interface",
     "patches": [
       {
@@ -1117,7 +1117,7 @@
   },
   {
     "name": "Show Unknown Titles",
-    "desc": "Shows every title in the title list, including ones you do not know yet.",
+    "desc": "Lists all titles in the Title window, including ones you haven't discovered yet.",
     "category": "Interface",
     "patches": [
       {
@@ -1129,7 +1129,7 @@
   },
   {
     "name": "Show Unknown Upgrades",
-    "desc": "Shows the requirements of skill ranks you have not unlocked yet.",
+    "desc": "Shows requirements for future skill ranks you haven't unlocked yet.",
     "category": "Interface",
     "patches": [
       {
@@ -1146,7 +1146,7 @@
   },
   {
     "name": "Warn Drop On All Items",
-    "desc": "With the game's drop warning on, asks before dropping any item, not only ones worth over 10,000 gold.",
+    "desc": "With the game's drop warning enabled, asks for confirmation before dropping any item (not just ones worth over 10,000 gold).",
     "category": "Convenience",
     "patches": [
       {
@@ -1158,7 +1158,7 @@
   },
   {
     "name": "Always Minimize Nearby Characters",
-    "desc": "Applies the Minimize nearby characters option at any frame rate: nearby characters are minimized even when your FPS is above Maintain frame. Party members are still left alone while Does not minimize party members is on.\nThe game option still has to be on.",
+    "desc": "Always minimizes nearby players regardless of your FPS (still respects 'Do not minimize party members'; requires the in-game option to be turned on).",
     "category": "Performance & System",
     "patches": [
       {
