@@ -1,5 +1,6 @@
 #include <Windows.h>
 
+#include "GroundDrawing.hpp"
 #include "Log.hpp"
 #include "CharacterHook.hpp"
 #include "MeditationTint.hpp"
@@ -125,6 +126,43 @@ namespace kanan {
             m_triedConditionLoad = true;
             m_isConditionLoaded = registerCustomCondition(meditationConditionSpec);
         }
+
+        if (m_shownCondCount.load(memory_order_relaxed) != 0) {
+            static DWORD s_lastPrune = 0;
+            const DWORD nowTick = GetTickCount();
+            if (s_lastPrune == 0 || (nowTick - s_lastPrune) >= 5000u) {
+                s_lastPrune = nowTick;
+                pruneStaleCustomConditions();
+
+                ground::CharacterEntry liveChars[256]{};
+                const int liveCount = ground::listCharacters(liveChars, 256);
+                unordered_set<uintptr_t> liveEntries;
+                liveEntries.reserve(static_cast<size_t>(liveCount) + 1u);
+                for (int i = 0; i < liveCount; ++i) {
+                    CharacterState st{};
+                    if (readCharacterState(reinterpret_cast<uintptr_t>(liveChars[i].character), st)) {
+                        liveEntries.insert(st.renderEntry);
+                    }
+                }
+                if (auto local = ground::localCharacter(); local != nullptr) {
+                    CharacterState st{};
+                    if (readCharacterState(reinterpret_cast<uintptr_t>(local), st)) {
+                        liveEntries.insert(st.renderEntry);
+                    }
+                }
+
+                scoped_lock<mutex> _{ m_mutex };
+                for (auto it = m_conditionShown.begin(); it != m_conditionShown.end(); ) {
+                    if (liveEntries.count(*it) == 0) {
+                        it = m_conditionShown.erase(it);
+                    }
+                    else {
+                        ++it;
+                    }
+                }
+                m_shownCondCount.store(m_conditionShown.size(), memory_order_relaxed);
+            }
+        }
     }
 
     void MeditationTint::onUI() {
@@ -138,14 +176,24 @@ namespace kanan {
             ImGui::Checkbox("Enabled##MeditationTint", &m_isEnabled);
             ImGui::ColorEdit3("Color##MeditationTint", &m_color.x);
             ImGui::SliderFloat("Strength##MeditationTint", &m_strength, 0.0f, 1.0f, "%.2f");
-
-            if (m_isConditionLoaded) {
-                ImGui::Spacing();
-                ImGui::Checkbox("Show Meditation condition##MeditationTint", &m_showCondition);
-                ImGui::TextDisabled("Shows the Meditation condition icon with the other condition icons while meditating.");
-            }
+            ImGui::Spacing();
+            ImGui::TextDisabled("Under-name Meditation icon: see Buff Indicators -> Character Icons (Under Name).");
 
             ImGui::TreePop();
+        }
+    }
+
+    bool MeditationTint::isConditionLoaded() {
+        return g_meditationTint != nullptr && g_meditationTint->m_isReady && g_meditationTint->m_isConditionLoaded;
+    }
+
+    bool MeditationTint::isConditionShown() {
+        return g_meditationTint != nullptr && g_meditationTint->m_showCondition;
+    }
+
+    void MeditationTint::setConditionShown(bool show) {
+        if (g_meditationTint != nullptr) {
+            g_meditationTint->m_showCondition = show;
         }
     }
 
