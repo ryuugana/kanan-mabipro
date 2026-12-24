@@ -40,6 +40,7 @@
 #include "SkipItemDropAnimation.hpp"
 #include "DisablePetPreview.hpp"
 #include "ShiftPetAttack.hpp"
+#include "Follow.hpp"
 #include "SkillRange.hpp"
 #include "WeaponRange.hpp"
 #include "Hurtboxes.hpp"
@@ -312,6 +313,8 @@ namespace kanan {
             "Press a skill hotkey to load and run toward your target, press again to cast, or hold a bolt key to keep charging.");
         addMod(make_unique<ShiftPetAttack>(), combat, "Shift-Click Pet Attack",
             "Shift+click an enemy to send your pet, even with a skill loaded.");
+        addMod(make_unique<Follow>(), ui, "Follow Player",
+            "Adds a Follow button to the character right-click menu that makes you follow that player until you click to move.");
         addMod(make_unique<SkillRange>(), ranges, "Skill Range",
             "Shows how far your loaded skill reaches.");
         addMod(make_unique<WeaponRange>(), ranges, "Weapon Range",
