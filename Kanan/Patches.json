@@ -245,6 +245,23 @@
     ]
   },
   {
+    "name": "No Landing Height Limit",
+    "desc": "Lets you land a flying mount at any altitude (the client normally only allows landing at 15 m or lower).",
+    "category": "Convenience",
+    "patches": [
+      {
+        "location": "Pleione.dll",
+        "pushString": "code.client.PLW_AviationComponent.9",
+        "offset": -6,
+        "jumpTo": {
+          "pattern": "FF 15 ? ? ? ? 03 47 50 8B CF 50 E8 ? ? ? ? 8B 4F 2C",
+          "range": 512
+        },
+        "patch": "90"
+      }
+    ]
+  },
+  {
     "name": "No SM Clear/Fail Message",
     "desc": "Hides the large Mission Complete and Mission Failed banners in Shadow Missions.",
     "category": "Chat & Messages",
