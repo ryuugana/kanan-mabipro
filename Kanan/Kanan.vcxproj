@@ -196,6 +196,7 @@
     <ClCompile Include="LosslessScreenshots.cpp" />
     <ClCompile Include="DisablePetPreview.cpp" />
     <ClCompile Include="ShiftPetAttack.cpp" />
+    <ClCompile Include="Follow.cpp" />
     <ClCompile Include="SkillRange.cpp" />
     <ClCompile Include="WeaponRange.cpp" />
     <ClCompile Include="EffectAreas.cpp" />
@@ -321,6 +322,7 @@
     <ClInclude Include="LosslessScreenshots.hpp" />
     <ClInclude Include="DisablePetPreview.hpp" />
     <ClInclude Include="ShiftPetAttack.hpp" />
+    <ClInclude Include="Follow.hpp" />
     <ClInclude Include="SkillRange.hpp" />
     <ClInclude Include="WeaponRange.hpp" />
     <ClInclude Include="EffectAreas.hpp" />
