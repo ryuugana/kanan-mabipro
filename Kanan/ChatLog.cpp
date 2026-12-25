@@ -225,6 +225,32 @@ namespace kanan {
 		}
 	}
 
+	// Light enough to read on the dark Kanan window; general chat is plain white.
+	static const uint32_t kDefaultKindColors[ChatLog::kindCount] = {
+		IM_COL32(255, 255, 255, 255),  // General
+		IM_COL32(140, 200, 255, 255),  // Party
+		IM_COL32(255, 235, 140, 255),  // Whisper
+		IM_COL32(150, 235, 150, 255),  // Guild
+		IM_COL32(255, 200, 130, 255),  // Trade
+		IM_COL32(220, 170, 255, 255),  // Global
+		IM_COL32(255, 170, 170, 255),  // System
+	};
+
+	static const char* const kKindColorKeys[ChatLog::kindCount] = {
+		"ChatLog.Color.General",
+		"ChatLog.Color.Party",
+		"ChatLog.Color.Whisper",
+		"ChatLog.Color.Guild",
+		"ChatLog.Color.Trade",
+		"ChatLog.Color.Global",
+		"ChatLog.Color.System",
+	};
+
+	static int rgbFromColor(uint32_t col) {
+		return (int)((col & 0xFF) << 16 | ((col >> 8) & 0xFF) << 8 | ((col >> 16) & 0xFF));
+	}
+
+
 	ChatLog::ChatLog()
 		: m_fileLogEnabled{ false },
 		m_startedLogging{ false },
@@ -242,6 +268,10 @@ namespace kanan {
 	    m_isFieldBNotifyEnabled{ false },
 		m_file{}
 	{
+		for (int i = 0; i < kindCount; ++i) {
+			m_kindColors[i] = kDefaultKindColors[i];
+		}
+
 		m_hasSend = false;
 		m_hasRecv = true;
 		// Only the scrolling messages (auction / field boss) still come from packets; the chat
@@ -374,6 +404,35 @@ namespace kanan {
 				ImGui::BeginDisabled(!m_isChatLog);
 				ImGui::Checkbox("Show Chat Log", &m_isOpen);
 				ImGui::EndDisabled();
+
+				ImGui::Dummy(ImVec2{ 5.0f, 5.0f });
+				ImGui::TextUnformatted("Chat Colours");
+				ImGui::BeginDisabled(!m_isChatLog);
+
+				for (int i = 0; i < kindCount; ++i) {
+					float col[3] = {
+						(float)(m_kindColors[i] & 0xFF) / 255.0f,
+						(float)((m_kindColors[i] >> 8) & 0xFF) / 255.0f,
+						(float)((m_kindColors[i] >> 16) & 0xFF) / 255.0f,
+					};
+
+					ImGui::PushID(i);
+
+					if (ImGui::ColorEdit3(chatTabName((ChatKind)i), col)) {
+						m_kindColors[i] = IM_COL32((int)(col[0] * 255.0f + 0.5f), (int)(col[1] * 255.0f + 0.5f), (int)(col[2] * 255.0f + 0.5f), 255);
+					}
+
+					ImGui::PopID();
+				}
+
+				ImGui::EndDisabled();
+
+				if (ImGui::Button("Reset Chat Colours")) {
+					for (int i = 0; i < kindCount; ++i) {
+						m_kindColors[i] = kDefaultKindColors[i];
+					}
+				}
+
 				ImGui::TreePop();
 			}
 
@@ -422,6 +481,11 @@ namespace kanan {
 		m_isAuctionEnabled = cfg.get<bool>("AuctionMessageToChat.Enabled").value_or(false);
 		m_isFieldBossEnabled = cfg.get<bool>("FieldBossMessageToChat.Enabled").value_or(false);
 		m_isFieldBNotifyEnabled = cfg.get<bool>("FieldBossNotify.Enabled").value_or(false);
+
+		for (int i = 0; i < kindCount; ++i) {
+			auto rgb = cfg.get<int>(kKindColorKeys[i]).value_or(rgbFromColor(kDefaultKindColors[i]));
+			m_kindColors[i] = IM_COL32((rgb >> 16) & 0xFF, (rgb >> 8) & 0xFF, rgb & 0xFF, 255);
+		}
 		
 		m_isEnabled = m_isChatLog || m_isAuctionEnabled || m_isFieldBossEnabled;
 
@@ -437,6 +501,10 @@ namespace kanan {
 		cfg.set<bool>("AuctionMessageToChat.Enabled", m_isAuctionEnabled);
 		cfg.set<bool>("FieldBossMessageToChat.Enabled", m_isFieldBossEnabled);
 		cfg.set<bool>("FieldBossNotify.Enabled", m_isFieldBNotifyEnabled);
+
+		for (int i = 0; i < kindCount; ++i) {
+			cfg.set<int>(kKindColorKeys[i], rgbFromColor(m_kindColors[i]));
+		}
 	}
 
 	std::string ChatLog::getTime() {
@@ -795,7 +863,9 @@ void ChatLog::deleteOldLogs(string path, string fileName, tm tstruct) {
 			}
 
 			ImGui::PushID((int)i);
+			ImGui::PushStyleColor(ImGuiCol_Text, m_kindColors[entry.kind]);
 			ImGui::TextWrapped("%s", entry.text.c_str());
+			ImGui::PopStyleColor();
 
 			if (ImGui::IsItemClicked()) {
 				ImGui::SetClipboardText(entry.text.c_str());

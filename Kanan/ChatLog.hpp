@@ -87,6 +87,9 @@ namespace kanan {
         ImGuiTextFilter m_filter;
 
         std::vector<ChatLine> m_logs;
+
+		// The text colour of each chat kind in the Show Chat Log window (ImU32, RGBA).
+		uint32_t m_kindColors[kindCount];
 		std::ofstream m_file;
 
 		// When the last line was clicked (ImGui::GetTime seconds): shows the "Copied!" notice.
