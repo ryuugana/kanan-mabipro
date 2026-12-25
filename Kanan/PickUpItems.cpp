@@ -337,7 +337,6 @@ namespace kanan {
         const bool down = (GetAsyncKeyState(m_key.hotkey) & 0x8000) != 0;
 
         if (down && !m_keyWasDown) {
-            log("[PickUpItems] hotkey pressed (vk %d)", m_key.hotkey);
             startPickup();
         }
 
@@ -387,11 +386,6 @@ namespace kanan {
         const float range = m_range > 0.0f ? m_range : defaultPickupRange;
         const size_t count = nearbyItems(region, x, y, ids, maxNearby, range);
 
-        if (m_sentTotal == 0) {
-            log("[PickUpItems] pressed at region %u, %u / %u: %zu ground item(s) within %.0f",
-                region, x, y, count, (double)range);
-        }
-
         // The next item to try: the first one that isn't one we already gave up on.
         uint64_t candidate = 0;
 
@@ -403,7 +397,6 @@ namespace kanan {
         }
 
         if (candidate == 0) {
-            log("[PickUpItems] done: %d pickup request(s) sent", m_sentTotal);
             m_session = false;
             return;
         }
@@ -420,7 +413,6 @@ namespace kanan {
         }
 
         if (sendPickupCommand(ownID, candidate)) {
-            log("[PickUpItems] pick up %016llX", (unsigned long long)candidate);
             ++m_candidateTries;
             ++m_sentTotal;
         }
