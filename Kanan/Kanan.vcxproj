@@ -257,6 +257,7 @@
     <ClCompile Include="metrics_gui\ProggyTiny.cpp" />
     <ClCompile Include="Mods.cpp" />
     <ClCompile Include="PatchMod.cpp" />
+    <ClCompile Include="PickUpItems.cpp" />
     <ClCompile Include="RangedAttackSwap.cpp" />
     <ClCompile Include="SecondaryPassword.cpp" />
     <ClCompile Include="SelectiveNakedMode.cpp" />
@@ -404,6 +405,7 @@
     <ClInclude Include="Mod.hpp" />
     <ClInclude Include="Mods.hpp" />
     <ClInclude Include="PatchMod.hpp" />
+    <ClInclude Include="PickUpItems.hpp" />
     <ClInclude Include="RangedAttackSwap.hpp" />
     <ClInclude Include="SecondaryPassword.hpp" />
     <ClInclude Include="SelectiveNakedMode.hpp" />
