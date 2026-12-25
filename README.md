@@ -56,6 +56,7 @@ Every mod is off until you turn it on, except those in the recommended set if yo
 * Font Style: interface text in TrueType or bitmap fonts
 * Follow Player: right-click a player and choose Follow to walk after them; you stop beside them when they stop, and clicking to move somewhere else stops following
 * Gold Format: shows gold with commas (46,500), periods (46.500), short (46.5k) or money letters (46k500)
+* Hide Monster Info: hides the monster information (name, rank and combat power) shown above monsters while holding ALT
 * Keep Pet Window Open: keeps the pet window open after summoning a pet
 * Large Clock Text: shows the in-game clock in large text
 * Meditation Tint: tints characters that are meditating, and can show a Meditation condition icon

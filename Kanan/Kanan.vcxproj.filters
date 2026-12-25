@@ -183,6 +183,9 @@
     <ClCompile Include="Follow.cpp">
       <Filter>Source Files\Mods</Filter>
     </ClCompile>
+    <ClCompile Include="HideMonsterInfo.cpp">
+      <Filter>Source Files\Mods</Filter>
+    </ClCompile>
     <ClCompile Include="SkillRange.cpp">
       <Filter>Source Files\Mods</Filter>
     </ClCompile>
@@ -567,6 +570,9 @@
       <Filter>Header Files\Mods</Filter>
     </ClInclude>
     <ClInclude Include="Follow.hpp">
+      <Filter>Header Files\Mods</Filter>
+    </ClInclude>
+    <ClInclude Include="HideMonsterInfo.hpp">
       <Filter>Header Files\Mods</Filter>
     </ClInclude>
     <ClInclude Include="SkillRange.hpp">
