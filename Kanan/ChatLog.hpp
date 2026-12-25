@@ -1,8 +1,10 @@
 #pragma once
 
 #include <cstdarg>
+#include <cstdint>
 #include <fstream>
 #include <memory>
+#include <string>
 #include <unordered_map>
 #include <vector>
 
@@ -34,14 +36,38 @@ namespace kanan {
 
 		// For the chat window hook: the time to put in front of a line, or "" when Add Time to Chat is off.
 		std::wstring timePrefix();
+
+		// The chat channels the log window splits its tabs by: the game's own chat channel enum
+		// (0..6), with the pseudo-name tags the general channel carries split out.
+		enum ChatKind : uint8_t {
+			kindGeneral = 0,
+			kindParty,
+			kindWhisper,
+			kindGuild,
+			kindTrade,
+			kindGlobal,
+			kindSystem,
+			kindCount
+		};
+
+		struct ChatLine {
+			std::string text;
+			ChatKind kind;
+		};
+
+		// Called from the chat-window hook for every line the game adds to its chat window.
+		void onGameChatLine(const void* name, const void* message, unsigned long type);
 	private:
 		void hookLogWindow();
 
 		void startLogging();
+		void pruneOldLogs(const std::string& folder, tm tstruct);
 		void deleteOldLogs(std::string path, std::string fileName, tm tstruct);
 
-		void addChatLog(const std::string& msg);
+		void addChatLog(const std::string& msg, ChatKind kind);
+		std::string accountFolderName();
 		void drawChatLog();
+		void drawChatLogTab(const char* label, int kind);
 
 		std::string ChatLog::getTime();
 
@@ -60,8 +86,11 @@ namespace kanan {
 
         ImGuiTextFilter m_filter;
 
-        std::vector<std::string> m_logs;
+        std::vector<ChatLine> m_logs;
 		std::ofstream m_file;
+
+		// When the last line was clicked (ImGui::GetTime seconds): shows the "Copied!" notice.
+		float m_copiedAt;
 
 		// Add Time to Chat: in front of the name, where the chat window builds a line (see
 		// hookLineText); or, if that code isn't found, in front of the message, through the game's
@@ -74,20 +103,5 @@ namespace kanan {
 		// line text the patch above puts the time in; these give them the name with the time.
 		std::unique_ptr<FunctionHook> m_logLineHook;
 		std::unique_ptr<FunctionHook> m_historyLineHook;
-
-		std::unordered_map<long long, std::string> m_partyMembers;
-
-		const char* const ChatLog::m_emotes[10] = {
-			"(laugh)",
-			"(angry)",
-			"(serious)",
-			"(jeah)",
-			"(confused)",
-			"(pain)",
-			"(eyesclosed)",
-			"(surprised)",
-			"(love)",
-			"(sad)"
-		};
 	};
 }

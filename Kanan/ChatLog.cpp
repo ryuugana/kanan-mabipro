@@ -2,6 +2,7 @@
 
 #include <sstream>
 #include <ctime>
+#include <cwchar>
 #include <String.hpp>
 
 #include <Scan.hpp>
@@ -24,6 +25,7 @@ namespace kanan {
 	using StringContentFn = const wchar_t*(__thiscall*)(const void* str);
 
 	static ChatLog* g_chatLog{ nullptr };
+	static bool g_lineTextPatched{ false };
 	static ChatLineFn g_originalChatLine{ nullptr };
 	static StringCtorFn g_stringCtor{ nullptr };
 	static StringDtorFn g_stringDtor{ nullptr };
@@ -52,7 +54,8 @@ namespace kanan {
 	static void __stdcall prefixLine(void* line, const void* name) {
 		g_liveName = nullptr;
 
-		auto prefix = g_chatLog != nullptr ? g_chatLog->timePrefix() : std::wstring{};
+		// When the line text patch is in, the time is added there already.
+		auto prefix = g_chatLog != nullptr && !g_lineTextPatched ? g_chatLog->timePrefix() : std::wstring{};
 
 		if (prefix.empty()) {
 			return;
@@ -150,6 +153,10 @@ namespace kanan {
 
 	static void __fastcall hookedChatLine(void* interfaceMgr, void* edx, const void* name, const void* message,
 		unsigned long unknown1, unsigned long type, const void* extra, unsigned long unknown2) {
+		if (g_chatLog != nullptr) {
+			g_chatLog->onGameChatLine(name, message, type);
+		}
+
 		auto prefix = g_chatLog != nullptr ? g_chatLog->timePrefix() : std::wstring{};
 		auto text = prefix.empty() || message == nullptr ? nullptr : g_stringContent(message);
 
@@ -165,11 +172,65 @@ namespace kanan {
 		g_stringDtor(str);
 	}
 
+	// The chat channel the game's chat-line hook reports (pleione's chat_channel enum 0..6), with
+	// the pseudo-name tags the general channel carries split out into categories.
+	static ChatLog::ChatKind classifyChatLine(const std::wstring& name, unsigned long type) {
+		switch (type) {
+		case 0:
+			if (!name.empty() && name[0] == L'<') {
+				if (name == L"<PARTY>") {
+					return ChatLog::kindParty;
+				}
+				if (name == L"<PERSONALSHOP>") {
+					return ChatLog::kindTrade;
+				}
+				if (name == L"<ALL_CHANNELS>" || name == L"<CHANNEL>") {
+					return ChatLog::kindGlobal;
+				}
+				return ChatLog::kindSystem;     // <SYSTEM>, <SKILL>, any other tag
+			}
+			return ChatLog::kindGeneral;
+		case 1: return ChatLog::kindGlobal;
+		case 2: return ChatLog::kindParty;
+		case 3: return ChatLog::kindWhisper;
+		case 4: return ChatLog::kindGuild;
+		case 5: return ChatLog::kindTrade;
+		case 6: return ChatLog::kindSystem;
+		default: return ChatLog::kindGeneral;
+		}
+	}
+
+	// The tag in front of a log line for channels that don't carry one as their name.
+	static const char* chatTagFor(ChatLog::ChatKind kind) {
+		switch (kind) {
+		case ChatLog::kindParty: return "<PARTY>";
+		case ChatLog::kindWhisper: return "<WHISPER>";
+		case ChatLog::kindGuild: return "<GUILD>";
+		case ChatLog::kindTrade: return "<TRADE>";
+		case ChatLog::kindGlobal: return "<GLOBAL>";
+		default: return "";
+		}
+	}
+
+	static const char* chatTabName(ChatLog::ChatKind kind) {
+		switch (kind) {
+		case ChatLog::kindGeneral: return "General";
+		case ChatLog::kindParty: return "Party";
+		case ChatLog::kindWhisper: return "Whisper";
+		case ChatLog::kindGuild: return "Guild";
+		case ChatLog::kindTrade: return "Trade";
+		case ChatLog::kindGlobal: return "Global";
+		case ChatLog::kindSystem: return "System";
+		default: return "?";
+		}
+	}
+
 	ChatLog::ChatLog()
 		: m_fileLogEnabled{ false },
 		m_startedLogging{ false },
 		m_logs{},
 		m_filter{},
+		m_copiedAt{ -1000.0f },
 		m_scrollToBottom{ false },
 		m_autoScroll{ true },
 		m_isChatLog{ false },
@@ -179,19 +240,13 @@ namespace kanan {
 		m_isAuctionEnabled {false},
 	    m_isFieldBossEnabled{ false },
 	    m_isFieldBNotifyEnabled{ false },
-		m_file{},
-		m_partyMembers{}
+		m_file{}
 	{
 		m_hasSend = false;
 		m_hasRecv = true;
-		m_op.push_back(21100);
+		// Only the scrolling messages (auction / field boss) still come from packets; the chat
+		// log takes its lines from the game's chat window instead (hookedChatLine).
 		m_op.push_back(21101);
-		m_op.push_back(21107);
-		m_op.push_back(21109);
-		m_op.push_back(36502);
-		m_op.push_back(36504);
-		m_op.push_back(36520);
-		m_op.push_back(50031);
 
 		g_chatLog = this;
 
@@ -221,12 +276,16 @@ namespace kanan {
 
 			if (patch(m_linePatch)) {
 				log("[ChatLog] Patched the chat window's line text at %p", (void*)at);
+				g_lineTextPatched = true;
 				hookLogWindow();
-				return;
 			}
-
-			log("[ChatLog] Couldn't patch the chat window's line text; putting the time in front of messages instead");
+			else {
+				log("[ChatLog] Couldn't patch the chat window's line text; putting the time in front of messages instead");
+			}
 		}
+
+		// The chat window function is hooked even when the line text patch is in place: the Kanan
+		// chat log gets its lines from it.
 
 		auto chatLine = scan("Pleione.dll", "6A 0C B8 ? ? ? ? E8 ? ? ? ? 8B F9 33 DB 38 5F 48 0F 85 ? ? ? ? A1 ? ? ? ? 38 98 89 04 00 00");
 
@@ -249,6 +308,7 @@ namespace kanan {
 
 	ChatLog::~ChatLog() {
 		undoPatch(m_linePatch);
+		g_lineTextPatched = false;
 		m_chatLineHook.reset();
 		m_logLineHook.reset();
 		m_historyLineHook.reset();
@@ -304,9 +364,9 @@ namespace kanan {
 
 			if (ImGui::TreeNode("External Chat Log"))
 			{
-				ImGui::TextWrapped("Logs most chat messages to a text file when enabled. \n\n"
-					"Logged chat messages are sent to txt files in the \"Kanan Chat Log\" folder in your MabiPro folder. \n\n"
-					"Logged chat messages can also be viewed using Show Chat Log, which can be used as an alternative chat window.");
+				ImGui::TextWrapped("Logs the chat window's lines to a text file and to the Show Chat Log window. \n\n"
+					"Logged chat is saved as txt files in the \"Kanan Chat Logs\" folder in your MabiPro folder, in a folder named after your account. \n\n"
+					"Show Chat Log is an alternative chat window with a tab for each kind of chat; click a line to copy it.");
 				ImGui::Dummy(ImVec2{ 5.0f, 5.0f });
 				if (ImGui::Checkbox("Enable Chat Log", &m_isChatLog))
 					startLogging();
@@ -337,6 +397,11 @@ namespace kanan {
 	}
 
 	bool ChatLog::onWindow() {
+		// The account name is only there once the login was submitted, so keep trying.
+		if (m_isOpen && m_isChatLog && !m_startedLogging) {
+			startLogging();
+		}
+
 		if (m_isOpen && m_startedLogging && m_isChatLog) {
 			drawChatLog();
 		}
@@ -420,160 +485,67 @@ namespace kanan {
 	}
 
 	void ChatLog::onRecv(MabiMessage mabiMessage) {
-		std::string message = "";
-		CMabiPacket recvPacket;
-		recvPacket.SetSource(mabiMessage.buffer, mabiMessage.size);
-		int op = recvPacket.GetOP();
-
-		if (op == 21100)
-		{
-			message.append(recvPacket.GetElement(2)->str);
-		}
-		else if (op == 36502 || op == 36504)
-		{
-			message.append("party info");
-		}
-		else
-		{
-			message.append(recvPacket.GetElement(1)->str);
-		}
-
-		if (message.empty() || (message.length() == 1 && message.data()[0] == ' '))
-		{
+		// Only the scrolling messages (auction / field boss) still come from packets; the chat
+		// log itself takes its lines from the game's chat window (see hookedChatLine).
+		if (!m_isAuctionEnabled && !m_isFieldBossEnabled) {
 			return;
 		}
-		else if (op == 21101)
-		{
-			// Handle m_isAuctionEnabled, m_isFieldBossEnabled, and m_isFieldBNotifyEnabled
-			if (recvPacket.GetElement(0)->byte8 == 1 || recvPacket.GetElement(0)->byte8 == 8)
-			{
-				if (m_isAuctionEnabled && message.find("Channel 1") != string::npos) {
-					PacketData data;
-					data.type = 1;
-					data.byte8 = 7;
-					recvPacket.SetElement(&data, 0);
-					data.type = T_INT;
-					data.int32 = 0;
-					recvPacket.SetElement(&data, 2);
 
-					BYTE* p;
-					int tmpSizw = recvPacket.BuildPacket(&p);
+		CMabiPacket recvPacket;
+		recvPacket.SetSource(mabiMessage.buffer, mabiMessage.size);
 
-					// Only into the game's buffer if it fits.
-					if (tmpSizw <= mabiMessage.size) {
-						memcpy(mabiMessage.buffer, p, tmpSizw);
-					}
-
-					delete[] p;
-				}
-				else if ((m_isFieldBossEnabled && message.find("has appeared") != string::npos) ||
-					(m_isFieldBossEnabled && message.find("has defeated") != string::npos)) {
-					PacketData data;
-					data.type = T_BYTE;
-					data.byte8 = 7;
-					recvPacket.SetElement(&data, 0);
-
-					BYTE* p;
-					int tmpSizw = recvPacket.BuildPacket(&p);
-
-					if (tmpSizw <= mabiMessage.size) {
-						memcpy(mabiMessage.buffer, p, tmpSizw);
-					}
-
-					delete[] p;
-
-					if (message.find("has appeared") != string::npos && m_isFieldBNotifyEnabled)
-						notify();
-				}
-			}
-
-			if (recvPacket.GetElement(0)->byte8 != 7)
-			{
-				return;
-			}
+		if (recvPacket.GetOP() != 21101 || recvPacket.GetElementNum() < 2) {
+			return;
 		}
 
-		if (m_isChatLog)
+		std::string message = recvPacket.GetElement(1)->str;
+
+		if (message.empty() || (message.length() == 1 && message.data()[0] == ' ')) {
+			return;
+		}
+
+		if (recvPacket.GetElement(0)->byte8 == 1 || recvPacket.GetElement(0)->byte8 == 8)
 		{
-			ostringstream ss{};
-			switch (op)
-			{
-			case 21100: // All + Personal Shop
-				if (!string(recvPacket.GetElement(1)->str).find("<COMBAT>"))
-					break;
-				if (recvPacket.GetReciverId() > 4700000000000000 || (recvPacket.GetReciverId() > 0x10010000000000 && recvPacket.GetReciverId() < 0x10020000000000))
-					return;
-				if (strcmp(recvPacket.GetElement(1)->str, "<PERSONALSHOP>") == 0) {
-					ss << getTime() << " | <PERSONALSHOP> " << ": " << message;
-				}
-				else if (strcmp(recvPacket.GetElement(1)->str, "<PARTY>") == 0) {
-					ss << getTime() << " | <PARTY> " << ": " << message;
-				}
-				else {
-					bool isEmote = false;
-					for each(auto emote in m_emotes) {
-						if (message.find(emote) != string::npos)
-						{
-							isEmote = true;
-							break;
-						}
-					}
+			if (m_isAuctionEnabled && message.find("Channel 1") != string::npos) {
+				PacketData data;
+				data.type = 1;
+				data.byte8 = 7;
+				recvPacket.SetElement(&data, 0);
+				data.type = T_INT;
+				data.int32 = 0;
+				recvPacket.SetElement(&data, 2);
 
-					if (isEmote) break;
+				BYTE* p;
+				int tmpSizw = recvPacket.BuildPacket(&p);
 
-					ss << getTime() << " | " << recvPacket.GetElement(1)->str << ": " << message;
+				// Only into the game's buffer if it fits.
+				if (tmpSizw <= mabiMessage.size) {
+					memcpy(mabiMessage.buffer, p, tmpSizw);
 				}
-				break;
-			case 21101: // System
-				if (!string(recvPacket.GetElement(1)->str).find("<COMBAT>"))
-					break;
-				if (strcmp(recvPacket.GetElement(1)->str, "Your skill latency reduction value has been detected to be too high. Please lower it..") == 0)
-					return;
-				ss << getTime() << " | <SYSTEM> " << ": " << recvPacket.GetElement(1)->str;
-				break;
-			case 21107: // Whisper
-				ss << getTime() << " | <WHISPER> " << recvPacket.GetElement(0)->str << ": " << recvPacket.GetElement(1)->str;
-				break;
-			case 21109: // Beginner
-				ss << getTime() << " | <GLOBAL> " << recvPacket.GetElement(0)->str << ": " << recvPacket.GetElement(1)->str;
-				break;
-			case 36502: // Party info
-					m_partyMembers[recvPacket.GetElement(2)->ID] = recvPacket.GetElement(3)->str;
-					break;
-			case 36504: // Party info
-				for (int i = 14; i < recvPacket.GetElementNum();) {
-					if (recvPacket.GetElement(i)->type == T_LONG) {
-						m_partyMembers[recvPacket.GetElement(i)->ID] = recvPacket.GetElement(i + 1)->str;
-						i += 11;
-					}
-					else {
-						i += 8;
-					}
-				}
-				break;
-			case 36520: // Party
-				if (m_partyMembers.find(recvPacket.GetElement(0)->ID) == m_partyMembers.end()) {
-					ss << getTime() << " | <PARTY> " << ": " << message;
-				}
-				else {
-					ss << getTime() << " | <PARTY> " << m_partyMembers[recvPacket.GetElement(0)->ID] << ": " << message;
-				}
-				break;
-			case 50031: // Guild
-				ss << getTime() << " | <GUILD> " << recvPacket.GetElement(0)->str << ": " << message;
-				break;
-			default:
-				break;
+
+				delete[] p;
 			}
-			if (ss.str().size() > 0)
-			{
-				std::string log = ss.str();
-				std::replace(log.begin(), log.end(), '%', 'p');
-				addChatLog(log.c_str());
+			else if ((m_isFieldBossEnabled && message.find("has appeared") != string::npos) ||
+				(m_isFieldBossEnabled && message.find("has defeated") != string::npos)) {
+				PacketData data;
+				data.type = T_BYTE;
+				data.byte8 = 7;
+				recvPacket.SetElement(&data, 0);
+
+				BYTE* p;
+				int tmpSizw = recvPacket.BuildPacket(&p);
+
+				if (tmpSizw <= mabiMessage.size) {
+					memcpy(mabiMessage.buffer, p, tmpSizw);
+				}
+
+				delete[] p;
+
+				if (message.find("has appeared") != string::npos && m_isFieldBNotifyEnabled)
+					notify();
 			}
 		}
 	}
-
 void ChatLog::deleteOldLogs(string path, string fileName, tm tstruct) {
 		int year = 0;
 		int month = 0;
@@ -641,54 +613,208 @@ void ChatLog::deleteOldLogs(string path, string fileName, tm tstruct) {
 		}
 	}
 
-	void ChatLog::startLogging() {
-		if (m_startedLogging)
+	// Deletes the dated log files older than a week from a folder.
+	void ChatLog::pruneOldLogs(const std::string& folder, tm tstruct) {
+		WIN32_FIND_DATAW data{};
+		auto handle = FindFirstFileW(widen(folder + "*").c_str(), &data);
+
+		if (handle == INVALID_HANDLE_VALUE) {
 			return;
-
-		if (CreateDirectory(L"Kanan Chat Logs", NULL) ||
-			ERROR_ALREADY_EXISTS == GetLastError()) {
-			time_t     now = time(0);
-			struct tm  tstruct;
-			char       buf[80];
-			localtime_s(&tstruct, &now);
-			strftime(buf, sizeof(buf), "%Y-%m-%d", &tstruct);
-
-
-			DIR *dir;
-			struct dirent *ent;
-			string chatLogFolder = g_kanan->getPath();
-			chatLogFolder.append("\\Kanan Chat Logs\\");
-
-			if ((dir = opendir(chatLogFolder.c_str())) != NULL) {
-				while ((ent = readdir(dir)) != NULL) {
-					string str(ent->d_name);
-					deleteOldLogs(chatLogFolder, str, tstruct);
-				}
-				closedir(dir);
-			}
-			else {
-				return;
-			}
-
-			string chatLogPath = chatLogFolder + buf + ".txt";
-
-			m_file.open(chatLogPath, std::ios::out | std::ios::app);
-			if (m_file.fail())
-				return;
-			m_file.exceptions(m_file.exceptions() | std::ios::failbit | std::ifstream::badbit);
-
-			m_startedLogging = true;
-
-			log("Started logging chat in %s", chatLogPath);
 		}
+
+		do {
+			if ((data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0) {
+				continue;
+			}
+
+			deleteOldLogs(folder, narrow(data.cFileName), tstruct);
+		} while (FindNextFileW(handle, &data));
+
+		FindClose(handle);
 	}
 
-	void ChatLog::addChatLog(const string& msg) {
-		m_logs.push_back(msg);
+	// The account's login name (CAccount + 0x10, wide), cleaned up for use as a folder name.
+	// Empty until the login form was submitted - the game fills it in at login.
+	std::string ChatLog::accountFolderName() {
+		auto game = g_kanan != nullptr ? g_kanan->getGame() : nullptr;
+		auto account = game != nullptr ? game->getAccount() : nullptr;
+
+		if (account == nullptr) {
+			return {};
+		}
+
+		std::wstring name(account->accountName);
+
+		for (auto& c : name) {
+			if (c < 0x20 || wcschr(L"<>:\"/\\|?*", c) != nullptr) {
+				c = L'_';
+			}
+		}
+
+		while (!name.empty() && (name.back() == L'.' || name.back() == L' ')) {
+			name.pop_back();
+		}
+
+		return name.empty() ? std::string{} : narrow(name);
+	}
+
+	void ChatLog::startLogging() {
+		if (m_startedLogging) {
+			return;
+		}
+
+		// The account name only exists once the login was submitted; onGameChatLine calls this
+		// again on the first chat line if it wasn't there yet.
+		auto account = accountFolderName();
+
+		if (account.empty()) {
+			return;
+		}
+
+		const std::string root = g_kanan->getPath() + "\\Kanan Chat Logs\\";
+
+		if (!CreateDirectoryW(widen(root).c_str(), nullptr) && GetLastError() != ERROR_ALREADY_EXISTS) {
+			return;
+		}
+
+		time_t now = time(0);
+		struct tm tstruct;
+		char buf[80];
+		localtime_s(&tstruct, &now);
+		strftime(buf, sizeof(buf), "%Y-%m-%d", &tstruct);
+
+		// A week of logs is kept: prune the old files (also the flat folder of older versions).
+		pruneOldLogs(root, tstruct);
+
+		const std::string accountFolder = root + account + "\\";
+
+		if (!CreateDirectoryW(widen(accountFolder).c_str(), nullptr) && GetLastError() != ERROR_ALREADY_EXISTS) {
+			return;
+		}
+
+		pruneOldLogs(accountFolder, tstruct);
+
+		const std::string chatLogPath = accountFolder + buf + ".txt";
+
+		m_file.open(chatLogPath, std::ios::out | std::ios::app);
+
+		if (m_file.fail()) {
+			return;
+		}
+
+		m_file.exceptions(m_file.exceptions() | std::ios::failbit | std::ifstream::badbit);
+
+		m_startedLogging = true;
+
+		log("Started logging chat in %s", chatLogPath.c_str());
+	}
+
+	void ChatLog::addChatLog(const std::string& msg, ChatKind kind) {
+		m_logs.push_back(ChatLine{ msg, kind });
 
 		m_scrollToBottom = true;
 
-		m_file << msg << std::endl;
+		if (m_file.is_open()) {
+			m_file << msg << std::endl;
+		}
+	}
+
+	// Called from the chat-line hook (hookedChatLine) for every line the game adds to its chat
+	// window. The text is the game's own wide text, so Hangul, kana and CJK don't depend on how
+	// the server encoded the chat packet.
+	void ChatLog::onGameChatLine(const void* nameObj, const void* messageObj, unsigned long type) {
+		if (!m_isChatLog || g_stringContent == nullptr) {
+			return;
+		}
+
+		const wchar_t* nameText = nameObj != nullptr ? g_stringContent(nameObj) : nullptr;
+		const wchar_t* messageText = messageObj != nullptr ? g_stringContent(messageObj) : nullptr;
+
+		if (messageText == nullptr || messageText[0] == L'\0') {
+			return;
+		}
+
+		const std::wstring name = nameText != nullptr ? nameText : L"";
+
+		// Combat spam (Critical Hit and the like) was never in the chat log.
+		if (type == 0 && name == L"<COMBAT>") {
+			return;
+		}
+
+		const auto kind = classifyChatLine(name, type);
+		const auto nameStr = narrow(name);
+		const auto msgStr = narrow(std::wstring_view(messageText));
+		const bool nameIsTag = !nameStr.empty() && nameStr[0] == '<';
+
+		std::string line = getTime() + " | ";
+
+		if (kind == kindGeneral) {
+			line += nameStr + ": " + msgStr;
+		}
+		else if (kind == kindSystem) {
+			if (!nameIsTag || nameStr == "<SYSTEM>") {
+				line += "<SYSTEM> : ";
+			}
+			else {
+				line += nameStr + " : ";
+			}
+			line += msgStr;
+		}
+		else if (nameIsTag) {
+			line += nameStr + " : " + msgStr;
+		}
+		else {
+			line += std::string(chatTagFor(kind)) + " " + nameStr + ": " + msgStr;
+		}
+
+		if (!m_startedLogging) {
+			startLogging();
+		}
+
+		addChatLog(line, kind);
+	}
+
+	void ChatLog::drawChatLogTab(const char* label, int kind) {
+		if (!ImGui::BeginTabItem(label)) {
+			return;
+		}
+
+		std::string childId = std::string("scrolling##") + label;
+
+		ImGui::BeginChild(childId.c_str(), ImVec2(0, 0), false, ImGuiWindowFlags_AlwaysVerticalScrollbar);
+
+		for (size_t i = 0; i < m_logs.size(); ++i) {
+			const auto& entry = m_logs[i];
+
+			if (kind >= 0 && (int)entry.kind != kind) {
+				continue;
+			}
+
+			if (m_filter.IsActive() && !m_filter.PassFilter(entry.text.c_str())) {
+				continue;
+			}
+
+			ImGui::PushID((int)i);
+			ImGui::TextWrapped("%s", entry.text.c_str());
+
+			if (ImGui::IsItemClicked()) {
+				ImGui::SetClipboardText(entry.text.c_str());
+				m_copiedAt = (float)ImGui::GetTime();
+			}
+
+			if (ImGui::IsItemHovered()) {
+				ImGui::SetTooltip("Click to copy");
+			}
+
+			ImGui::PopID();
+		}
+
+		if (m_scrollToBottom && m_autoScroll) {
+			ImGui::SetScrollHereY(1.0f);
+		}
+
+		ImGui::EndChild();
+		ImGui::EndTabItem();
 	}
 
 	void ChatLog::drawChatLog() {
@@ -703,31 +829,26 @@ void ChatLog::deleteOldLogs(string path, string fileName, tm tstruct) {
 
 		ImGui::SameLine();
 		m_filter.Draw("Filter", -100.0f);
+
+		if (ImGui::GetTime() - m_copiedAt < 1.0f) {
+			ImGui::SameLine();
+			ImGui::TextDisabled("Copied!");
+		}
+
 		ImGui::Separator();
-		ImGui::BeginChild("scrolling", ImVec2(0, 0), false, ImGuiWindowFlags_AlwaysVerticalScrollbar);
 
-		if (m_filter.IsActive()) {
-			for (auto log : m_logs)
-			{
-				if (m_filter.PassFilter(log.c_str())) {
-					ImGui::TextWrapped(log.c_str());
-				}
-			}
-		}
-		else {
-			for (auto log : m_logs)
-			{
-				ImGui::TextWrapped(log.c_str());
-			}
-		}
+		if (ImGui::BeginTabBar("ChatLogTabs")) {
+			drawChatLogTab("All", -1);
 
-		if (m_scrollToBottom && m_autoScroll) {
-			ImGui::SetScrollHereY(1.0f);
+			for (int k = 0; k < kindCount; ++k) {
+				drawChatLogTab(chatTabName((ChatKind)k), k);
+			}
+
+			ImGui::EndTabBar();
 		}
 
 		m_scrollToBottom = false;
 
-		ImGui::EndChild();
 		ImGui::End();
 	}
 }
