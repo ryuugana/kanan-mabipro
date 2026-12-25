@@ -288,7 +288,7 @@ namespace kanan {
         addMessageMod(make_unique<ChatTranslator>(), chat, "Chat Translator", "Automatically translates incoming player chat and lets you translate what you type (.tr <lang>).");
         addMod(make_unique<DisableNagle>(), system, "Disable Nagle", "Sends game packets immediately instead of batching them, reducing combat and skill lag.");
         addMod(make_unique<BorderlessWindow>(), graphics, "Borderless Window", "Runs the game in a borderless window or fullscreen window.");
-        addMessageMod(make_unique<EntityViewer>(), ui, "Entity Viewer", "Opens a window to inspect nearby players, monsters, and NPCs (gear, buffs, stats, and colors).");
+        addMod(make_unique<EntityViewer>(), ui, "Entity Viewer", "Opens a window to inspect nearby players, monsters, and NPCs (gear, buffs, stats, and colors).");
         addMod(make_unique<FieldOfView>(), graphics, "Field Of View", "Adjusts how wide the camera sees (higher values show more of the world at once).");
         addMod(make_unique<DisplayScaling>(), graphics, "Display Scaling",
             "Keeps the game sharp instead of blurry on high-DPI monitors (1440p, 4K, laptops) using Windows display scaling.");

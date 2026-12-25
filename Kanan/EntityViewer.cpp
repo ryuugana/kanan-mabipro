@@ -1,27 +1,596 @@
 #include "EntityViewer.hpp"
 
-#include "imgui.h"
+#include <Windows.h>
+
+#include <imgui.h>
+
+#include <algorithm>
+#include <cstring>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+#include <String.hpp>
 
 #include "Kanan.hpp"
 #include "Creature.hpp"
-#include "Log.hpp"
 #include "Prop.hpp"
+#include "Log.hpp"
 
-#include <vector>
-#include <mutex>
-#include <memory>
-#include <algorithm>
+using namespace std;
 
-namespace kanan
-{
+namespace kanan {
+	namespace {
+		//
+		// Where the entities live (MabiPro 603.1 layout):
+		//
+		// Characters: pleione::CFactory is the client's character factory (a TSingleton, its
+		// instance pointer sits at the exported s_pInstanceBlock). The character map is at
+		// factory + 0x24 and the entries are chained through factory + 0x28:
+		//   node + 0x00 next, node + 0x08 object id (uint64), node + 0x10 pleione::CCharacter*.
+		//
+		// Props: CWorld (exported s_pInstanceBlock) + 0x0C -> ITerrain, + 0x15C -> IRegion
+		// (current region), + 0xCC -> area list (node = *(list + 4), area = *(node + 0x10),
+		// next = *(node)). Each area's context (area + 0x0C) holds a prop tree at +0x90
+		// (stlport RB tree: header at ctx + 0x90, root at +0x94, leftmost at +0x98; node
+		// + 0x04 parent, + 0x08 left, + 0x0C right, + 0x10 key (entity id), + 0x18
+		// core::IPropEntity*).
+		//
+		uintptr_t g_factoryBlock = 0;
+		uintptr_t g_worldBlock = 0;
+
+		// esl::CStringT<wchar_t>::GetSafeContent - reads the text of an esl::CStringT field.
+		using EslStringContentFn = const wchar_t* (__thiscall*)(const void*);
+		EslStringContentFn g_eslStringContent = nullptr;
+
+		// core::IConditionMgr::IsIn - the condition flag test the client uses for the
+		// overhead condition balloon (ids 0..0xA0).
+		using ConditionIsInFn = bool (__thiscall*)(const void*, int);
+		ConditionIsInFn g_conditionIsIn = nullptr;
+
+		// Equipment: CCharacter + 0x19c -> pleione::CEquipment (0x618 bytes). The applied
+		// appearance records live at +0x08, 17 slots of 0x2c bytes each: byte 0 = valid,
+		// +0x04 item id, +0x0c the state/figures dword, +0x10 knock count, +0x14/+0x18/+0x1c
+		// the three colors. The slot for a pocket comes from the client's own pocket -> slot
+		// table (Pleione FUN_63941da1: 3->6, 4->7, 5->1, 6->4, 7->5, 8->2, 9->8, 10->10,
+		// 0xb->0xb, 0xc/0xe->0xc, 0xd/0xf->0xd, 0x10->0xf, 0x11->0x10). Unlike inventory
+		// (only the local player has one) this is filled for local, remote and NPC characters.
+		struct SlotPocket {
+			int slot;
+			uint32_t pocket;
+		};
+
+		constexpr SlotPocket slotPockets[] = {
+			{ 1, 5 },   // Armor
+			{ 2, 8 },   // Head
+			{ 4, 6 },   // Glove
+			{ 5, 7 },   // Shoe
+			{ 6, 3 },   // Face
+			{ 7, 4 },   // Hair
+			{ 8, 9 },   // Robe
+			{ 10, 10 }, // R Hand 1
+			{ 11, 11 }, // R Hand 2
+			{ 12, 12 }, // L Hand 1
+			{ 13, 13 }, // L Hand 2
+			{ 15, 16 }, // Acc 1
+			{ 16, 17 }, // Acc 2
+		};
+
+		constexpr int maxCharacters = 4096;
+		constexpr int maxProps = 16384;
+		constexpr int conditionCount = 0xA1;
+		constexpr int maxItems = 32;
+		constexpr uintptr_t equipmentRecordSize = 0x2c;
+		constexpr uintptr_t equipmentRecords = 0x08;
+
+		struct CharacterRef {
+			uint64_t  id;
+			uintptr_t pointer;
+		};
+
+		struct PropRef {
+			uint64_t  id;
+			uintptr_t pointer;
+		};
+
+		// POD snapshot of one pleione::CCharacter, read inside a single SEH frame.
+		struct RawCharacter {
+			uint64_t id;
+			wchar_t  name[64];
+			wchar_t  standStyle[64];
+			wchar_t  mateName[64];
+
+			uint32_t race;
+			uint8_t  skinColor;
+			uint8_t  eyeType;
+			uint8_t  eyeColor;
+			uint8_t  mouthType;
+
+			uint32_t status;
+			uint32_t statusEx;
+
+			float    height;
+			float    weight;
+			float    upper;
+			float    lower;
+
+			uint32_t region;
+			uint32_t x;
+			uint32_t y;
+			int8_t   direction;
+			uint32_t battleState;
+			uint8_t  weaponSet;
+
+			uint32_t color1;
+			uint32_t color2;
+			uint32_t color3;
+			float    combatPower;
+
+			float    life;
+			float    lifeMaxBase;
+			float    lifeMaxMod;
+			float    lifeInjured;
+
+			uint16_t title;
+			uint16_t optionTitle;
+			uint64_t titleApplied;
+
+			uint64_t conditions[4];
+
+			ItemInfo items[maxItems];
+			int      itemCount;
+		};
+
+		// POD snapshot of one core::IPropEntity.
+		struct RawProp {
+			uint64_t id;
+			wchar_t  name[64];
+			wchar_t  title[64];
+			wchar_t  state[128];
+
+			uint32_t classId;
+			uint32_t region;
+			float    x;
+			float    altitude;
+			float    y;
+			float    direction;
+			float    scale;
+			uint32_t colors[9];
+			uint8_t  fixedAltitude;
+		};
+
+		// Copies the contents of an esl::CStringT<wchar_t> field (address of the CStringT
+		// itself, e.g. parameter + 0x14) into OUT. Plain data only, so it is safe in __try.
+		void copyEslString(uintptr_t field, wchar_t* out, size_t capacity) {
+			if (out == nullptr || capacity == 0) {
+				return;
+			}
+
+			out[0] = L'\0';
+
+			if (g_eslStringContent == nullptr) {
+				return;
+			}
+
+			__try {
+				const wchar_t* text = g_eslStringContent((const void*)field);
+
+				if (text != nullptr) {
+					size_t i = 0;
+
+					for (; i + 1 < capacity && text[i] != L'\0'; ++i) {
+						out[i] = text[i];
+					}
+
+					out[i] = L'\0';
+				}
+			}
+			__except (EXCEPTION_EXECUTE_HANDLER) {
+				out[0] = L'\0';
+			}
+		}
+
+		string toUtf8(const wchar_t* text) {
+			return narrow(wstring_view(text));
+		}
+
+		//
+		// Reading a character straight from memory.
+		//
+		// pleione::CCharacter + 0x88 -> CParameter (core::IParameter / IParameterBase2). The
+		// field offsets below are the ones the Standard.dll IParameterBase2 getters read
+		// (GetType -> +0x38, GetSkinColor -> +0x44, GetStatus -> +0x64, GetScaleHeight ->
+		// +0x7c, ... GetCombatPower -> +0x110, GetMotionType -> +0x11c, GetLife -> +0x128,
+		// GetLifeMaxBase -> +0x134, GetLifeDamaged -> +0x140, GetLifeMaxMod -> +0x14c).
+		// CCharacter + 0x98 -> CTitleMgr, + 0x9c -> CMateMgr, + 0xa4 -> CConditionMgr.
+		//
+		bool readCharacter(uintptr_t character, uint64_t id, RawCharacter& out) {
+			bool ok = true;
+
+			out.id = id;
+			out.name[0] = L'\0';
+			out.standStyle[0] = L'\0';
+			out.mateName[0] = L'\0';
+			out.itemCount = 0;
+			memset(out.conditions, 0, sizeof(out.conditions));
+
+			__try {
+				const uintptr_t parameter = *(const uintptr_t*)(character + 0x88);
+
+				if (parameter == 0) {
+					ok = false;
+				}
+				else {
+					out.race = *(const uint32_t*)(parameter + 0x38);
+					out.skinColor = *(const uint8_t*)(parameter + 0x44);
+					out.eyeType = *(const uint8_t*)(parameter + 0x4c);
+					out.eyeColor = *(const uint8_t*)(parameter + 0x54);
+					out.mouthType = *(const uint8_t*)(parameter + 0x5c);
+
+					out.status = *(const uint32_t*)(parameter + 0x64);
+					out.statusEx = *(const uint32_t*)(parameter + 0x70);
+
+					out.height = *(const float*)(parameter + 0x7c);
+					out.weight = *(const float*)(parameter + 0x88);
+					out.upper = *(const float*)(parameter + 0x94);
+					out.lower = *(const float*)(parameter + 0xa0);
+
+					out.region = *(const uint32_t*)(parameter + 0xac);
+					out.x = *(const uint32_t*)(parameter + 0xb8);
+					out.y = *(const uint32_t*)(parameter + 0xc4);
+					out.direction = *(const int8_t*)(parameter + 0xd0);
+					out.battleState = *(const uint32_t*)(parameter + 0xd8);
+					out.weaponSet = *(const uint8_t*)(parameter + 0xe4);
+
+					out.color1 = *(const uint32_t*)(parameter + 0xec);
+					out.color2 = *(const uint32_t*)(parameter + 0xf8);
+					out.color3 = *(const uint32_t*)(parameter + 0x104);
+					out.combatPower = *(const float*)(parameter + 0x110);
+
+					out.life = *(const float*)(parameter + 0x128);
+					out.lifeMaxBase = *(const float*)(parameter + 0x134);
+					out.lifeInjured = *(const float*)(parameter + 0x140);
+					out.lifeMaxMod = *(const float*)(parameter + 0x14c);
+
+					copyEslString(parameter + 0x14, out.name, _countof(out.name));
+					copyEslString(parameter + 0x11c, out.standStyle, _countof(out.standStyle));
+
+					// Title manager: selected title (+0x10), applied time (+0x18), option title (+0x20).
+					const uintptr_t titleMgr = *(const uintptr_t*)(character + 0x98);
+
+					if (titleMgr != 0) {
+						out.title = *(const uint16_t*)(titleMgr + 0x10);
+						out.titleApplied = *(const uint64_t*)(titleMgr + 0x18);
+						out.optionTitle = *(const uint16_t*)(titleMgr + 0x20);
+					}
+
+					// Mate manager: the partner name is a CStringT at +0x10.
+					const uintptr_t mateMgr = *(const uintptr_t*)(character + 0x9c);
+
+					if (mateMgr != 0) {
+						copyEslString(mateMgr + 0x10, out.mateName, _countof(out.mateName));
+					}
+
+					// Conditions: the same flag test the client's IsIn does.
+					const uintptr_t conditionMgr = *(const uintptr_t*)(character + 0xa4);
+
+					if (conditionMgr != 0 && g_conditionIsIn != nullptr) {
+						for (int i = 0; i < conditionCount; ++i) {
+							if (g_conditionIsIn((const void*)conditionMgr, i)) {
+								out.conditions[i >> 6] |= (1ULL << (i & 63));
+							}
+						}
+					}
+
+					// Equipped items: the character's equipment appearance records.
+					const uintptr_t equipment = *(const uintptr_t*)(character + 0x19c);
+
+					if (equipment != 0) {
+						for (const auto& slotPocket : slotPockets) {
+							if (out.itemCount >= maxItems) {
+								break;
+							}
+
+							const uintptr_t record = equipment + equipmentRecords + (uintptr_t)slotPocket.slot * equipmentRecordSize;
+
+							if (*(const uint8_t*)record == 0) {
+								continue;
+							}
+
+							ItemInfo& info = out.items[out.itemCount++];
+							memset(&info, 0, sizeof(info));
+							info.Pocket = (int)slotPocket.pocket;
+							info.Id = (int)*(const uint32_t*)(record + 0x04);
+							info.Color1 = *(const uint32_t*)(record + 0x14);
+							info.Color2 = *(const uint32_t*)(record + 0x18);
+							info.Color3 = *(const uint32_t*)(record + 0x1c);
+							memcpy(&info.State, (const void*)(record + 0x0c), 4);
+							info.KnockCount = *(const uint8_t*)(record + 0x10);
+						}
+					}
+				}
+			}
+			__except (EXCEPTION_EXECUTE_HANDLER) {
+				ok = false;
+			}
+
+			return ok;
+		}
+
+		//
+		// Reading a prop straight from memory.
+		//
+		// core::IPropEntity: +0x0C entity name (CStringT), +0x6D fixed altitude flag,
+		// +0x78 class id, +0x7C region, +0x80 X, +0x84 altitude, +0x88 Y, +0x8C direction,
+		// +0x90 scale, +0x94..+0xB7 the nine colors, +0x50 state name (CStringT),
+		// +0xC0 title key (CStringT). These are the same fields GetAppearance (SPropAppearance)
+		// and GetCurStateName/GetColor/GetEntityAltitude read.
+		//
+		bool readProp(uintptr_t prop, uint64_t id, RawProp& out) {
+			bool ok = true;
+
+			out.id = id;
+			out.name[0] = L'\0';
+			out.title[0] = L'\0';
+			out.state[0] = L'\0';
+			memset(out.colors, 0, sizeof(out.colors));
+
+			__try {
+				out.classId = *(const uint32_t*)(prop + 0x78);
+				out.region = *(const uint32_t*)(prop + 0x7c);
+				out.x = *(const float*)(prop + 0x80);
+				out.altitude = *(const float*)(prop + 0x84);
+				out.y = *(const float*)(prop + 0x88);
+				out.direction = *(const float*)(prop + 0x8c);
+				out.scale = *(const float*)(prop + 0x90);
+
+				for (int i = 0; i < 9; ++i) {
+					out.colors[i] = *(const uint32_t*)(prop + 0x94 + i * 4);
+				}
+
+				out.fixedAltitude = *(const uint8_t*)(prop + 0x6D);
+
+				copyEslString(prop + 0x0c, out.name, _countof(out.name));
+				copyEslString(prop + 0x50, out.state, _countof(out.state));
+				copyEslString(prop + 0xc0, out.title, _countof(out.title));
+			}
+			__except (EXCEPTION_EXECUTE_HANDLER) {
+				ok = false;
+			}
+
+			return ok;
+		}
+
+		// Walks CFactory's character list into OUT. Plain data only (SEH-safe).
+		bool collectCharacters(uintptr_t factoryBlock, CharacterRef* out, int capacity, int& count) {
+			bool ok = true;
+			count = 0;
+
+			__try {
+				const uintptr_t factory = *(const uintptr_t*)factoryBlock;
+
+				if (factory != 0) {
+					uintptr_t node = *(const uintptr_t*)(factory + 0x28);
+					int guard = 0;
+
+					while (node != 0 && count < capacity && guard++ < 20000) {
+						CharacterRef& ref = out[count];
+						ref.id = *(const uint64_t*)(node + 0x08);
+						ref.pointer = *(const uintptr_t*)(node + 0x10);
+
+						if (ref.pointer != 0) {
+							++count;
+						}
+
+						node = *(const uintptr_t*)node;
+					}
+				}
+			}
+			__except (EXCEPTION_EXECUTE_HANDLER) {
+				ok = false;
+			}
+
+			return ok;
+		}
+
+		// In-order successor of an stlport RB tree node (node +4 parent, +8 left, +C right),
+		// the same traversal the client's own tree iteration uses.
+		uintptr_t treeNext(uintptr_t node) {
+			uintptr_t right = *(const uintptr_t*)(node + 0x0c);
+
+			if (right == 0) {
+				uintptr_t parent = *(const uintptr_t*)(node + 0x04);
+
+				if (node == *(const uintptr_t*)(parent + 0x0c)) {
+					do {
+						node = parent;
+						parent = *(const uintptr_t*)(node + 0x04);
+					} while (node == *(const uintptr_t*)(parent + 0x0c));
+				}
+
+				if (*(const uintptr_t*)(node + 0x0c) == parent) {
+					parent = node;
+				}
+
+				return parent;
+			}
+
+			uintptr_t left = *(const uintptr_t*)(right + 0x08);
+
+			if (left != 0) {
+				do {
+					right = left;
+					left = *(const uintptr_t*)(left + 0x08);
+				} while (left != 0);
+			}
+
+			return right;
+		}
+
+		// Walks every area's prop tree of the current region into OUT. Plain data only.
+		bool collectProps(uintptr_t worldBlock, PropRef* out, int capacity, int& count) {
+			bool ok = true;
+			count = 0;
+
+			__try {
+				const uintptr_t world = *(const uintptr_t*)worldBlock;
+
+				if (world != 0) {
+					const uintptr_t terrain = *(const uintptr_t*)(world + 0x0c);
+					const uintptr_t region = terrain != 0 ? *(const uintptr_t*)(terrain + 0x15c) : 0;
+					const uintptr_t list = region != 0 ? *(const uintptr_t*)(region + 0xcc) : 0;
+
+					if (list != 0) {
+						for (uintptr_t node = *(const uintptr_t*)(list + 0x04); node != 0 && count < capacity; node = *(const uintptr_t*)node) {
+							const uintptr_t area = *(const uintptr_t*)(node + 0x10);
+
+							if (area == 0) {
+								continue;
+							}
+
+							const uintptr_t context = *(const uintptr_t*)(area + 0x0c);
+
+							if (context == 0) {
+								continue;
+							}
+
+							const uintptr_t header = context + 0x90;
+							uintptr_t treeNode = *(const uintptr_t*)(context + 0x98);
+							int guard = 0;
+
+							while (treeNode != 0 && treeNode != header && count < capacity && guard++ < 20000) {
+								PropRef& ref = out[count];
+								ref.id = *(const uint64_t*)(treeNode + 0x10);
+								ref.pointer = *(const uintptr_t*)(treeNode + 0x18);
+
+								if (ref.pointer != 0) {
+									++count;
+								}
+
+								treeNode = treeNext(treeNode);
+							}
+						}
+					}
+				}
+			}
+			__except (EXCEPTION_EXECUTE_HANDLER) {
+				ok = false;
+			}
+
+			return ok;
+		}
+
+		void applyCharacter(Creature& creature, const RawCharacter& raw) {
+			creature.Type = 5;   // the packet type all public characters came in with
+			creature.Name = toUtf8(raw.name);
+			creature.Race = (int)raw.race;
+
+			creature.SkinColor = raw.skinColor;
+			creature.EyeType = raw.eyeType;
+			creature.EyeColor = raw.eyeColor;
+			creature.MouthType = raw.mouthType;
+
+			creature.State = raw.status;
+			creature.StateEx = raw.statusEx;
+
+			creature.Height = raw.height;
+			creature.Weight = raw.weight;
+			creature.Upper = raw.upper;
+			creature.Lower = raw.lower;
+
+			creature.Region = (int)raw.region;
+			creature.X = (int)raw.x;
+			creature.Y = (int)raw.y;
+			creature.Direction = (uint8_t)raw.direction;
+			creature.BattleState = (int)raw.battleState;
+			creature.WeaponSet = raw.weaponSet;
+
+			creature.Color1 = raw.color1;
+			creature.Color2 = raw.color2;
+			creature.Color3 = raw.color3;
+			creature.CombatPower = raw.combatPower;
+
+			creature.StandStyle = toUtf8(raw.standStyle);
+
+			creature.LifeRaw = raw.life;
+			creature.LifeMaxBase = raw.lifeMaxBase;
+			creature.LifeMaxMod = raw.lifeMaxMod;
+			creature.LifeInjured = raw.lifeInjured;
+
+			creature.Title = raw.title;
+			creature.TitleApplied = raw.titleApplied;
+			creature.OptionTitle = raw.optionTitle;
+
+			creature.MateName = toUtf8(raw.mateName);
+
+			creature.Conditions.clear();
+
+			for (int i = 0; i < conditionCount; ++i) {
+				if (raw.conditions[i >> 6] & (1ULL << (i & 63))) {
+					creature.Conditions.push_back((uint32_t)i);
+				}
+			}
+
+			creature.Items.clear();
+
+			for (int i = 0; i < raw.itemCount; ++i) {
+				creature.Items[(long long)i] = raw.items[i];
+			}
+		}
+
+		void applyProp(Prop& prop, const RawProp& raw) {
+			prop.Id = (int)raw.classId;
+
+			prop.State = toUtf8(raw.state);
+			prop.Name = toUtf8(raw.name);
+			prop.Title = toUtf8(raw.title);
+
+			prop.Info.Id = (int32_t)raw.classId;
+			prop.Info.Region = (int32_t)raw.region;
+			prop.Info.X = raw.x;
+			prop.Info.Altitude = raw.altitude;
+			prop.Info.Y = raw.y;
+			prop.Info.Direction = raw.direction;
+			prop.Info.Scale = raw.scale;
+			prop.Info.Color1 = raw.colors[0];
+			prop.Info.Color2 = raw.colors[1];
+			prop.Info.Color3 = raw.colors[2];
+			prop.Info.Color4 = raw.colors[3];
+			prop.Info.Color5 = raw.colors[4];
+			prop.Info.Color6 = raw.colors[5];
+			prop.Info.Color7 = raw.colors[6];
+			prop.Info.Color8 = raw.colors[7];
+			prop.Info.Color9 = raw.colors[8];
+			prop.Info.FixedAltitude = raw.fixedAltitude;
+
+			prop.Direction = raw.direction;
+		}
+	}
+
 	EntityViewer::EntityViewer()
+		: m_isEnabled{ false },
+		m_window{ false },
+		m_kananClosed{ false },
+		m_lastRefresh{ 0 },
+		m_loggedCharacters{ -1 },
+		m_loggedProps{ -1 }
 	{
-		m_hasSend = false;
-		m_hasRecv = true;
-		m_isEnabled = false;
-		m_op.push_back(0x520C);
-        m_op.push_back(0x52D0);
-        m_op.push_back(0x5334);
+		if (auto pleione = GetModuleHandleA("Pleione.dll")) {
+			g_factoryBlock = (uintptr_t)GetProcAddress(pleione, "?s_pInstanceBlock@?$TSingleton@VCFactory@pleione@@@esl@@0PAEA");
+			g_worldBlock = (uintptr_t)GetProcAddress(pleione, "?s_pInstanceBlock@?$TSingleton@VCWorld@pleione@@@esl@@0PAEA");
+		}
+
+		if (auto esl = GetModuleHandleA("ESL.dll")) {
+			g_eslStringContent = (EslStringContentFn)GetProcAddress(esl,
+				"?GetSafeContent@?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@QBEPB_WXZ");
+		}
+
+		if (auto standard = GetModuleHandleA("Standard.dll")) {
+			g_conditionIsIn = (ConditionIsInFn)GetProcAddress(standard, "?IsIn@IConditionMgr@core@@QBE_NW4ECharacterCondition@@@Z");
+		}
+
+		log("[EntityViewer] factory block %p, world block %p, string content %p, condition IsIn %p",
+			(void*)g_factoryBlock, (void*)g_worldBlock, (void*)g_eslStringContent, (void*)g_conditionIsIn);
 	}
 
 	void EntityViewer::onUI() {
@@ -55,6 +624,22 @@ namespace kanan
 		return false;
 	}
 
+	void EntityViewer::onFrame() {
+		if (!m_isEnabled) {
+			return;
+		}
+
+		const uint64_t now = GetTickCount64();
+
+		if (now - m_lastRefresh < 500) {
+			return;
+		}
+
+		m_lastRefresh = now;
+
+		refresh();
+	}
+
 	void EntityViewer::onConfigLoad(const Config& cfg) {
 		m_isEnabled = cfg.get<bool>("EntityViewer.Enabled").value_or(false);
 		m_window = cfg.get<bool>("EntityViewer.Window").value_or(false);
@@ -67,279 +652,94 @@ namespace kanan
 		cfg.set<bool>("EntityViewer.KClosed", m_kananClosed);
 	}
 
-    void EntityViewer::onRecv(MabiMessage msg) {
-        unsigned int op = GetOP(msg.buffer);
-        if (op == 0x520C) {
-            AddCreatureInfo(CMabiPacket(msg.buffer, msg.size));
-        }
-        else if (op == 0x52D0) {
-            AddProp(CMabiPacket(msg.buffer, msg.size));
-        }
-        else if (op == 0x5334) {
-			CMabiPacket mPacket(msg.buffer, msg.size);
-			
-			int count = 1;
-			for (int i = 0; i < mPacket.GetElement(0)->word16; ++i)
-			{
-				short type = mPacket.GetElement(count++)->word16;
-				int len = mPacket.GetElement(count++)->int32;
-				auto binary = mPacket.GetElement(count++);
-				CMabiPacket entityData((unsigned char*)binary->str, binary->len);
+	void EntityViewer::refresh() {
+		static CharacterRef characterRefs[maxCharacters];
+		static PropRef propRefs[maxProps];
 
-				// Creature
-				if (type == 16)
-				{
-					AddCreatureInfo(entityData);
-				}
-				// Prop
-				else if (type == 160)
-				{
-					AddProp(entityData);
-				}
-			}
-        }
-    }
+		int characterCount = 0;
+		int propCount = 0;
 
-    void EntityViewer::AddCreatureInfo(CMabiPacket packet) {
-        auto creature = std::make_shared<Creature>();
-		int p = 0;
-		int count = 0;
-
-		creature->EntityId = packet.GetElement(p++)->ID;
-		creature->Type = packet.GetElement(p++)->byte8;
-
-		// Public
-		if (creature->Type != 5)
-			return;
-
-		if (packet.GetElement(p)->type == T_STRING)
-		{
-			creature->Name = packet.GetElement(p++)->str;
-		}
-		else
-		{
-			log("Unknown creature name: %d", creature->EntityId);
-			return;
-		}
-		p += 2;
-
-		creature->Race = packet.GetElement(p++)->int32;
-		creature->SkinColor = packet.GetElement(p++)->byte8;
-
-		// [180600, NA187 (25.06.2014)] Changed from byte to short
-		if (packet.GetElement(p)->type == T_BYTE)
-			creature->EyeType = packet.GetElement(p++)->byte8;
-		else if (packet.GetElement(p)->type == T_SHORT)
-			creature->EyeType = packet.GetElement(p++)->word16;
-
-		creature->EyeColor = packet.GetElement(p++)->byte8;
-		creature->MouthType = packet.GetElement(p++)->byte8;
-		creature->State = packet.GetElement(p++)->int32;
-		// Public only
-		if (creature->Type == 5)
-		{
-			creature->StateEx = packet.GetElement(p++)->int32;
-
-			// [180300, NA166 (18.09.2013)]
-			if (packet.GetElement(p)->type == T_INT)
-				packet.GetElement(p++)->int32;
-		}
-		creature->Height = packet.GetElement(p++)->float32;
-		creature->Weight = packet.GetElement(p++)->float32;
-		creature->Upper = packet.GetElement(p++)->float32;
-		creature->Lower = packet.GetElement(p++)->float32;
-		creature->Region = packet.GetElement(p++)->int32;
-		creature->X = packet.GetElement(p++)->int32;
-		creature->Y = packet.GetElement(p++)->int32;
-		creature->Direction = packet.GetElement(p++)->byte8;
-		creature->BattleState = packet.GetElement(p++)->int32;
-		creature->WeaponSet = packet.GetElement(p++)->byte8;
-		creature->Color1 = packet.GetElement(p++)->int32;
-		creature->Color2 = packet.GetElement(p++)->int32;
-		creature->Color3 = packet.GetElement(p++)->int32;
-		creature->CombatPower = packet.GetElement(p++)->float32;
-
-		if (packet.GetElement(p)->type == T_STRING)
-		{
-			creature->StandStyle = packet.GetElement(p++)->str;
-		}
-		else
-		{
-			log("Unknown creature stand style: %d", creature->Name);
-			return;
+		if (g_factoryBlock != 0) {
+			collectCharacters(g_factoryBlock, characterRefs, maxCharacters, characterCount);
 		}
 
-		// [200400, NA267 (2018-01-11)] OddEye support
-		if (packet.GetElement(p)->type == T_BYTE)
-		{
-			packet.GetElement(p++)->byte8;
-			packet.GetElement(p++)->byte8;
+		if (g_worldBlock != 0) {
+			collectProps(g_worldBlock, propRefs, maxProps, propCount);
 		}
 
-		// [210300, NA292 (2018-12-07)] ?
-		if (packet.GetElement(p)->type == T_SHORT)
-		{
-			packet.GetElement(p++)->word16;
-			packet.GetElement(p++)->int32;
+		if (characterCount != m_loggedCharacters || propCount != m_loggedProps) {
+			log("[EntityViewer] %d characters, %d props", characterCount, propCount);
+			m_loggedCharacters = characterCount;
+			m_loggedProps = propCount;
 		}
 
-		// [250100, NA360 (2020-12-19)] ?
-		if (packet.GetElement(p)->type == T_SHORT)
-		{
-			packet.GetElement(p++)->word16;
-		}
-
-		creature->LifeRaw = packet.GetElement(p++)->float32;
-		creature->LifeMaxBase = packet.GetElement(p++)->float32;
-		creature->LifeMaxMod = packet.GetElement(p++)->float32;
-		creature->LifeInjured = packet.GetElement(p++)->float32;
-
-		// [180800, NA196 (14.10.2014)] ?
-		if (packet.GetElement(p)->type == T_SHORT)
-			packet.GetElement(p++)->word16; // ?
-
-		// [220100, NA293 (2019-01-12)] ? (same as in private?)
-		if (packet.GetElement(p)->type == T_FLOAT)
-		{
-			packet.GetElement(p++)->float32;
-			packet.GetElement(p++)->float32;
-		}
-
-		int regenCount = packet.GetElement(p++)->int32;
-		for (int i = 0; i < regenCount; ++i)
-		{
-			packet.GetElement(p++)->int32;
-			packet.GetElement(p++)->float32;
-			packet.GetElement(p++)->int32;
-			packet.GetElement(p++)->int32;
-			packet.GetElement(p++)->byte8;
-			packet.GetElement(p++)->float32;
-			if (packet.GetElement(p)->type == T_BYTE)
-				packet.GetElement(p++)->byte8; // [200300, NA262 (2017-10-20)] ?
-		}
-
-		int unkCount = packet.GetElement(p++)->int32;
-		for (int i = 0; i < unkCount; ++i)
-		{
-			p+=6;
-		}
-
-		if (packet.GetElement(p)->type == T_SHORT)
-			creature->Title = packet.GetElement(p++)->word16;
-		else
-			creature->Title = packet.GetElement(p++)->int32;
-
-		creature->TitleApplied = packet.GetElement(p++)->ID;
-
-		if (packet.GetElement(p)->type == T_SHORT)
-			creature->OptionTitle = packet.GetElement(p++)->word16;
-		else
-			creature->OptionTitle = packet.GetElement(p++)->int32;
-
-		if (packet.GetElement(p)->type == T_STRING)
-		{
-			creature->MateName = packet.GetElement(p++)->str;
-		}
-		else
-		{
-			log("Unknown creature mate: %d", creature->Name);
-			return;
-		}
-		creature->Destiny = packet.GetElement(p++)->byte8;
-
-		// [250200, NA371 (2021-07-16)] ?
-		if (packet.GetElement(p)->type == T_SHORT && packet.GetElement(p+1)->type == T_INT)
-		{
-			packet.GetElement(p++)->word16;
-			packet.GetElement(p++)->int32;
-		}
-
-		unsigned int itemCount = packet.GetElement(p++)->int32;
-		for (int i = 0; i < itemCount; ++i)
-		{
-			auto itemOId = packet.GetElement(p++)->ID;
-			ItemInfo itemInfo;
-			if (packet.GetElement(p)->type == T_BIN)
-			{
-				itemInfo = *(ItemInfo*)packet.GetElement(p++)->str;
-			}
-			else
-			{
-				log("Unknown creature item: %d", creature->Name);
-				return;
-			}
-
-			if (packet.GetElement(p)->type == T_STRING)
-				p++; // Extra Item Info
-			creature->Items.try_emplace(itemOId, itemInfo);
-		}
-
-		p += 20;
-
-		if (packet.GetElement(p)->type == T_INT)
-		{
-			unsigned int conditionCount = packet.GetElement(p++)->int32;
-			for (int i = 0; i < conditionCount; ++i)
-			{
-				if (packet.GetElement(p)->type == T_INT && packet.GetElement(p+1)->type == T_STRING)
-				{
-					creature->Conditions.push_back(packet.GetElement(p++)->int32);
-					p++;
-				}
-			}
-		}
-
-		AddEntity(creature);
-    }
-
-    void EntityViewer::AddProp(CMabiPacket packet) {
-        auto prop = std::make_shared<Prop>();
-		int p = 0;
-
-		prop->EntityId = packet.GetElement(p++)->ID;
-		prop->Id = packet.GetElement(p++)->int32;
-
-		if (prop->IsServerProp())
-		{
-			prop->Name = packet.GetElement(p++)->str;
-			prop->Title = packet.GetElement(p++)->str;
-			prop->Info = *(PropInfo*)packet.GetElement(p++)->str;
-		}
-
-		prop->State = packet.GetElement(p++)->str;
-		packet.GetElement(p++)->ID;
-
-		if (packet.GetElement(p++)->byte8)
-			prop->Xml = packet.GetElement(p++)->str;
-
-		if (!prop->IsServerProp())
-			prop->Direction = packet.GetElement(p++)->float32;
-
-        AddEntity(prop);
-    }
-
-    void EntityViewer::AddEntity(std::shared_ptr<IEntity> entity) {
-        if (CheckDuplicate(entity))
-            return;
-
-        {
-            std::lock_guard<std::mutex> lock(entitiesMutex);
-            entities.push_back(entity);
-        }
-    }
-
-    bool EntityViewer::CheckDuplicate(const std::shared_ptr<IEntity>& newEntity) {
 		std::lock_guard<std::mutex> lock(entitiesMutex);
 
-		auto it = std::find_if(entities.begin(), entities.end(), [&newEntity](const std::shared_ptr<IEntity>& e) {
-			return e->Equals(newEntity.get());
-			});
+		// Index what is already on the list so updates do not need a linear search.
+		std::unordered_map<long long, std::shared_ptr<IEntity>> index;
+		index.reserve(entities.size() * 2 + 16);
 
-		if (it != entities.end()) {
-			*it = newEntity;
-			return true;
+		for (auto& entity : entities) {
+			if (entity) {
+				index.emplace(entity->GetEntityId(), entity);
+			}
 		}
 
-		return false;
-    }
+		for (int i = 0; i < characterCount; ++i) {
+			// Skip the client's own copies: the client-only dummies (id upper half 0) and
+			// the character-select preview models (id starts with FFFF). Neither has a
+			// spawn packet and neither belongs on the list.
+			const uint64_t objectId = characterRefs[i].id;
+
+			if ((objectId >> 32) == 0 || (objectId >> 48) == 0xFFFF) {
+				continue;
+			}
+
+			RawCharacter raw{};
+
+			if (!readCharacter(characterRefs[i].pointer, characterRefs[i].id, raw)) {
+				continue;
+			}
+
+			std::shared_ptr<Creature> creature;
+			auto it = index.find((long long)raw.id);
+
+			if (it != index.end()) {
+				creature = std::dynamic_pointer_cast<Creature>(it->second);
+			}
+
+			if (!creature) {
+				creature = std::make_shared<Creature>();
+				creature->EntityId = (long long)raw.id;
+				entities.push_back(creature);
+				index[(long long)raw.id] = creature;
+			}
+
+			applyCharacter(*creature, raw);
+		}
+
+		for (int i = 0; i < propCount; ++i) {
+			RawProp raw{};
+
+			if (!readProp(propRefs[i].pointer, propRefs[i].id, raw)) {
+				continue;
+			}
+
+			std::shared_ptr<Prop> prop;
+			auto it = index.find((long long)raw.id);
+
+			if (it != index.end()) {
+				prop = std::dynamic_pointer_cast<Prop>(it->second);
+			}
+
+			if (!prop) {
+				prop = std::make_shared<Prop>();
+				prop->EntityId = (long long)raw.id;
+				entities.push_back(prop);
+				index[(long long)raw.id] = prop;
+			}
+
+			applyProp(*prop, raw);
+		}
+	}
 }
