@@ -668,7 +668,6 @@ namespace kanan {
 		}
 
 		if (characterCount != m_loggedCharacters || propCount != m_loggedProps) {
-			log("[EntityViewer] %d characters, %d props", characterCount, propCount);
 			m_loggedCharacters = characterCount;
 			m_loggedProps = propCount;
 		}
