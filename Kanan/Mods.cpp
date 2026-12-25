@@ -32,6 +32,7 @@
 #include "DamageSkins.hpp"
 #include "FireballEffect.hpp"
 #include "SkillHotkey.hpp"
+#include "PickUpItems.hpp"
 #include "MeditationTint.hpp"
 #include "ChainCylinderTint.hpp"
 #include "UIScale.hpp"
@@ -274,6 +275,8 @@ namespace kanan {
             "Logs in to the channel you choose automatically.");
         addMessageMod(make_unique<AutoMount>(), convenience, "Auto Mount",
             "Accepts mount requests automatically.");
+        addMod(make_unique<PickUpItems>(), convenience, "Pick Up Items Hotkey",
+            "Press a hotkey to pick up every dropped item within reach (the distance at which the character picks items up without walking).");
         addMessageMod(make_unique<AutoPlayingInstrument>(), convenience, "Auto Playing Instrument",
             "Plays instrument in a loop for training.");
         addMessageMod(make_unique<BlockSpam>(), chat, "Block Spam", "Hides spam messages from chat.");

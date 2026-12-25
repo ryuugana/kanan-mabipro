@@ -170,6 +170,7 @@ Every mod is off until you turn it on, except those in the recommended set if yo
 * No Mount Timeout: your mount isn't sent away after a while
 * No Pet Idle: while you play as your pet, it doesn't wander when you're away from the keyboard
 * Perfect Cooking Bar: the cooking bar doesn't shake when adding ingredients
+* Pick Up Items Hotkey: a hotkey that picks up the dropped items near your character (the pickup range is adjustable in the mod's options); the key is yours to set too
 * Remove Login Delay: removes the 30-second wait to log in again after a disconnect
 * Skip Item Drop Animation: items appear on the ground right away instead of playing their drop animation
 * Stay As Alchemy Golem: keeps you in control of your golem when it goes out of range
