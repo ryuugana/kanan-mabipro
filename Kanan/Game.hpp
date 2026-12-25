@@ -1,6 +1,7 @@
 #pragma once
 
 #include <optional>
+#include <string>
 
 #include "Mabinogi.hpp"
 #include "KCharacter.hpp"
@@ -21,6 +22,7 @@ namespace kanan {
         CEntityList* getEntityList() const;
         CWorld* getWorld() const;
         CAccount* getAccount() const;
+        std::wstring getAccountName() const;
 
     private:
         CRenderer* m_rendererPtr;

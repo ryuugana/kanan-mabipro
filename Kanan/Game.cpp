@@ -211,4 +211,15 @@ namespace kanan {
 
 		return m_accountPtr->account;
     }
+
+    // The login account name (CAccount + 0x10, wide); empty until the login form was submitted.
+    std::wstring Game::getAccountName() const {
+        auto account = getAccount();
+
+        if (account == nullptr) {
+            return {};
+        }
+
+        return std::wstring(account->accountName);
+    }
     }
