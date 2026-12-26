@@ -17,17 +17,22 @@ namespace kanan {
     namespace {
         // G13 client (Renderer2.dll), the animation manager's add. It wraps the .ani file the game read
         // into memory in a CFixedMemoryFile, names it, and hands it to pleione::CAnimation::Read:
-        //   lea ecx, [ebp-44h] / call CFixedMemoryFile::CFixedMemoryFile
+        //   lea ecx, [ebp-40h] / call CFixedMemoryFile::CFixedMemoryFile
         //   push 1 / push [ebp+10h] / push [ebp+0Ch] / call CFixedMemoryFile::Open
-        //   push [ebp+8] / lea ecx, [ebp-44h] / call CFileBase::SetName
-        // Every .ani the game loads comes through it, the item appearance ones too. Five resource
-        // manager template instantiations share this exact prologue; we identify the animation one by
-        // checking that its call at +0xD6 targets the exported pleione::CAnimation::Read.
+        //   push [ebp+8] / lea ecx, [ebp-40h] / call CFileBase::SetName
+        // Every .ani the game loads comes through it, the item appearance ones too.
+        //
+        // Re-derived for client release 603.2 (Renderer2.dll, 2026-12-25; it no longer matched the
+        // 603.1 bytes: EH frame 0x34, CFixedMemoryFile at [ebp-40h], `and dword ptr [ebp-4], 0` /
+        // `xor bl, bl` in place of the 603.1 register spills). Four resource manager template
+        // instantiations now share these bytes (603.2: 0x1012df2e, 0x1012e03d, 0x1012e14c,
+        // 0x1013de49); we identify the animation one by checking that its call at +0xD6 targets the
+        // exported pleione::CAnimation::Read (0x1013c16a - only 0x1013de49 does).
         constexpr auto addAnimationPattern =
-            "6A 38 B8 ? ? ? ? E8 ? ? ? ? 8B F1 8D 4D BC FF 15 ? ? ? ? 33 DB 8D 4D EC 89 5D FC FF 15 ? ? ? ? "
-            "6A 01 FF 75 10 8D 4D BC FF 75 0C C6 45 FC 01 89 5D E8 88 5D F3 FF 15 ? ? ? ? FF 75 08 "
-            "8D 4D BC FF 15 ? ? ? ? FF 75 08 8D 4D EC FF 15 ? ? ? ? 8B 06 8D 4D EC 51 8B CE FF 50 0C "
-            "8D 45 EC 50 8D 45 08 8D 7E 24 50 8B CF E8";
+            "6A 34 B8 ? ? ? ? E8 ? ? ? ? 8B F1 8D 4D C0 FF 15 ? ? ? ? 83 65 FC 00 8D 4D F0 FF 15 ? ? ? ? "
+            "83 65 EC 00 6A 01 FF 75 10 8D 4D C0 FF 75 0C C6 45 FC 01 32 DB FF 15 ? ? ? ? FF 75 08 "
+            "8D 4D C0 FF 15 ? ? ? ? FF 75 08 8D 4D F0 FF 15 ? ? ? ? 8B 06 8D 4D F0 51 8B CE FF 50 0C "
+            "8D 45 F0 50 8D 45 08 8D 7E 24 50 8B CF E8";
         constexpr uintptr_t readCallOffset = 0xD6;
 
         // esl::CStringT<wchar_t>: a single pointer. GetSafeContent is what the game itself uses to read
