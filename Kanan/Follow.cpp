@@ -16,8 +16,13 @@ using namespace std;
 
 namespace kanan {
     namespace {
-        // The character menu's Exchange item id; the Follow entry is placed right below it.
-        constexpr uint32_t exchangeId = 0x69;
+        // Character menu item ids. The Follow entry goes right before Add Friend: the standing
+        // menu emits Exchange (0x69) and Add Friend (0x6a) back to back, so that is right below
+        // Exchange. While riding, Pleione's riding filter (CCharacter::GetAvailableActionTo ->
+        // its per-id whitelist) drops Exchange, Attack with Pet, Duel and Pet Battle but keeps
+        // Add Friend and Copy Name, so the entry still lands between the same neighbours.
+        constexpr uint32_t addFriendId = 0x6a;
+        constexpr uint32_t copyNameId = 0x6d;
         // PLI item id that Pleione never emits, labels or dispatches (free in all three switches).
         constexpr uint32_t followId = 0x83;
 
@@ -352,20 +357,28 @@ namespace kanan {
         }
 
         auto* head = (MenuNode*)list;
-        MenuNode* exchange = nullptr;
+        MenuNode* addFriend = nullptr;
+        MenuNode* copyName = nullptr;
 
         for (auto* n = head->next; n != head; n = n->next) {
             if (n->id == followId) {
                 return;
             }
 
-            if (n->id == exchangeId) {
-                exchange = n;
+            if (n->id == addFriendId) {
+                addFriend = n;
+            }
+            else if (n->id == copyNameId) {
+                copyName = n;
             }
         }
 
-        // Only the character menu has Exchange in it.
-        if (exchange == nullptr) {
+        // Only the character menu has Add Friend (or, failing that, Copy Name) in it. Add Friend
+        // is emitted for every player target and survives the riding filter; Copy Name is the
+        // fallback for the variants that lack it (e.g. the local character is on a pet).
+        MenuNode* anchor = addFriend != nullptr ? addFriend : copyName;
+
+        if (anchor == nullptr) {
             return;
         }
 
@@ -387,14 +400,15 @@ namespace kanan {
             return;
         }
 
-        // Link it in right after Exchange.
+        // Link it in right before the anchor.
         auto* added = (MenuNode*)node;
-        MenuNode* after = exchange->next;
+        MenuNode* before = anchor;
+        MenuNode* prev = before->prev;
 
-        added->next = after;
-        added->prev = exchange;
-        after->prev = added;
-        exchange->next = added;
+        added->next = before;
+        added->prev = prev;
+        before->prev = added;
+        prev->next = added;
     }
 
     bool __fastcall Follow::menuBuild(void* view, void* edx, void* window, int x, int w, void* list,
