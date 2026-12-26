@@ -5,6 +5,8 @@
 #include <unordered_map>
 #include <unordered_set>
 
+#include <imgui.h>
+
 namespace kanan {
     namespace {
         MenuLanguage g_menuLanguage = MenuLanguage::English;
@@ -430,4 +432,16 @@ namespace kanan {
     void resetLastPatchUILocalized() { g_lastPatchUILocalized = false; }
     void markLastPatchUILocalized() { g_lastPatchUILocalized = true; }
     bool wasLastPatchUILocalized() { return g_lastPatchUILocalized; }
+
+    bool drawModToggleCheckbox(const std::string& englishName, bool& isEnabled) {
+        markLastPatchUILocalized();
+
+        const char* locName = trModName(englishName);
+        if (getMenuLanguage() != MenuLanguage::English && locName != englishName.c_str()) {
+            std::string label = std::string(locName) + "###" + englishName;
+            return ImGui::Checkbox(label.c_str(), &isEnabled);
+        }
+
+        return ImGui::Checkbox(englishName.c_str(), &isEnabled);
+    }
 }

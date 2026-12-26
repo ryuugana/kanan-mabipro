@@ -8,6 +8,7 @@
 #include <Scan.hpp>
 
 #include "Log.hpp"
+#include "MenuLocalization.hpp"
 #include "SkipItemDropAnimation.hpp"
 
 using namespace std;
@@ -136,24 +137,12 @@ namespace kanan {
         g_mod = nullptr;
     }
 
-    void SkipItemDropAnimation::onUI() {
-        if (ImGui::TreeNode("Skip Item Drop Animation")) {
-            ImGui::TextWrapped("Items appear on the ground right away instead of playing the animation they "
-                "appear with.");
-            ImGui::Spacing();
-
-            if (m_hook == nullptr || !m_hook->isValid()) {
-                ImGui::TextDisabled("This game version's animation code wasn't found.");
-                ImGui::TreePop();
-                return;
-            }
-
-            ImGui::Checkbox("Enabled##SkipItemDropAnimation", &m_isEnabled);
-            ImGui::TextDisabled("Takes effect the next time the game loads an item's animation; restart the "
-                "game if it doesn't.");
-
-            ImGui::TreePop();
+    void SkipItemDropAnimation::onPatchUI() {
+        if (m_hook == nullptr || !m_hook->isValid()) {
+            return;
         }
+
+        drawModToggleCheckbox("Skip Item Drop Animation", m_isEnabled);
     }
 
     void SkipItemDropAnimation::onConfigLoad(const Config& cfg) {

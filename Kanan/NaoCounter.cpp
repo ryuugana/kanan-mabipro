@@ -1,4 +1,5 @@
 #include "NaoCounter.hpp"
+#include "MenuLocalization.hpp"
 #include "MabiPacket.h"
 #include "imgui.h"
 #include "Log.hpp"
@@ -25,18 +26,8 @@ namespace kanan {
 		ImGui::End();
 	}
 
-	void NaoCounter::onUI() {
-		if (ImGui::TreeNode(getName().c_str())) {
-			ImGui::TextWrapped("This mod allows you to see the nao revival counter in a separate window.");
-			ImGui::Dummy(ImVec2{ 5.0f, 5.0f });
-			ImGui::TextWrapped("The window can be moved by dragging it to the desired location.");
-			ImGui::Dummy(ImVec2{ 5.0f, 5.0f });
-			ImGui::TextWrapped("Requires a relog after enabling.");
-			ImGui::Dummy(ImVec2{ 10.0f, 10.0f });
-
-			ImGui::Checkbox("Enable Nao Counter", &m_isEnabled);
-			ImGui::TreePop();
-		}
+	void NaoCounter::onPatchUI() {
+		drawModToggleCheckbox("Nao Counter", m_isEnabled);
 	}
 
 	bool NaoCounter::onWindow() {

@@ -1,4 +1,5 @@
 #include "AutoMount.hpp"
+#include "MenuLocalization.hpp"
 #include "MabiPacket.h"
 #include "imgui.h"
 #include "Log.hpp"
@@ -12,8 +13,8 @@ namespace kanan {
 		m_op.push_back(0x1FBD5); // Mount Request
 	}
 
-	void AutoMount::onUI() {
-			ImGui::Checkbox(getName().c_str(), &m_isEnabled);
+	void AutoMount::onPatchUI() {
+		drawModToggleCheckbox("Auto Mount", m_isEnabled);
 	}
 
 	void AutoMount::onConfigLoad(const Config& cfg) {

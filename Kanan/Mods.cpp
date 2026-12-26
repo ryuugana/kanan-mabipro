@@ -383,7 +383,9 @@ namespace kanan {
 
         scoped_lock<mutex> _{ m_modsMutex };
 
-        m_menu.push_back({ mod.get(), section, name, description, false });
+        const bool isToggle = mod->isToggle();
+
+        m_menu.push_back({ mod.get(), section, name, description, isToggle });
         m_mods.emplace_back(move(mod));
     }
 
@@ -408,7 +410,8 @@ namespace kanan {
 
         // Mods without a section have nothing to show in the menu.
         if (!section.empty()) {
-            m_menu.push_back({ mod.get(), section, name, description, false });
+            const bool isToggle = mod->isToggle();
+            m_menu.push_back({ mod.get(), section, name, description, isToggle });
         }
 
         m_messageMods.emplace_back(move(mod));

@@ -7,6 +7,7 @@
 #include <Scan.hpp>
 
 #include "HideMonsterInfo.hpp"
+#include "MenuLocalization.hpp"
 #include "Log.hpp"
 
 using namespace std;
@@ -105,19 +106,12 @@ namespace kanan {
         g_mod = nullptr;
     }
 
-    void HideMonsterInfo::onUI() {
+    void HideMonsterInfo::onPatchUI() {
         if (m_hook == nullptr || !m_hook->isValid()) {
             return;
         }
 
-        if (ImGui::TreeNode("Hide Monster Info")) {
-            ImGui::TextWrapped("Hides the monster information (name, rank, level and combat power) the game"
-                " shows above monsters while holding ALT. Players, named NPCs and pets keep their names.");
-            ImGui::Spacing();
-            ImGui::Checkbox("Enabled##HideMonsterInfo", &m_isEnabled);
-
-            ImGui::TreePop();
-        }
+        drawModToggleCheckbox("Hide Monster Info", m_isEnabled);
     }
 
     void HideMonsterInfo::onConfigLoad(const Config& cfg) {

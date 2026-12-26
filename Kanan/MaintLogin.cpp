@@ -1,4 +1,5 @@
 #include "MaintLogin.hpp"
+#include "MenuLocalization.hpp"
 #include "MabiPacket.h"
 #include "imgui.h"
 #include "Log.hpp"
@@ -14,18 +15,8 @@ namespace kanan {
 		m_op.push_back(0x26);
 	}
 
-	void MaintLogin::onUI() {
-		if (ImGui::TreeNode(getName().c_str())) {
-			ImGui::TextWrapped("This mod ignores the server status when logging in.\n"
-				"This will allow you to login during channel maintenance.\n\n"
-				"Note: Only works with GM accounts, mainly used for development.");
-
-
-			ImGui::Dummy(ImVec2{ 10.0f, 10.0f });
-
-			ImGui::Checkbox("Enabled", &m_isEnabled);
-			ImGui::TreePop();
-		}
+	void MaintLogin::onPatchUI() {
+		drawModToggleCheckbox("Maintenance Login", m_isEnabled);
 	}
 
 	void MaintLogin::onConfigLoad(const Config& cfg) {
