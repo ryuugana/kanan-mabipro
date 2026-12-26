@@ -7,6 +7,7 @@
 #include <imgui.h>
 
 #include "Log.hpp"
+#include "MenuLocalization.hpp"
 #include "Kanan.hpp"
 #include "ScreenshotWriter.hpp"
 #include "ScreenshotFix.hpp"
@@ -359,16 +360,8 @@ namespace kanan {
         return true;
     }
 
-    void ScreenshotFix::onUI() {
-        if (ImGui::TreeNode("Screenshot Fix")) {
-            ImGui::TextWrapped("For players whose screenshots aren't saved when Windows display scaling is above 100%, "
-                "or when the game's DPI override is set to System. With this on, those screenshots are saved again, "
-                "taken from the next frame exactly as the game draws it. Changes nothing when Windows doesn't scale "
-                "the game.");
-            ImGui::Dummy(ImVec2{ 10.0f, 10.0f });
-            ImGui::Checkbox("Enable Screenshot Fix", &m_isEnabled);
-            ImGui::TreePop();
-        }
+    void ScreenshotFix::onPatchUI() {
+        drawModToggleCheckbox("Screenshot Fix", m_isEnabled);
     }
 
     void ScreenshotFix::onConfigLoad(const Config& cfg) {

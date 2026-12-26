@@ -4,6 +4,7 @@
 #include <imgui.h>
 
 #include "ItemTooltip.hpp"
+#include "MenuLocalization.hpp"
 #include "ItemXml.hpp"
 #include "Log.hpp"
 #include "ShowHiddenItemStats.hpp"
@@ -204,24 +205,12 @@ namespace kanan {
         return L"\n\n<color=3>Hidden stats</color>" + lines;
     }
 
-    void ShowHiddenItemStats::onUI() {
-        if (ImGui::TreeNode("Show Hidden Item Stats")) {
-            ImGui::TextWrapped("Adds the stats the game keeps for an item but doesn't show, like the bonuses "
-                "of a Kite Shield, the splash of a weapon or a MabiPro weapon's skill damage boost, to its "
-                "description.");
-            ImGui::Spacing();
-
-            if (!ItemTooltip::isAvailable()) {
-                ImGui::TextDisabled("This game version's item description code wasn't found.");
-                ImGui::TreePop();
-                return;
-            }
-
-            ImGui::Checkbox("Enabled##ShowHiddenItemStats", &m_isEnabled);
-            ImGui::TextDisabled("Each stat shows the name it has in the item database in brackets.");
-
-            ImGui::TreePop();
+    void ShowHiddenItemStats::onPatchUI() {
+        if (!ItemTooltip::isAvailable()) {
+            return;
         }
+
+        drawModToggleCheckbox("Show Hidden Item Stats", m_isEnabled);
     }
 
     void ShowHiddenItemStats::onConfigLoad(const Config& cfg) {

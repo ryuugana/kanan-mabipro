@@ -19,7 +19,8 @@ namespace kanan {
         ReturnCouponTracker();
         ~ReturnCouponTracker();
 
-        void onUI() override;
+        bool isToggle() const override { return true; }
+        void onPatchUI() override;
         bool onWindow() override;
         void onSend(MabiMessage mabiMessage) override;
         void onRecv(MabiMessage mabiMessage) override;

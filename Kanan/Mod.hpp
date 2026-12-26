@@ -22,6 +22,9 @@ namespace kanan {
         virtual bool isAvailable() const { return true; }
         // Fast-path enabled state check: -1 = fall back to config probe, 0 = disabled, 1 = enabled.
         virtual int getQuickEnabledState() const { return -1; }
+        // A mod whose only setting is an on/off switch: the menu shows it as a quick toggle card
+        // (drawn by onPatchUI) instead of a "Configure >" card that opens onUI.
+        virtual bool isToggle() const { return false; }
 
         virtual bool onWindow() { return false; }
 

@@ -1,6 +1,7 @@
 #include <imgui.h>
 
 #include "ItemTooltip.hpp"
+#include "MenuLocalization.hpp"
 #include "ItemXml.hpp"
 #include "Log.hpp"
 #include "ShowItemEffects.hpp"
@@ -93,23 +94,12 @@ namespace kanan {
         return L"\n\n<color=3>Animations and effects</color>" + lines;
     }
 
-    void ShowItemEffects::onUI() {
-        if (ImGui::TreeNode("Show Item Effects")) {
-            ImGui::TextWrapped("Adds the animations, effects and sounds an item is tied to, like the animation "
-                "set it's held with, to its description.");
-            ImGui::Spacing();
-
-            if (!ItemTooltip::isAvailable()) {
-                ImGui::TextDisabled("This game version's item description code wasn't found.");
-                ImGui::TreePop();
-                return;
-            }
-
-            ImGui::Checkbox("Enabled##ShowItemEffects", &m_isEnabled);
-            ImGui::TextDisabled("Each entry shows the name it has in the item database in brackets.");
-
-            ImGui::TreePop();
+    void ShowItemEffects::onPatchUI() {
+        if (!ItemTooltip::isAvailable()) {
+            return;
         }
+
+        drawModToggleCheckbox("Show Item Effects", m_isEnabled);
     }
 
     void ShowItemEffects::onConfigLoad(const Config& cfg) {

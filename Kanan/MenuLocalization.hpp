@@ -37,4 +37,8 @@ namespace kanan {
     void resetLastPatchUILocalized();
     void markLastPatchUILocalized();
     bool wasLastPatchUILocalized();
+
+    // Quick-toggle checkbox for a plain Mod's card (its onPatchUI), labelled with the mod's
+    // localized display name. Returns true when the user changed it.
+    bool drawModToggleCheckbox(const std::string& englishName, bool& isEnabled);
 }

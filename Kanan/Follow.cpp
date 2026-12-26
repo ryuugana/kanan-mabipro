@@ -9,6 +9,7 @@
 #include <Scan.hpp>
 
 #include "CharacterHook.hpp"
+#include "MenuLocalization.hpp"
 #include "Follow.hpp"
 #include "Log.hpp"
 
@@ -461,29 +462,19 @@ namespace kanan {
         original(self, edx, x, z, mode, flag);
     }
 
-    void Follow::onUI() {
+    void Follow::onPatchUI() {
         if (!isAvailable()) {
             return;
         }
 
-        if (ImGui::TreeNode("Follow Player")) {
-            ImGui::PushTextWrapPos(0.0f);
-            ImGui::TextWrapped("Right-click a player and choose Follow to walk after them. "
-                "Click the ground to stop.");
-            ImGui::Spacing();
+        bool enabled = m_enabled.load(std::memory_order_relaxed);
 
-            bool enabled = m_enabled.load(std::memory_order_relaxed);
+        if (drawModToggleCheckbox("Follow Player", enabled)) {
+            m_enabled.store(enabled, std::memory_order_relaxed);
 
-            if (ImGui::Checkbox("Enabled##FollowPlayer", &enabled)) {
-                m_enabled.store(enabled, std::memory_order_relaxed);
-
-                if (!enabled) {
-                    stopFollowing("disabled");
-                }
+            if (!enabled) {
+                stopFollowing("disabled");
             }
-
-            ImGui::PopTextWrapPos();
-            ImGui::TreePop();
         }
     }
 

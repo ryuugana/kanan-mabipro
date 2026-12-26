@@ -1,4 +1,5 @@
 #include "TickTracker.hpp"
+#include "MenuLocalization.hpp"
 #include "MabiPacket.h"
 #include "imgui.h"
 #include "Log.hpp"
@@ -54,18 +55,8 @@ namespace kanan {
 		ImGui::End();
 	}
 
-	void TickTimer::onUI() {
-		if (ImGui::TreeNode(getName().c_str())) {
-			ImGui::TextWrapped("This mod shows the time until the next tick in seconds in a separate window.");
-			ImGui::Dummy(ImVec2{ 5.0f, 5.0f });
-			ImGui::TextWrapped("The window can be moved by dragging it to the desired location.");
-			ImGui::Dummy(ImVec2{ 5.0f, 5.0f });
-			ImGui::TextWrapped("Requires a relog after enabling.");
-			ImGui::Dummy(ImVec2{ 10.0f, 10.0f });
-
-			ImGui::Checkbox("Enable Tick Timer", &m_isEnabled);
-			ImGui::TreePop();
-		}
+	void TickTimer::onPatchUI() {
+		drawModToggleCheckbox("Tick Timer", m_isEnabled);
 	}
 
 	bool TickTimer::onWindow() {

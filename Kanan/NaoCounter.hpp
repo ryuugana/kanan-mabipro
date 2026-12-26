@@ -10,7 +10,8 @@ namespace kanan {
 
 		std::string getName() override { return "Nao Counter"; }
 
-		void onUI() override;
+		bool isToggle() const override { return true; }
+		void onPatchUI() override;
 
 		bool onWindow() override;
 

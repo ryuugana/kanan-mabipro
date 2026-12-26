@@ -15,7 +15,8 @@ namespace kanan {
 
         std::string getName() override { return "Show Item Effects"; }
 
-        void onUI() override;
+        bool isToggle() const override { return true; }
+        void onPatchUI() override;
 
         void onConfigLoad(const Config& cfg) override;
         void onConfigSave(Config& cfg) override;

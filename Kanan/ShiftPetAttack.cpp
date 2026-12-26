@@ -7,6 +7,7 @@
 #include <Scan.hpp>
 
 #include "GroundDrawing.hpp"
+#include "MenuLocalization.hpp"
 #include "Kanan.hpp"
 #include "Log.hpp"
 #include "ShiftPetAttack.hpp"
@@ -241,7 +242,7 @@ namespace kanan {
         g_mod = nullptr;
     }
 
-    void ShiftPetAttack::onUI() {
+    void ShiftPetAttack::onPatchUI() {
         auto isHooked = m_useSkillHook != nullptr && m_useSkillHook->isValid() &&
             m_clickHook != nullptr && m_clickHook->isValid();
 
@@ -249,17 +250,7 @@ namespace kanan {
             return;
         }
 
-        if (ImGui::TreeNode("Shift-Click Pet Attack")) {
-            // All text here wraps at the window's edge (the grey notes too).
-            ImGui::PushTextWrapPos(0.0f);
-            ImGui::TextWrapped("Shift+click an enemy to send your pet, even with a skill loaded.");
-            ImGui::Spacing();
-            ImGui::Checkbox("Enabled##ShiftPetAttack", &m_isEnabled);
-            ImGui::TextDisabled("Not with Final Shot (it uses Shift).");
-
-            ImGui::PopTextWrapPos();
-            ImGui::TreePop();
-        }
+        drawModToggleCheckbox("Shift-Click Pet Attack", m_isEnabled);
     }
 
     void ShiftPetAttack::onConfigLoad(const Config& cfg) {

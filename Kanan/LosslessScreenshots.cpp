@@ -12,6 +12,7 @@
 #include <imgui.h>
 
 #include "Log.hpp"
+#include "MenuLocalization.hpp"
 #include "ScreenshotWriter.hpp"
 #include "LosslessScreenshots.hpp"
 
@@ -121,19 +122,12 @@ namespace kanan {
         } }.detach();
     }
 
-    void LosslessScreenshots::onUI() {
+    void LosslessScreenshots::onPatchUI() {
         if (!ScreenshotWriter::get().isHooked()) {
             return;
         }
 
-        if (ImGui::TreeNode("Lossless Screenshots")) {
-            ImGui::TextWrapped("Also saves each screenshot as a PNG, next to the game's JPEG. PNGs are lossless: exactly "
-                "what the game drew, without the JPEG's compression artifacts, but several times larger. The JPEG is "
-                "kept, as the game uses it.");
-            ImGui::Dummy(ImVec2{ 10.0f, 10.0f });
-            ImGui::Checkbox("Enable Lossless Screenshots", &m_isEnabled);
-            ImGui::TreePop();
-        }
+        drawModToggleCheckbox("Lossless Screenshots", m_isEnabled);
     }
 
     void LosslessScreenshots::onConfigLoad(const Config& cfg) {

@@ -9,6 +9,7 @@
 #include <imgui.h>
 
 #include "GroundDrawing.hpp"
+#include "MenuLocalization.hpp"
 #include "ItemTooltip.hpp"
 #include "Kanan.hpp"
 #include "Log.hpp"
@@ -1829,23 +1830,12 @@ namespace kanan {
         return out;
     }
 
-    void ReturnCouponTracker::onUI() {
-        if (!ImGui::TreeNode("Return Coupon Tracker")) {
-            return;
-        }
-
-        ImGui::TextWrapped("Displays the return region name, region ID, and coordinates in the tooltip "
-            "of Housing and Help Return Coupons, as well as the house owner and housing region on Flyers.");
-        ImGui::Spacing();
-
+    void ReturnCouponTracker::onPatchUI() {
         if (!ItemTooltip::isAvailable()) {
-            ImGui::TextDisabled("This game version's item description code wasn't found.");
-            ImGui::TreePop();
             return;
         }
 
-        ImGui::Checkbox("Enabled##ReturnCouponTracker", &m_isEnabled);
-        ImGui::TreePop();
+        drawModToggleCheckbox("Return Coupon Tracker", m_isEnabled);
     }
 
     void ReturnCouponTracker::onConfigLoad(const Config& cfg) {
