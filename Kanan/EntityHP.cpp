@@ -499,7 +499,7 @@ namespace kanan {
         }
 
         // FLD [name range] inside pleione::CCharacterSticker's per-frame update.
-        auto rangeLoad = scan("Pleione.dll", "D9 05 ? ? ? ? D8 5B 54 66 89 43 60");
+        auto rangeLoad = scan("Pleione.dll", "D9 05 ? ? ? ? D8 5B 54 DF E0 F6 C4 41 0F 85 ? ? ? ? D9 EE D8 5B 14");
 
         if (rangeLoad) {
             m_nameRangeLoad = *rangeLoad;

@@ -96,8 +96,8 @@ namespace kanan {
             jne     notCharge
             mov     g_isCharge, 1
         notCharge:
-            movzx   edi, ax                     // replaced instructions
-            push    1
+            mov     ecx, esi                    // replaced instructions
+            mov     dword ptr [ebp - 0x4C], eax
             jmp     g_chargeReturn
         }
     }
@@ -148,10 +148,11 @@ namespace kanan {
         auto cancel = scan("Pleione.dll", "68 89 69 00 00 E8 ? ? ? ? 8D 45 08 50 8D 4D");
         // core::ISkillMgr::Complete: push 6987h
         auto complete = scan("Standard.dll", "68 87 69 00 00 8D 4D 0C");
-        // Received skill use: push 6986h; call; lea ecx, [ebp+8]; mov [ebp-48h], 1; call [CMessage::ReadU16]; movzx edi, ax; push 1
-        auto use = scan("Pleione.dll", "68 86 69 00 00 E8 ? ? ? ? 8D 4D 08 C7 45 B8 01 00 00 00 FF 15 ? ? ? ? 0F B7 F8 6A 01");
-        // Received skill prepare: push 6982h
-        auto prepare = scan("Pleione.dll", "68 82 69 00 00 E8 ? ? ? ? 8D 4D 08 FF 15 ? ? ? ? 53");
+        // Received skill use: push 6986h; call; lea ecx, [ebp+8]; mov [ebp-48h], edi; call [CMessage::ReadU16];
+        // movzx eax, ax; push edi; mov ecx, esi; mov [ebp-4Ch], eax
+        auto use = scan("Pleione.dll", "68 86 69 00 00 E8 ? ? ? ? 8D 4D 08 89 7D B8 FF 15 ? ? ? ? 0F B7 C0 57 8B CE 89 45 B4 FF 15");
+        // Received skill prepare: push 6982h; call; lea ecx, [ebp+8]; call [CMessage::ReadU16]; movzx eax, ax; push ebx
+        auto prepare = scan("Pleione.dll", "68 82 69 00 00 E8 ? ? ? ? 8D 4D 08 FF 15 ? ? ? ? 0F B7 C0 53");
 
         if (g_messageCtor == 0 || g_messageWriteU16 == 0 || !attack || !cancel || !complete || !use || !prepare) {
             log("[CombatMasterySwap] Failed to find everything needed (message %d, attack %d, cancel %d, complete %d, use %d, prepare %d)",

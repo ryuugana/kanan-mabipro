@@ -19,7 +19,7 @@ namespace kanan {
         };
 
         // Vision range 1
-        addPatch("Pleione.dll", "D9 05 ? ? ? ? D8 5B 54 66 89 43 60", 0, fldRange);
+        addPatch("Pleione.dll", "D9 05 ? ? ? ? D8 5B 54 DF E0 F6 C4 41 0F 85 ? ? ? ? D9 EE D8 5B 14", 0, fldRange);
         // Vision range 2
         addPatch("Pleione.dll", "D9 05 ? ? ? ? D8 9E F8 00 00 00 DF E0 F6 C4 41 0F 85 ? ? ? ? 8B 8E E0 00 00 00 53 6A 01 8D 45 D4", 0, fldRange);
         // Vision range (guild)

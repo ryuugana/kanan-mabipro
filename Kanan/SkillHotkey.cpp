@@ -758,9 +758,9 @@ namespace kanan {
                 "?GetSafeContent@?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@QBEPB_WXZ");
         }
 
-        // CUISkillMgr::UseSkill: push 8Ch; mov eax, <handler>; call _EH_prolog3; mov eax, [ebp+10h];
-        // mov [ebp-54h], ecx; lea ecx, [ebp-44h]; mov [ebp-58h], eax
-        auto useSkill = scan("Pleione.dll", "68 8C 00 00 00 B8 ? ? ? ? E8 ? ? ? ? 8B 45 10 89 4D AC 8D 4D BC 89 45 A8");
+        // CUISkillMgr::UseSkill: push 70h; mov eax, <handler>; call _EH_prolog3; mov eax, [ebp+10h];
+        // xor ebx, ebx; mov [ebp-50h], ecx; mov [ebp-60h], eax; cmp [ebp+8], bx
+        auto useSkill = scan("Pleione.dll", "6A 70 B8 ? ? ? ? E8 ? ? ? ? 8B 45 10 33 DB 89 4D B0 89 45 A0 66 39 5D 08");
 
         // CCharacter::CommandProcessSkill: push 10h; mov eax, <handler>; call _EH_prolog3; mov edi, ecx;
         // mov eax, [edi]; and [ebp-4], 0; call [eax+208h]; test al, al; jz ...
@@ -783,8 +783,8 @@ namespace kanan {
             return;
         }
 
-        // UseSkill +5Eh: call <find object> (E8 rel32), right after pushing your character's id.
-        auto findCall = *useSkill + 0x5E;
+        // UseSkill +34h: call <find object> (E8 rel32), right after pushing your character's id.
+        auto findCall = *useSkill + 0x34;
 
         if (*(uint8_t*)findCall != 0xE8) {
             log("[SkillHotkey] UseSkill doesn't look as expected");

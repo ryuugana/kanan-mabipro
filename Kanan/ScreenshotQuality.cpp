@@ -31,7 +31,7 @@ namespace kanan {
             // two in a network message handler, one elsewhere.
             { "8B 4E 2C 6A 5A 50 8D 45 EC 50 C6 45 FC 02 E8", 4 },
             { "8B 4E 2C 6A 5A 50 8D 45 E4 50 C6 45 FC 03 E8", 4 },
-            { "8B 4D F0 6A 5A 50 8D 45 D0 50 C7 45 FC 0A 00 00 00 E8", 4 },
+            { "8B 4D F0 6A 5A 50 8D 45 D8 50 C7 45 FC 0A 00 00 00 E8", 4 },
         };
 
         for (const auto& site : sites) {
