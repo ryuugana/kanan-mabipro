@@ -9,7 +9,7 @@ using namespace std;
 
 namespace kanan {
     // G13 client (Skill.dll), core::CSkillDiceThrowing::GetSkillUsable reads the throw range from
-    // the skill's data into a local at +0x5B:
+    // the skill's data into a local at +0x58 (603.2: +0x5B, the prologue shrank by 3 bytes):
     //   fld dword ptr [eax+44h]
     //   push 1
     //   fstp dword ptr [esp+18h]
@@ -17,7 +17,7 @@ namespace kanan {
     namespace {
         constexpr auto getSkillUsableName =
             "?GetSkillUsable@CSkillDiceThrowing@core@@UBE?AW4ESkillProcessType@2@AAUSSkillContext@2@_KPAW4ECursorType@@PAM@Z";
-        constexpr uintptr_t rangeOffset = 0x5B;
+        constexpr uintptr_t rangeOffset = 0x58;
         constexpr uint8_t rangeBytes[] = { 0xD9, 0x40, 0x44, 0x6A, 0x01, 0xD9, 0x5C, 0x24, 0x18 };
         // The range AstralWorld used.
         constexpr float throwRange = 30000.0f;
