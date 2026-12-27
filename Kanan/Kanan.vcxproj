@@ -185,6 +185,7 @@
     <ClCompile Include="CrashDiagnostics.cpp" />
     <ClCompile Include="SkillHotkey.cpp" />
     <ClCompile Include="CharacterHook.cpp" />
+    <ClCompile Include="CharacterMenu.cpp" />
     <ClCompile Include="MeditationTint.cpp" />
     <ClCompile Include="ChainCylinderTint.cpp" />
     <ClCompile Include="CpuScheduling.cpp" />
@@ -198,6 +199,7 @@
     <ClCompile Include="ShiftPetAttack.cpp" />
     <ClCompile Include="Follow.cpp" />
     <ClCompile Include="HideMonsterInfo.cpp" />
+    <ClCompile Include="ViewFashion.cpp" />
     <ClCompile Include="SkillRange.cpp" />
     <ClCompile Include="WeaponRange.cpp" />
     <ClCompile Include="EffectAreas.cpp" />
@@ -313,6 +315,7 @@
     <ClInclude Include="CrashDiagnostics.hpp" />
     <ClInclude Include="SkillHotkey.hpp" />
     <ClInclude Include="CharacterHook.hpp" />
+    <ClInclude Include="CharacterMenu.hpp" />
     <ClInclude Include="MeditationTint.hpp" />
     <ClInclude Include="ChainCylinderTint.hpp" />
     <ClInclude Include="CpuScheduling.hpp" />
@@ -326,6 +329,7 @@
     <ClInclude Include="ShiftPetAttack.hpp" />
     <ClInclude Include="Follow.hpp" />
     <ClInclude Include="HideMonsterInfo.hpp" />
+    <ClInclude Include="ViewFashion.hpp" />
     <ClInclude Include="SkillRange.hpp" />
     <ClInclude Include="WeaponRange.hpp" />
     <ClInclude Include="EffectAreas.hpp" />

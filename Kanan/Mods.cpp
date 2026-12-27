@@ -43,6 +43,7 @@
 #include "ShiftPetAttack.hpp"
 #include "Follow.hpp"
 #include "HideMonsterInfo.hpp"
+#include "ViewFashion.hpp"
 #include "SkillRange.hpp"
 #include "WeaponRange.hpp"
 #include "Hurtboxes.hpp"
@@ -361,6 +362,8 @@ namespace kanan {
         addMod(make_unique<GoldFormat>(), ui, "Gold Format", "Formats gold amounts for easier reading (e.g., 46,500, 46.5k, or 46k500).");
         addMod(make_unique<HideMonsterInfo>(), ui, "Hide Monster Info",
             "Hides the monster information (name, rank and combat power) shown above monsters while holding ALT.");
+        addMod(make_unique<ViewFashion>(), ui, "View Fashion",
+            "Adds a View Fashion button to the character right-click menu: opens the character's inventory window with the items they are wearing, read from the client instead of the server.");
         addMod(make_unique<ScreenshotFix>(), screenshots, "Screenshot Fix",
             "Fixes broken or missing screenshots when using Windows display scaling above 100%.");
         addMod(make_unique<LosslessScreenshots>(), screenshots, "Lossless Screenshots", "Saves an uncompressed, full-quality PNG copy of every screenshot you take.");
