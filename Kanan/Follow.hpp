@@ -34,9 +34,12 @@ namespace kanan {
         void stopFollowing(const char* reason);
 
     private:
-        // Pleione hooks (all __thiscall in the game; hooked as __fastcall with a dummy edx).
-        static bool __fastcall menuBuild(void* view, void* edx, void* window, int x, int w, void* list, int a5, int a6, int a7);
-        static void __fastcall dispatch(void* popup, void* edx, uint32_t id);
+        // The character menu hooks are shared (CharacterMenu): our callbacks add the Follow entry
+        // to the popup's item list and handle the click on its item id.
+        static void menuBuildCallback(void* list);
+        static bool dispatchCallback(void* popup, uint32_t id);
+
+        // Pleione hook (__thiscall in the game; hooked as __fastcall with a dummy edx).
         static void __fastcall clickMove(void* self, void* edx, float x, float z, int mode, int flag);
 
         // Runs once per character per frame, on the game thread (CharacterHook).
@@ -51,8 +54,6 @@ namespace kanan {
         std::atomic<uint32_t> m_targetHigh{ 0 };
         std::atomic<uint64_t> m_lastStepTick{ 0 };
 
-        std::unique_ptr<FunctionHook> m_menuHook;
-        std::unique_ptr<FunctionHook> m_dispatchHook;
         std::unique_ptr<FunctionHook> m_clickHook;
     };
 }

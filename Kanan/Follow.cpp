@@ -9,6 +9,7 @@
 #include <Scan.hpp>
 
 #include "CharacterHook.hpp"
+#include "CharacterMenu.hpp"
 #include "MenuLocalization.hpp"
 #include "Follow.hpp"
 #include "Log.hpp"
@@ -49,32 +50,6 @@ namespace kanan {
         constexpr uint64_t sameGoalIntervalMs = 800;
         constexpr uint64_t stepIntervalMs = 200;
 
-        // One node of the popup's menu list: a std::list node (0x14 bytes) holding the shared
-        // menu description { flags(4), label(4), id(4) }. The label is an esl::CStringT<wchar_t>.
-        struct MenuNode {
-            MenuNode* next;
-            MenuNode* prev;
-            uint32_t flags;
-            uint32_t label;
-            uint32_t id;
-        };
-
-        struct MenuDesc {
-            uint32_t flags;
-            uint32_t label;
-            uint32_t id;
-        };
-
-        // Pleione 603.1 signatures (byte patched against the 603.1 Pleione.dll).
-        // pleione::CCharacterPopUp window build -> the list item -> button builder: takes the
-        // menu description list (arg 4) and turns it into the popup's buttons.
-        constexpr auto menuBuildPattern =
-            "6A 38 B8 ? ? ? ? E8 ? ? ? ? 8B F1 8D 4D BC FF 15 ? ? ? ? 8B 0D ? ? ? ? 68 10 00 00 80 "
-            "E8 ? ? ? ? 85 C0 74 07 8B 10 8B C8 FF 52 04 8B 55 14 8B 0A 33 C0";
-        // pleione::CCharacterPopUp command dispatcher (this, item id): switch on the id.
-        constexpr auto dispatchPattern =
-            "8B 44 24 04 83 F8 7E 0F 87 ? ? ? ? 0F 84 ? ? ? ? 83 F8 71 0F 87 ? ? ? ? 0F 84 ? ? ? ? "
-            "83 F8 6A 0F 87 ? ? ? ? 0F 84 ? ? ? ? 48 74 7A 83 E8 63";
         // Cursor click handler (x, z, mode, flag): every user click-to-move goes through it. The
         // function below it (6386e604) is detoured by the game itself at runtime, so this is the
         // one to hook.
@@ -93,34 +68,20 @@ namespace kanan {
         constexpr auto resolvePattern =
             "55 8B EC 51 8D 45 08 50 8D 45 FC 50 83 C1 24 E8 ? ? ? ? 8B 45 FC 85 C0 74 05 8B 40 10 EB "
             "02 33 C0 C9 C2 08 00";
-        // Copies a menu description into a fresh 0x14-byte list node. (The E8 displacement picks
-        // this copy over an identical-looking one that copies a different description type.)
-        constexpr auto allocNodePattern =
-            "6A 08 B8 ? ? ? ? E8 ? ? ? ? 6A 14 E8 ? ? ? ? FF 75 08 83 65 FC 00 8B F0 8D 46 08 50 89 75 "
-            "EC E8 C0 FF FF FF";
         // Local player getter; it loads the world singleton from a global at +8 (relocated imm32).
         constexpr auto localCharPattern =
             "FF 71 14 8B 41 10 8B 0D ? ? ? ? 50 E8 ? ? ? ? C3";
 
-        using StringCtorFn = void* (__thiscall*)(void* self, const wchar_t* text);
-        using StringDtorFn = void (__thiscall*)(void* self);
-        using AllocNodeFn = void* (__stdcall*)(void* desc);
         using ResolveFn = void* (__thiscall*)(void* world, uint32_t lo, uint32_t hi);
         using MoveFn = void (__thiscall*)(void* character, float x, float z, int run, int a5, int a6);
         using GetPosFn = void (__thiscall*)(void* character, float* out);
         using CatchBoolFn = bool (__thiscall*)(void* character);
         using CatchIntFn = int (__thiscall*)(void* character);
 
-        using MenuBuildFn = bool (__fastcall*)(void* view, void* edx, void* window, int x, int w,
-                                               void* list, int a5, int a6, int a7);
-        using DispatchFn = void (__fastcall*)(void* popup, void* edx, uint32_t id);
         using ClickHandlerFn = void (__fastcall*)(void* self, void* edx, float x, float z, int mode, int flag);
 
         Follow* g_mod = nullptr;
 
-        StringCtorFn g_stringCtor = nullptr;
-        StringDtorFn g_stringDtor = nullptr;
-        AllocNodeFn g_allocNode = nullptr;
         ResolveFn g_resolve = nullptr;
         MoveFn g_move = nullptr;
         // Address of the global that holds the CWorld singleton pointer.
@@ -230,23 +191,12 @@ namespace kanan {
     Follow::Follow() {
         g_mod = this;
 
-        if (auto esl = GetModuleHandleA("ESL.dll")) {
-            g_stringCtor = (StringCtorFn)GetProcAddress(esl,
-                "??0?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@QAE@PB_W@Z");
-            g_stringDtor = (StringDtorFn)GetProcAddress(esl,
-                "??1?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@QAE@XZ");
-        }
-
         if (auto addr = scan("Pleione.dll", localCharPattern)) {
             g_worldSlot = *(uint32_t*)(*addr + 8);
         }
 
         if (auto addr = scan("Pleione.dll", resolvePattern)) {
             g_resolve = (ResolveFn)*addr;
-        }
-
-        if (auto addr = scan("Pleione.dll", allocNodePattern)) {
-            g_allocNode = (AllocNodeFn)*addr;
         }
 
         if (auto addr = scan("Pleione.dll", clickHandlerPattern)) {
@@ -261,13 +211,9 @@ namespace kanan {
             }
         }
 
-        if (auto addr = scan("Pleione.dll", menuBuildPattern)) {
-            m_menuHook = make_unique<FunctionHook>(*addr, (uintptr_t)&Follow::menuBuild);
-        }
-
-        if (auto addr = scan("Pleione.dll", dispatchPattern)) {
-            m_dispatchHook = make_unique<FunctionHook>(*addr, (uintptr_t)&Follow::dispatch);
-        }
+        // The Follow entry goes in through the shared character-menu hooks (CharacterMenu).
+        addCharacterMenuBuildCallback(&Follow::menuBuildCallback);
+        addCharacterMenuDispatchCallback(&Follow::dispatchCallback);
 
         if (isAvailable()) {
             addCharacterUpdateCallback([](uintptr_t character) {
@@ -277,35 +223,28 @@ namespace kanan {
             });
         }
 
-        log("[Follow] menu %s, dispatch %s, click %s, move %s, alloc %s, resolve %s, world %s, text %s",
-            m_menuHook && m_menuHook->isValid() ? "hooked" : "missing",
-            m_dispatchHook && m_dispatchHook->isValid() ? "hooked" : "missing",
+        log("[Follow] menu %s, click %s, move %s, resolve %s, world %s",
+            characterMenuAvailable() ? "hooked" : "missing",
             m_clickHook && m_clickHook->isValid() ? "hooked" : "missing",
             g_move != nullptr ? "found" : "missing",
-            g_allocNode != nullptr ? "found" : "missing",
             g_resolve != nullptr ? "found" : "missing",
-            g_worldSlot != 0 ? "found" : "missing",
-            g_stringCtor != nullptr ? "found" : "missing");
+            g_worldSlot != 0 ? "found" : "missing");
     }
 
     Follow::~Follow() {
         m_following.store(false, std::memory_order_relaxed);
 
-        for (auto hook : { &m_clickHook, &m_dispatchHook, &m_menuHook }) {
-            if (*hook != nullptr) {
-                (*hook)->remove();
-            }
+        if (m_clickHook != nullptr) {
+            m_clickHook->remove();
         }
 
         g_mod = nullptr;
     }
 
     bool Follow::isAvailable() const {
-        return m_menuHook != nullptr && m_menuHook->isValid() &&
-            m_dispatchHook != nullptr && m_dispatchHook->isValid() &&
+        return characterMenuAvailable() &&
             m_clickHook != nullptr && m_clickHook->isValid() &&
-            g_move != nullptr && g_allocNode != nullptr && g_resolve != nullptr &&
-            g_stringCtor != nullptr && g_worldSlot != 0;
+            g_move != nullptr && g_resolve != nullptr && g_worldSlot != 0;
     }
 
     void Follow::startFollowing(uint32_t idLow, uint32_t idHigh) {
@@ -353,13 +292,13 @@ namespace kanan {
     }
 
     void Follow::addMenuItem(void* list) {
-        if (list == nullptr || g_stringCtor == nullptr || g_allocNode == nullptr) {
+        if (list == nullptr) {
             return;
         }
 
-        auto* head = (MenuNode*)list;
-        MenuNode* addFriend = nullptr;
-        MenuNode* copyName = nullptr;
+        auto* head = (CharacterMenuItem*)list;
+        CharacterMenuItem* addFriend = nullptr;
+        CharacterMenuItem* copyName = nullptr;
 
         for (auto* n = head->next; n != head; n = n->next) {
             if (n->id == followId) {
@@ -377,78 +316,39 @@ namespace kanan {
         // Only the character menu has Add Friend (or, failing that, Copy Name) in it. Add Friend
         // is emitted for every player target and survives the riding filter; Copy Name is the
         // fallback for the variants that lack it (e.g. the local character is on a pet).
-        MenuNode* anchor = addFriend != nullptr ? addFriend : copyName;
+        CharacterMenuItem* anchor = addFriend != nullptr ? addFriend : copyName;
 
         if (anchor == nullptr) {
             return;
         }
 
-        uint32_t labelStorage[2] = { 0, 0 };
-        g_stringCtor(labelStorage, L"Follow");
-
-        MenuDesc desc;
-        desc.flags = 0;
-        desc.label = labelStorage[0];
-        desc.id = followId;
-
-        void* node = g_allocNode(&desc);
-
-        if (g_stringDtor != nullptr) {
-            g_stringDtor(labelStorage);
-        }
-
-        if (node == nullptr) {
-            return;
-        }
-
-        // Link it in right before the anchor.
-        auto* added = (MenuNode*)node;
-        MenuNode* before = anchor;
-        MenuNode* prev = before->prev;
-
-        added->next = before;
-        added->prev = prev;
-        before->prev = added;
-        prev->next = added;
+        characterMenuInsertItem(list, followId, L"Follow", anchor);
     }
 
-    bool __fastcall Follow::menuBuild(void* view, void* edx, void* window, int x, int w, void* list,
-        int a5, int a6, int a7) {
-        if (g_mod == nullptr || g_mod->m_menuHook == nullptr) {
-            return false;
-        }
-
-        if (g_mod->m_enabled.load(std::memory_order_relaxed)) {
+    void Follow::menuBuildCallback(void* list) {
+        if (g_mod != nullptr && g_mod->m_enabled.load(std::memory_order_relaxed)) {
             __try {
                 g_mod->addMenuItem(list);
             }
             __except (EXCEPTION_EXECUTE_HANDLER) {
             }
         }
-
-        auto original = (MenuBuildFn)g_mod->m_menuHook->getOriginal();
-        return original(view, edx, window, x, w, list, a5, a6, a7);
     }
 
-    void __fastcall Follow::dispatch(void* popup, void* edx, uint32_t id) {
-        if (g_mod == nullptr || g_mod->m_dispatchHook == nullptr) {
-            return;
+    bool Follow::dispatchCallback(void* popup, uint32_t id) {
+        if (g_mod == nullptr || id != followId || !g_mod->m_enabled.load(std::memory_order_relaxed)) {
+            return false;
         }
 
-        if (id == followId && g_mod->m_enabled.load(std::memory_order_relaxed)) {
-            __try {
-                const auto low = *(uint32_t*)((uint8_t*)popup + popupTargetLow);
-                const auto high = *(uint32_t*)((uint8_t*)popup + popupTargetHigh);
-                g_mod->startFollowing(low, high);
-            }
-            __except (EXCEPTION_EXECUTE_HANDLER) {
-            }
-
-            return;
+        __try {
+            const auto low = *(uint32_t*)((uint8_t*)popup + popupTargetLow);
+            const auto high = *(uint32_t*)((uint8_t*)popup + popupTargetHigh);
+            g_mod->startFollowing(low, high);
+        }
+        __except (EXCEPTION_EXECUTE_HANDLER) {
         }
 
-        auto original = (DispatchFn)g_mod->m_dispatchHook->getOriginal();
-        original(popup, edx, id);
+        return true;
     }
 
     void __fastcall Follow::clickMove(void* self, void* edx, float x, float z, int mode, int flag) {
