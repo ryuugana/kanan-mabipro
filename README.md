@@ -2,7 +2,7 @@
 A fork of [Kanan's New Mabinogi Mod](https://github.com/cursey/kanan-new) with over 100 mods for G13 Mabinogi on MabiPro. It includes every AstralWorld patch, and it loads without replacing any of the game's files.
 
 ## Preview
-<img width="526" height="692" alt="image" src="https://github.com/user-attachments/assets/d6c858e3-58fd-4f6c-bdbf-7baf25a985b2" />
+<img width="629" height="722" alt="{98E31259-7465-4B20-92AB-486952A7B1A2}" src="https://github.com/user-attachments/assets/764605ff-8914-403e-b100-72fc7266251a" />
 
 ## Download
 [Download the latest KananMabiPro.zip here](https://github.com/ryuugana/kanan-mabipro/releases/latest/download/KananMabiPro.zip).
