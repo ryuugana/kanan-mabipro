@@ -56,8 +56,9 @@ namespace kanan {
 	static void __stdcall prefixLine(void* line, const void* name) {
 		g_liveName = nullptr;
 
-		// When the line text patch is in, the time is added there already.
-		auto prefix = g_chatLog != nullptr && !g_lineTextPatched ? g_chatLog->timePrefix() : std::wstring{};
+		// The time goes in front of the name part here even when the line text patch is in;
+		// the chat-line hook only adds it to the message as a fallback (see hookedChatLine).
+		auto prefix = g_chatLog != nullptr ? g_chatLog->timePrefix() : std::wstring{};
 
 		if (prefix.empty()) {
 			return;
@@ -159,7 +160,9 @@ namespace kanan {
 			g_chatLog->onGameChatLine(name, message, type);
 		}
 
-		auto prefix = g_chatLog != nullptr ? g_chatLog->timePrefix() : std::wstring{};
+		// With the line text patch in place the time is already in front of the name (prefixLine);
+		// only when that patch could not be installed does it go in front of the message instead.
+		auto prefix = g_chatLog != nullptr && !g_lineTextPatched ? g_chatLog->timePrefix() : std::wstring{};
 		auto text = prefix.empty() || message == nullptr ? nullptr : g_stringContent(message);
 
 		if (text == nullptr || text[0] == L'\0') {
