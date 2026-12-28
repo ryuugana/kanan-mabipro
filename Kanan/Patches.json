@@ -830,19 +830,19 @@
       {
         "location": "Pleione.dll",
         "pattern": "8B 4D 74 E8 ? ? ? ? E9 ? ? ? ? 68 AD 00 00",
-        "patch": "F4 35 46 00",
+        "patch": "36 62 45 00",
         "offset": 4
       },
       {
         "location": "Pleione.dll",
         "pattern": "8B CE E8 ? ? ? ? EB 07 8B 10 8B C8 FF 52 04 B0 01 E8 ? ? ? ? C2 0C",
-        "patch": "70 6F 14 00",
+        "patch": "8A 1E 14 00",
         "offset": 3
       },
       {
         "location": "Pleione.dll",
         "pattern": "8B CE E8 ? ? ? ? E9 ? ? ? ? 8B 10 8B C8",
-        "patch": "60 14 14 00",
+        "patch": "1E C4 13 00",
         "offset": 3
       }
     ]
