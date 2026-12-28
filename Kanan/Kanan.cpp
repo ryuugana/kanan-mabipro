@@ -1845,17 +1845,49 @@ namespace kanan {
                 ImGui::EndTooltip();
             }
 
+            // Display order (Classic ImGui last) is not the enum order: the UI.Theme values stay
+            // as they are in existing configs, so the combo's items are drawn by hand.
+            const int themeOrder[static_cast<int>(UITheme::Count)] = {
+                static_cast<int>(UITheme::SlateBlue),
+                static_cast<int>(UITheme::ErinnGold),
+                static_cast<int>(UITheme::Emerald),
+                static_cast<int>(UITheme::Crimson),
+                static_cast<int>(UITheme::Amethyst),
+                static_cast<int>(UITheme::Teal),
+                static_cast<int>(UITheme::Classic)
+            };
             const char* themeLabels[static_cast<int>(UITheme::Count)] = {
                 trUI("Slate Blue (Modern)"),
                 trUI("Erinn Gold (Modern)"),
-                trUI("Classic ImGui"),
                 trUI("Emerald (Modern)"),
                 trUI("Crimson (Modern)"),
                 trUI("Amethyst (Modern)"),
-                trUI("Teal (Modern)")
+                trUI("Teal (Modern)"),
+                trUI("Classic ImGui")
             };
-            if (ImGui::Combo(idLbl("Color Theme", "ColorTheme").c_str(), &m_uiTheme, themeLabels, static_cast<int>(UITheme::Count))) {
-                applyTheme(true);
+
+            int themeIndex = 0;
+
+            for (int i = 0; i < static_cast<int>(UITheme::Count); ++i) {
+                if (themeOrder[i] == m_uiTheme) {
+                    themeIndex = i;
+                    break;
+                }
+            }
+
+            if (ImGui::BeginCombo(idLbl("Color Theme", "ColorTheme").c_str(), themeLabels[themeIndex])) {
+                for (int i = 0; i < static_cast<int>(UITheme::Count); ++i) {
+                    if (ImGui::Selectable(themeLabels[i], i == themeIndex)) {
+                        m_uiTheme = themeOrder[i];
+                        applyTheme(true);
+                    }
+
+                    if (i == themeIndex) {
+                        ImGui::SetItemDefaultFocus();
+                    }
+                }
+
+                ImGui::EndCombo();
             }
 
             ImGui::Combo(idLbl("Menu Language", "MenuLang").c_str(), &m_pendingLanguage,
@@ -2144,11 +2176,11 @@ namespace kanan {
                 if (ImGui::BeginMenu((std::string(trUI("Color Theme")) + "###MenuTheme").c_str())) {
                     if (ImGui::MenuItem(trUI("Slate Blue"), nullptr, m_uiTheme == 0)) { m_uiTheme = 0; applyTheme(true); }
                     if (ImGui::MenuItem(trUI("Erinn Gold"), nullptr, m_uiTheme == 1)) { m_uiTheme = 1; applyTheme(true); }
-                    if (ImGui::MenuItem(trUI("Classic ImGui"), nullptr, m_uiTheme == 2)) { m_uiTheme = 2; applyTheme(true); }
                     if (ImGui::MenuItem(trUI("Emerald"), nullptr, m_uiTheme == 3)) { m_uiTheme = 3; applyTheme(true); }
                     if (ImGui::MenuItem(trUI("Crimson"), nullptr, m_uiTheme == 4)) { m_uiTheme = 4; applyTheme(true); }
                     if (ImGui::MenuItem(trUI("Amethyst"), nullptr, m_uiTheme == 5)) { m_uiTheme = 5; applyTheme(true); }
                     if (ImGui::MenuItem(trUI("Teal"), nullptr, m_uiTheme == 6)) { m_uiTheme = 6; applyTheme(true); }
+                    if (ImGui::MenuItem(trUI("Classic ImGui"), nullptr, m_uiTheme == 2)) { m_uiTheme = 2; applyTheme(true); }
                     ImGui::EndMenu();
                 }
                 ImGui::Separator();
@@ -2267,11 +2299,11 @@ namespace kanan {
                 if (ImGui::BeginMenu((std::string(trUI("Color Theme")) + "###MenuTheme").c_str())) {
                     if (ImGui::MenuItem(trUI("Slate Blue"), nullptr, m_uiTheme == 0)) { m_uiTheme = 0; applyTheme(true); }
                     if (ImGui::MenuItem(trUI("Erinn Gold"), nullptr, m_uiTheme == 1)) { m_uiTheme = 1; applyTheme(true); }
-                    if (ImGui::MenuItem(trUI("Classic ImGui"), nullptr, m_uiTheme == 2)) { m_uiTheme = 2; applyTheme(true); }
                     if (ImGui::MenuItem(trUI("Emerald"), nullptr, m_uiTheme == 3)) { m_uiTheme = 3; applyTheme(true); }
                     if (ImGui::MenuItem(trUI("Crimson"), nullptr, m_uiTheme == 4)) { m_uiTheme = 4; applyTheme(true); }
                     if (ImGui::MenuItem(trUI("Amethyst"), nullptr, m_uiTheme == 5)) { m_uiTheme = 5; applyTheme(true); }
                     if (ImGui::MenuItem(trUI("Teal"), nullptr, m_uiTheme == 6)) { m_uiTheme = 6; applyTheme(true); }
+                    if (ImGui::MenuItem(trUI("Classic ImGui"), nullptr, m_uiTheme == 2)) { m_uiTheme = 2; applyTheme(true); }
                     ImGui::EndMenu();
                 }
                 ImGui::Separator();
