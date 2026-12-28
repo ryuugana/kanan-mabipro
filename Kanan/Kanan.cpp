@@ -1016,7 +1016,7 @@ namespace kanan {
         m_interactiveWindows = cfg.get<bool>("UI.InteractiveWindows").value_or(true);
         m_useModernUI = cfg.get<bool>("UI.ModernLayout").value_or(true);
         m_uiTheme = cfg.get<int>("UI.Theme").value_or(static_cast<int>(UITheme::SlateBlue));
-        if (m_uiTheme < 0 || m_uiTheme > 2) {
+        if (m_uiTheme < 0 || m_uiTheme >= static_cast<int>(UITheme::Count)) {
             m_uiTheme = static_cast<int>(UITheme::SlateBlue);
         }
         setUILanguage(cfg.get<int>("UI.Language").value_or(0));
@@ -1301,6 +1301,82 @@ namespace kanan {
                     ImVec4(0.390f, 0.355f, 0.315f, 0.90f),
                     ImVec4(0.960f, 0.750f, 0.260f, 1.00f),
                     ImVec4(0.450f, 0.410f, 0.360f, 0.80f),
+                };
+            }
+            if (theme == 3) { // Emerald
+                return {
+                    ImVec4(0.075f, 0.114f, 0.091f, 0.97f),
+                    ImVec4(0.059f, 0.092f, 0.073f, 1.00f),
+                    ImVec4(0.106f, 0.165f, 0.131f, 1.00f),
+                    ImVec4(0.138f, 0.218f, 0.171f, 1.00f),
+                    ImVec4(0.185f, 0.285f, 0.227f, 0.85f),
+                    ImVec4(0.235f, 0.780f, 0.500f, 1.00f),
+                    ImVec4(0.357f, 0.815f, 0.580f, 1.00f),
+                    ImVec4(0.179f, 0.624f, 0.430f, 1.00f),
+                    ImVec4(0.235f, 0.780f, 0.500f, 0.18f),
+                    ImVec4(0.935f, 0.965f, 0.967f, 1.00f),
+                    ImVec4(0.560f, 0.669f, 0.654f, 1.00f),
+                    ImVec4(0.204f, 0.827f, 0.600f, 1.00f),
+                    ImVec4(0.320f, 0.381f, 0.411f, 0.90f),
+                    ImVec4(0.961f, 0.725f, 0.259f, 1.00f),
+                    ImVec4(0.390f, 0.469f, 0.490f, 0.85f),
+                };
+            }
+            if (theme == 4) { // Crimson
+                return {
+                    ImVec4(0.114f, 0.075f, 0.083f, 0.97f),
+                    ImVec4(0.092f, 0.059f, 0.066f, 1.00f),
+                    ImVec4(0.165f, 0.106f, 0.118f, 1.00f),
+                    ImVec4(0.218f, 0.138f, 0.154f, 1.00f),
+                    ImVec4(0.285f, 0.185f, 0.205f, 0.85f),
+                    ImVec4(0.930f, 0.320f, 0.420f, 1.00f),
+                    ImVec4(0.941f, 0.429f, 0.513f, 1.00f),
+                    ImVec4(0.707f, 0.256f, 0.361f, 1.00f),
+                    ImVec4(0.930f, 0.320f, 0.420f, 0.18f),
+                    ImVec4(0.958f, 0.943f, 0.962f, 1.00f),
+                    ImVec4(0.647f, 0.582f, 0.635f, 1.00f),
+                    ImVec4(0.204f, 0.827f, 0.600f, 1.00f),
+                    ImVec4(0.353f, 0.348f, 0.404f, 0.90f),
+                    ImVec4(0.961f, 0.725f, 0.259f, 1.00f),
+                    ImVec4(0.442f, 0.417f, 0.478f, 0.85f),
+                };
+            }
+            if (theme == 5) { // Amethyst
+                return {
+                    ImVec4(0.093f, 0.075f, 0.114f, 0.97f),
+                    ImVec4(0.074f, 0.059f, 0.092f, 1.00f),
+                    ImVec4(0.134f, 0.106f, 0.165f, 1.00f),
+                    ImVec4(0.175f, 0.138f, 0.218f, 1.00f),
+                    ImVec4(0.232f, 0.185f, 0.285f, 0.85f),
+                    ImVec4(0.655f, 0.420f, 0.975f, 1.00f),
+                    ImVec4(0.710f, 0.513f, 0.979f, 1.00f),
+                    ImVec4(0.498f, 0.336f, 0.839f, 1.00f),
+                    ImVec4(0.655f, 0.420f, 0.975f, 0.18f),
+                    ImVec4(0.946f, 0.943f, 0.980f, 1.00f),
+                    ImVec4(0.601f, 0.582f, 0.705f, 1.00f),
+                    ImVec4(0.204f, 0.827f, 0.600f, 1.00f),
+                    ImVec4(0.335f, 0.348f, 0.430f, 0.90f),
+                    ImVec4(0.961f, 0.725f, 0.259f, 1.00f),
+                    ImVec4(0.414f, 0.417f, 0.520f, 0.85f),
+                };
+            }
+            if (theme == 6) { // Teal
+                return {
+                    ImVec4(0.075f, 0.110f, 0.114f, 0.97f),
+                    ImVec4(0.059f, 0.089f, 0.092f, 1.00f),
+                    ImVec4(0.106f, 0.159f, 0.165f, 1.00f),
+                    ImVec4(0.138f, 0.210f, 0.218f, 1.00f),
+                    ImVec4(0.185f, 0.275f, 0.285f, 0.85f),
+                    ImVec4(0.235f, 0.760f, 0.820f, 1.00f),
+                    ImVec4(0.357f, 0.798f, 0.849f, 1.00f),
+                    ImVec4(0.179f, 0.608f, 0.705f, 1.00f),
+                    ImVec4(0.235f, 0.760f, 0.820f, 0.18f),
+                    ImVec4(0.935f, 0.963f, 0.980f, 1.00f),
+                    ImVec4(0.560f, 0.660f, 0.705f, 1.00f),
+                    ImVec4(0.204f, 0.827f, 0.600f, 1.00f),
+                    ImVec4(0.320f, 0.378f, 0.430f, 0.90f),
+                    ImVec4(0.961f, 0.725f, 0.259f, 1.00f),
+                    ImVec4(0.390f, 0.464f, 0.520f, 0.85f),
                 };
             }
             if (theme == 2) { // Classic ImGui
@@ -1769,13 +1845,49 @@ namespace kanan {
                 ImGui::EndTooltip();
             }
 
-            const char* themeLabels[3] = {
+            // Display order (Classic ImGui last) is not the enum order: the UI.Theme values stay
+            // as they are in existing configs, so the combo's items are drawn by hand.
+            const int themeOrder[static_cast<int>(UITheme::Count)] = {
+                static_cast<int>(UITheme::SlateBlue),
+                static_cast<int>(UITheme::ErinnGold),
+                static_cast<int>(UITheme::Emerald),
+                static_cast<int>(UITheme::Crimson),
+                static_cast<int>(UITheme::Amethyst),
+                static_cast<int>(UITheme::Teal),
+                static_cast<int>(UITheme::Classic)
+            };
+            const char* themeLabels[static_cast<int>(UITheme::Count)] = {
                 trUI("Slate Blue (Modern)"),
                 trUI("Erinn Gold (Modern)"),
+                trUI("Emerald (Modern)"),
+                trUI("Crimson (Modern)"),
+                trUI("Amethyst (Modern)"),
+                trUI("Teal (Modern)"),
                 trUI("Classic ImGui")
             };
-            if (ImGui::Combo(idLbl("Color Theme", "ColorTheme").c_str(), &m_uiTheme, themeLabels, 3)) {
-                applyTheme(true);
+
+            int themeIndex = 0;
+
+            for (int i = 0; i < static_cast<int>(UITheme::Count); ++i) {
+                if (themeOrder[i] == m_uiTheme) {
+                    themeIndex = i;
+                    break;
+                }
+            }
+
+            if (ImGui::BeginCombo(idLbl("Color Theme", "ColorTheme").c_str(), themeLabels[themeIndex])) {
+                for (int i = 0; i < static_cast<int>(UITheme::Count); ++i) {
+                    if (ImGui::Selectable(themeLabels[i], i == themeIndex)) {
+                        m_uiTheme = themeOrder[i];
+                        applyTheme(true);
+                    }
+
+                    if (i == themeIndex) {
+                        ImGui::SetItemDefaultFocus();
+                    }
+                }
+
+                ImGui::EndCombo();
             }
 
             ImGui::Combo(idLbl("Menu Language", "MenuLang").c_str(), &m_pendingLanguage,
@@ -2064,6 +2176,10 @@ namespace kanan {
                 if (ImGui::BeginMenu((std::string(trUI("Color Theme")) + "###MenuTheme").c_str())) {
                     if (ImGui::MenuItem(trUI("Slate Blue"), nullptr, m_uiTheme == 0)) { m_uiTheme = 0; applyTheme(true); }
                     if (ImGui::MenuItem(trUI("Erinn Gold"), nullptr, m_uiTheme == 1)) { m_uiTheme = 1; applyTheme(true); }
+                    if (ImGui::MenuItem(trUI("Emerald"), nullptr, m_uiTheme == 3)) { m_uiTheme = 3; applyTheme(true); }
+                    if (ImGui::MenuItem(trUI("Crimson"), nullptr, m_uiTheme == 4)) { m_uiTheme = 4; applyTheme(true); }
+                    if (ImGui::MenuItem(trUI("Amethyst"), nullptr, m_uiTheme == 5)) { m_uiTheme = 5; applyTheme(true); }
+                    if (ImGui::MenuItem(trUI("Teal"), nullptr, m_uiTheme == 6)) { m_uiTheme = 6; applyTheme(true); }
                     if (ImGui::MenuItem(trUI("Classic ImGui"), nullptr, m_uiTheme == 2)) { m_uiTheme = 2; applyTheme(true); }
                     ImGui::EndMenu();
                 }
@@ -2183,6 +2299,10 @@ namespace kanan {
                 if (ImGui::BeginMenu((std::string(trUI("Color Theme")) + "###MenuTheme").c_str())) {
                     if (ImGui::MenuItem(trUI("Slate Blue"), nullptr, m_uiTheme == 0)) { m_uiTheme = 0; applyTheme(true); }
                     if (ImGui::MenuItem(trUI("Erinn Gold"), nullptr, m_uiTheme == 1)) { m_uiTheme = 1; applyTheme(true); }
+                    if (ImGui::MenuItem(trUI("Emerald"), nullptr, m_uiTheme == 3)) { m_uiTheme = 3; applyTheme(true); }
+                    if (ImGui::MenuItem(trUI("Crimson"), nullptr, m_uiTheme == 4)) { m_uiTheme = 4; applyTheme(true); }
+                    if (ImGui::MenuItem(trUI("Amethyst"), nullptr, m_uiTheme == 5)) { m_uiTheme = 5; applyTheme(true); }
+                    if (ImGui::MenuItem(trUI("Teal"), nullptr, m_uiTheme == 6)) { m_uiTheme = 6; applyTheme(true); }
                     if (ImGui::MenuItem(trUI("Classic ImGui"), nullptr, m_uiTheme == 2)) { m_uiTheme = 2; applyTheme(true); }
                     ImGui::EndMenu();
                 }
