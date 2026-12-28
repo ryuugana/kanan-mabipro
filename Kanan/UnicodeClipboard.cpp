@@ -162,7 +162,7 @@ namespace kanan {
         g_origGetClipboard = reinterpret_cast<GetClipboardFn>(m_getHook->getOriginal());
 
         // Optional: also prevent over-length pastes in single-line edit boxes from falling back to ANSI truncation.
-        if (auto truncAddr = scan("Pleione.dll", "8B 46 14 C1 E8 16 2B CA 51 A8 01 74 48 8B 4D 08 8D 45 E8 50 FF 15")) {
+        if (auto truncAddr = scan("Pleione.dll", "8B 46 14 2B CA C1 E8 16 51 A8 01 74 48 8B 4D 08 8D 45 E8 50 FF 15")) {
             m_editTruncPatch.address = *truncAddr + 11;
             m_editTruncPatch.bytes = { 0x90, 0x90 };
         }

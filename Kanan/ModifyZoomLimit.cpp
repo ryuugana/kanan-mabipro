@@ -27,7 +27,7 @@ namespace kanan {
         //   FSTP DWORD PTR [ESP]
         //   CALL pleione::CCamera::SetZoomLimit
         // The constant itself is shared with other code, so only this FLD is redirected.
-        auto address = scan("Renderer2.dll", "D9 05 ? ? ? ? 51 51 D9 5C 24 04 D9 05 ? ? ? ? D9 1C 24 E8 ? ? ? ? 8B C6 5E C3");
+        auto address = scan("Renderer2.dll", "D9 05 ? ? ? ? 51 51 D9 5C 24 04 8B CE D9 05 ? ? ? ? D9 1C 24 E8 ? ? ? ? 8B C6 E8 ? ? ? ? C3");
 
         if (!address) {
             log("[ModifyZoomLimit] Failed to find the camera zoom limit.");
