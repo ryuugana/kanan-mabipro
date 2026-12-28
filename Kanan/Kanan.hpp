@@ -104,7 +104,12 @@ namespace kanan {
         enum class UITheme : int {
             SlateBlue = 0,
             ErinnGold = 1,
-            Classic = 2
+            Classic = 2,
+            Emerald = 3,
+            Crimson = 4,
+            Amethyst = 5,
+            Teal = 6,
+            Count = 7
         };
 
         enum class ModStatus {
