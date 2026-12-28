@@ -2890,7 +2890,14 @@ namespace kanan {
                                 float widgetWrapX = (cardMin.x - winX) + colW - topRightReserve;
                                 float descWrapX = (cardMin.x - winX) + colW - 12.0f;
                                 ImGui::PushTextWrapPos(widgetWrapX);
-                                ImGui::PushItemWidth((colW - topRightReserve - 24.0f) > 80.0f ? (colW - topRightReserve - 24.0f) : 80.0f);
+                                const float cardInnerW = colW - topRightReserve - 16.0f;
+                                const float nameW = ImGui::CalcTextSize(entry->name.c_str()).x + ImGui::GetStyle().ItemInnerSpacing.x + 8.0f;
+                                const float labelReserve = (nameW > cardInnerW * 0.38f) ? nameW : (cardInnerW * 0.38f);
+                                float itemW = cardInnerW - labelReserve;
+                                if (itemW < 80.0f) {
+                                    itemW = (cardInnerW * 0.50f > 60.0f) ? (cardInnerW * 0.50f) : 60.0f;
+                                }
+                                ImGui::PushItemWidth(itemW);
                                 resetLastPatchUILocalized();
                                 entry->mod->onPatchUI();
                                 ImGui::PopItemWidth();

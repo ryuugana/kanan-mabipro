@@ -149,6 +149,8 @@ namespace kanan {
         void paceGoogleRequest();
         void requestLocalAiModelRefresh();
         void fetchLocalAiModels(const std::string& url, const std::string& apiKey);
+        void requestLocalAiWarmup(bool force = false);
+        void runLocalAiWarmup(std::string url, std::string model, std::string apiKey);
 
         TranslationResult translateJob(const PendingJob& job);
         TranslationResult translateGoogleGtx(const std::string& utf8Text, const std::string& srcLang, const std::string& targetLang);
@@ -249,6 +251,13 @@ namespace kanan {
         std::deque<PendingJob> m_jobs;
         std::atomic<bool> m_stopping{ false };
         std::thread m_worker;
+
+        // Background Local AI (Ollama) model preload thread (runs off m_worker; aborted cleanly on shutdown)
+        std::mutex m_warmupMutex;
+        std::thread m_warmupThread;
+        void* m_warmupRequest = nullptr;
+        std::atomic<bool> m_warmupInProgress{ false };
+        std::string m_lastWarmedKey;
 
         // Persistent LRU cache (protected by m_cacheMutex)
         static constexpr size_t MAX_CACHE_ENTRIES = 2000;
