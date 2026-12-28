@@ -16,17 +16,19 @@ using namespace std;
 namespace kanan {
     namespace {
         // Pleione.dll, the end of pleione::CItem::GetToolTipString (the item description builder; the
-        // same function Show Item ID patches). Whatever the item is, it finishes with these seven
-        // calls, each "push [param_1] / mov ecx, item / call":
+        // same function Show Item ID patches). Whatever the item is, it finishes with these calls,
+        // each "push [param_1] / mov ecx, item / call":
         //   _MakeCollectionBookToolTip, _MakePersonalShopLicenseToolTip, _MakePersonalShopToolTip,
-        //   _MakeCampToolTip, _MakeSupportItemToolTip, (a log call), _MakeJobItemToolTip
-        // The fourth, _MakeCampToolTip(item, string*), is called only from here, so it is hooked: it
-        // runs once per description, after everything the game writes for the item's own stats, and
-        // the text added after it lands at the end of the description. The first call is at +3, past
-        // "mov edi, [ebp+70h]" (the string being built).
+        //   _MakeCampToolTip, _MakeSupportItemToolTip, _MakeJobItemToolTip
+        // 603.3 had an extra 3-byte `ret 4` stub call between _MakeSupportItemToolTip and
+        // _MakeJobItemToolTip; 603.4 no longer calls it. The fourth, _MakeCampToolTip(item, string*),
+        // is called only from here, so it is hooked: it runs once per description, after everything
+        // the game writes for the item's own stats, and the text added after it lands at the end of
+        // the description. The first call is at +3, past "mov edi, [ebp+70h]" (the string being
+        // built).
         constexpr auto tooltipTailPattern =
             "57 8B CB E8 ? ? ? ? 57 8B CB E8 ? ? ? ? 57 8B CB E8 ? ? ? ? 57 8B CB E8 ? ? ? ? "
-            "57 8B CB E8 ? ? ? ? 57 8B CB E8 ? ? ? ? 57 8B CB E8 ? ? ? ? 8B 3D";
+            "57 8B CB E8 ? ? ? ? 57 8B CB E8 ? ? ? ? 8B 3D";
         // The fourth call's E8, from the start of the pattern.
         constexpr uintptr_t campCallOffset = 3 * 8 + 3;
 
