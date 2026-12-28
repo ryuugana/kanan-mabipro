@@ -1,5 +1,7 @@
 #include "ChatLog.hpp"
 
+#include <algorithm>
+#include <cctype>
 #include <sstream>
 #include <ctime>
 #include <cwchar>
@@ -246,6 +248,29 @@ namespace kanan {
 		"ChatLog.Color.System",
 	};
 
+	// The order the chat log tabs (and the colour list) are shown in: Global sits right after
+	// General instead of after Trade.
+	static const ChatLog::ChatKind kTabOrder[ChatLog::kindCount] = {
+		ChatLog::kindGeneral,
+		ChatLog::kindGlobal,
+		ChatLog::kindParty,
+		ChatLog::kindWhisper,
+		ChatLog::kindGuild,
+		ChatLog::kindTrade,
+		ChatLog::kindSystem,
+	};
+
+	// Whether each kind shows up in the All tab.
+	static const char* const kAllTabKeys[ChatLog::kindCount] = {
+		"ChatLog.All.General",
+		"ChatLog.All.Party",
+		"ChatLog.All.Whisper",
+		"ChatLog.All.Guild",
+		"ChatLog.All.Trade",
+		"ChatLog.All.Global",
+		"ChatLog.All.System",
+	};
+
 	static int rgbFromColor(uint32_t col) {
 		return (int)((col & 0xFF) << 16 | ((col >> 8) & 0xFF) << 8 | ((col >> 16) & 0xFF));
 	}
@@ -270,6 +295,7 @@ namespace kanan {
 	{
 		for (int i = 0; i < kindCount; ++i) {
 			m_kindColors[i] = kDefaultKindColors[i];
+			m_allKinds[i] = true;
 		}
 
 		m_hasSend = false;
@@ -410,16 +436,17 @@ namespace kanan {
 				ImGui::BeginDisabled(!m_isChatLog);
 
 				for (int i = 0; i < kindCount; ++i) {
+					const auto kind = kTabOrder[i];
 					float col[3] = {
-						(float)(m_kindColors[i] & 0xFF) / 255.0f,
-						(float)((m_kindColors[i] >> 8) & 0xFF) / 255.0f,
-						(float)((m_kindColors[i] >> 16) & 0xFF) / 255.0f,
+						(float)(m_kindColors[kind] & 0xFF) / 255.0f,
+						(float)((m_kindColors[kind] >> 8) & 0xFF) / 255.0f,
+						(float)((m_kindColors[kind] >> 16) & 0xFF) / 255.0f,
 					};
 
-					ImGui::PushID(i);
+					ImGui::PushID(kind);
 
-					if (ImGui::ColorEdit3(chatTabName((ChatKind)i), col)) {
-						m_kindColors[i] = IM_COL32((int)(col[0] * 255.0f + 0.5f), (int)(col[1] * 255.0f + 0.5f), (int)(col[2] * 255.0f + 0.5f), 255);
+					if (ImGui::ColorEdit3(chatTabName(kind), col)) {
+						m_kindColors[kind] = IM_COL32((int)(col[0] * 255.0f + 0.5f), (int)(col[1] * 255.0f + 0.5f), (int)(col[2] * 255.0f + 0.5f), 255);
 					}
 
 					ImGui::PopID();
@@ -432,6 +459,55 @@ namespace kanan {
 						m_kindColors[i] = kDefaultKindColors[i];
 					}
 				}
+
+				ImGui::Separator();
+				ImGui::TextUnformatted("Show in All Tab");
+				ImGui::BeginDisabled(!m_isChatLog);
+
+				for (int i = 0; i < kindCount; ++i) {
+					const auto kind = kTabOrder[i];
+					ImGui::Checkbox(chatTabName(kind), &m_allKinds[kind]);
+				}
+
+				ImGui::EndDisabled();
+
+				ImGui::Separator();
+				ImGui::TextUnformatted("Log Blacklist");
+				ImGui::TextWrapped("Lines that contain any of these (case-insensitive) are left out of the external chat log: "
+					"both the Show Chat Log window and the log file. Applies to every chat type.");
+				ImGui::BeginDisabled(!m_isChatLog);
+
+				ImGui::InputTextWithHint("##blacklistInput", "Text to leave out...", m_blacklistInput, sizeof(m_blacklistInput));
+				ImGui::SameLine();
+
+				if (ImGui::Button("Add") && m_blacklistInput[0] != '\0') {
+					std::string entry = m_blacklistInput;
+					const auto start = entry.find_first_not_of(" \t");
+					if (start != std::string::npos) {
+						entry = entry.substr(start, entry.find_last_not_of(" \t") - start + 1);
+						if (std::find(m_blacklist.begin(), m_blacklist.end(), entry) == m_blacklist.end()) {
+							m_blacklist.push_back(entry);
+						}
+					}
+					m_blacklistInput[0] = '\0';
+				}
+
+				for (size_t i = 0; i < m_blacklist.size();) {
+					ImGui::PushID((int)i);
+					ImGui::TextUnformatted(m_blacklist[i].c_str());
+					ImGui::SameLine();
+
+					if (ImGui::SmallButton("Remove")) {
+						m_blacklist.erase(m_blacklist.begin() + (std::ptrdiff_t)i);
+						ImGui::PopID();
+						continue;
+					}
+
+					ImGui::PopID();
+					++i;
+				}
+
+				ImGui::EndDisabled();
 
 				ImGui::TreePop();
 			}
@@ -485,6 +561,20 @@ namespace kanan {
 		for (int i = 0; i < kindCount; ++i) {
 			auto rgb = cfg.get<int>(kKindColorKeys[i]).value_or(rgbFromColor(kDefaultKindColors[i]));
 			m_kindColors[i] = IM_COL32((rgb >> 16) & 0xFF, (rgb >> 8) & 0xFF, rgb & 0xFF, 255);
+			m_allKinds[i] = cfg.get<bool>(kAllTabKeys[i]).value_or(true);
+		}
+
+		m_blacklist.clear();
+		{
+			auto count = cfg.get<int>("ChatLog.Blacklist.Count").value_or(0);
+
+			for (int i = 0; i < count; ++i) {
+				auto entry = cfg.get("ChatLog.Blacklist." + std::to_string(i));
+
+				if (entry && !entry->empty()) {
+					m_blacklist.push_back(*entry);
+				}
+			}
 		}
 		
 		m_isEnabled = m_isChatLog || m_isAuctionEnabled || m_isFieldBossEnabled;
@@ -504,6 +594,23 @@ namespace kanan {
 
 		for (int i = 0; i < kindCount; ++i) {
 			cfg.set<int>(kKindColorKeys[i], rgbFromColor(m_kindColors[i]));
+			cfg.set<bool>(kAllTabKeys[i], m_allKinds[i]);
+		}
+
+		// Clear the old entries first so a shorter list leaves nothing behind.
+		for (auto it = cfg.getKeyValues().begin(); it != cfg.getKeyValues().end();) {
+			if (it->first.rfind("ChatLog.Blacklist.", 0) == 0) {
+				it = cfg.getKeyValues().erase(it);
+			}
+			else {
+				++it;
+			}
+		}
+
+		cfg.set<int>("ChatLog.Blacklist.Count", (int)m_blacklist.size());
+
+		for (size_t i = 0; i < m_blacklist.size(); ++i) {
+			cfg.set("ChatLog.Blacklist." + std::to_string(i), m_blacklist[i]);
 		}
 	}
 
@@ -787,6 +894,31 @@ void ChatLog::deleteOldLogs(string path, string fileName, tm tstruct) {
 		}
 	}
 
+	// True when the line contains any blacklist entry (case-insensitive).
+	bool ChatLog::isBlacklisted(const std::string& line) const {
+		if (m_blacklist.empty()) {
+			return false;
+		}
+
+		auto lower = [](std::string text) {
+			std::transform(text.begin(), text.end(), text.begin(),
+				[](unsigned char c) { return (char)std::tolower(c); });
+			return text;
+		};
+
+		const auto haystack = lower(line);
+
+		for (const auto& item : m_blacklist) {
+			const auto needle = lower(item);
+
+			if (!needle.empty() && haystack.find(needle) != std::string::npos) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
 	// Called from the chat-line hook (hookedChatLine) for every line the game adds to its chat
 	// window. The text is the game's own wide text, so Hangul, kana and CJK don't depend on how
 	// the server encoded the chat packet.
@@ -835,6 +967,10 @@ void ChatLog::deleteOldLogs(string path, string fileName, tm tstruct) {
 			line += std::string(chatTagFor(kind)) + " " + nameStr + ": " + msgStr;
 		}
 
+		if (isBlacklisted(line)) {
+			return;
+		}
+
 		if (!m_startedLogging) {
 			startLogging();
 		}
@@ -854,8 +990,13 @@ void ChatLog::deleteOldLogs(string path, string fileName, tm tstruct) {
 		for (size_t i = 0; i < m_logs.size(); ++i) {
 			const auto& entry = m_logs[i];
 
-			if (kind >= 0 && (int)entry.kind != kind) {
-				continue;
+			if (kind >= 0) {
+				if ((int)entry.kind != kind) {
+					continue;
+				}
+			}
+			else if (!m_allKinds[entry.kind]) {
+				continue;       // left out of the All tab by its per-kind setting
 			}
 
 			if (m_filter.IsActive() && !m_filter.PassFilter(entry.text.c_str())) {
@@ -910,8 +1051,8 @@ void ChatLog::deleteOldLogs(string path, string fileName, tm tstruct) {
 		if (ImGui::BeginTabBar("ChatLogTabs")) {
 			drawChatLogTab("All", -1);
 
-			for (int k = 0; k < kindCount; ++k) {
-				drawChatLogTab(chatTabName((ChatKind)k), k);
+			for (int i = 0; i < kindCount; ++i) {
+				drawChatLogTab(chatTabName(kTabOrder[i]), kTabOrder[i]);
 			}
 
 			ImGui::EndTabBar();
