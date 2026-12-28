@@ -65,6 +65,7 @@ namespace kanan {
 		void deleteOldLogs(std::string path, std::string fileName, tm tstruct);
 
 		void addChatLog(const std::string& msg, ChatKind kind);
+		bool isBlacklisted(const std::string& line) const;
 		std::string accountFolderName();
 		void drawChatLog();
 		void drawChatLogTab(const char* label, int kind);
@@ -90,6 +91,13 @@ namespace kanan {
 
 		// The text colour of each chat kind in the Show Chat Log window (ImU32, RGBA).
 		uint32_t m_kindColors[kindCount];
+
+		// Whether each chat kind shows up in the All tab of the Show Chat Log window.
+		bool m_allKinds[kindCount];
+
+		// Lines that contain any of these (case-insensitive) are left out of the external chat log.
+		std::vector<std::string> m_blacklist;
+		char m_blacklistInput[128]{};
 		std::ofstream m_file;
 
 		// When the last line was clicked (ImGui::GetTime seconds): shows the "Copied!" notice.
