@@ -1147,7 +1147,8 @@
       const list = all.filter(s => groupOf(s) === title);
       if (!list.length) continue;
       const byChance = list.filter(s => s.c != null).sort((a, b) => b.c - a.c || (a.k || '').localeCompare(b.k || ''));
-      const sure = list.filter(s => s.c == null).sort((a, b) => (a.k || '').localeCompare(b.k || ''));
+      const isUnavail = s => /^unavailable\b/i.test(String(s.cn || ''));
+      const sure = list.filter(s => s.c == null).sort((a, b) => (isUnavail(a) - isUnavail(b)) || (a.k || '').localeCompare(b.k || ''));
       const shown = byChance.slice(0, SHOWN).concat(sure);
       if (byChance.length) chances = true;
       // Shops: the NPC, the shop tab, the price.
@@ -1734,8 +1735,10 @@
   function formSellers() {
     if (FORM_SELLERS) return FORM_SELLERS;
     FORM_SELLERS = new Map();
-    for (const [npc, s] of Object.entries((window.GAME_SOURCES || {}).shops || {})) {
+    const GS = window.GAME_SOURCES || {}, conds = GS.shopConds || {};
+    for (const [npc, s] of Object.entries(GS.shops || {})) {
       for (const [, rows] of s.t) for (const r of rows) {
+        if (r[3] && /^unavailable\b/i.test(conds[r[3]] || '')) continue;
         const f = r[4] && r[4].mf;
         if (!f) continue;
         const k = String(f);
