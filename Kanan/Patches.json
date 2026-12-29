@@ -239,8 +239,8 @@
       },
       {
         "location": "Pleione.dll",
-        "pattern": "8B 45 4C DB 45 4C 85 C0 7D 06",
-        "patch": "8B 45 4C DB 45 4C 85 C0 90 90"
+        "pattern": "8B 45 5C DB 45 5C 85 C0 7D 06 D8 05 04 82 DF 63 DE C9 51 DC 35 A0 AE DF 63",
+        "patch": "8B 45 5C DB 45 5C 85 C0 90 90"
       }
     ]
   },
