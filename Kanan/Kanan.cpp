@@ -846,11 +846,17 @@ namespace kanan {
 
         string remoteVersion = "";
 
+        // Only the first number is the version; Version.h holds other numbers after it
+        // (like the MabiPro release), which are not part of it.
         for each (char var in szBuffer)
         {
             if (var >= '0' && var <= '9')
             {
                 remoteVersion.push_back(var);
+            }
+            else if (!remoteVersion.empty())
+            {
+                break;
             }
         }
 
@@ -1012,6 +1018,7 @@ namespace kanan {
         Config cfg{ m_modConfigPath };
         m_isUIOpenByDefault = cfg.get<bool>("UI.OpenByDefault").value_or(true);
         m_isNotifyUpdate = cfg.get<bool>("UI.NotifyUpdate").value_or(true);
+        m_ignoredMabiProRelease = cfg.get("MabiProVersion.IgnoredRelease").value_or("");
         m_isMp3Fixed = cfg.get<bool>("UI.Mp3Fixed").value_or(false);
         m_interactiveWindows = cfg.get<bool>("UI.InteractiveWindows").value_or(true);
         m_useModernUI = cfg.get<bool>("UI.ModernLayout").value_or(true);
@@ -1102,6 +1109,9 @@ namespace kanan {
 
         cfg.set<bool>("UI.OpenByDefault", m_isUIOpenByDefault);
         cfg.set<bool>("UI.NotifyUpdate", m_isNotifyUpdate);
+        if (!m_ignoredMabiProRelease.empty()) {
+            cfg.set("MabiProVersion.IgnoredRelease", m_ignoredMabiProRelease);
+        }
         cfg.set<bool>("UI.Mp3Fixed", m_isMp3Fixed);
         cfg.set<bool>("UI.InteractiveWindows", m_interactiveWindows);
         cfg.set<bool>("UI.ModernLayout", m_useModernUI);

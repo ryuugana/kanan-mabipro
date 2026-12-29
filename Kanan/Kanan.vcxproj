@@ -191,6 +191,7 @@
     <ClCompile Include="CpuScheduling.cpp" />
     <ClCompile Include="ThreadPriority.cpp" />
     <ClCompile Include="OverlayDetection.cpp" />
+    <ClCompile Include="MabiProVersion.cpp" />
     <ClCompile Include="DisplayScaling.cpp" />
     <ClCompile Include="GoldFormat.cpp" />
     <ClCompile Include="ScreenshotFix.cpp" />
@@ -321,6 +322,7 @@
     <ClInclude Include="CpuScheduling.hpp" />
     <ClInclude Include="ThreadPriority.hpp" />
     <ClInclude Include="OverlayDetection.hpp" />
+    <ClInclude Include="MabiProVersion.hpp" />
     <ClInclude Include="DisplayScaling.hpp" />
     <ClInclude Include="GoldFormat.hpp" />
     <ClInclude Include="ScreenshotFix.hpp" />
