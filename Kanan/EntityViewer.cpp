@@ -29,9 +29,10 @@ namespace kanan {
 		// factory + 0x24 and the entries are chained through factory + 0x28:
 		//   node + 0x00 next, node + 0x08 object id (uint64), node + 0x10 pleione::CCharacter*.
 		//
-		// Props: CWorld (exported s_pInstanceBlock) + 0x0C -> ITerrain, + 0x15C -> IRegion
-		// (current region), + 0xCC -> area list (node = *(list + 4), area = *(node + 0x10),
-		// next = *(node)). Each area's context (area + 0x0C) holds a prop tree at +0x90
+		// Props: CWorld (exported s_pInstanceBlock) + 0x0C -> ITerrain, + 0x140 -> IRegion
+		// (current region; 604.0 moved it from +0x15C), + 0xD0 -> area list head (node + 0x00
+		// next, node + 0x10 area; 604.0 moved it from +0xCC, where *(list + 4) was the head).
+		// Each area's context (area + 0x0C) holds a prop tree at +0x90
 		// (stlport RB tree: header at ctx + 0x90, root at +0x94, leftmost at +0x98; node
 		// + 0x04 parent, + 0x08 left, + 0x0C right, + 0x10 key (entity id), + 0x18
 		// core::IPropEntity*).
@@ -437,11 +438,11 @@ namespace kanan {
 
 				if (world != 0) {
 					const uintptr_t terrain = *(const uintptr_t*)(world + 0x0c);
-					const uintptr_t region = terrain != 0 ? *(const uintptr_t*)(terrain + 0x15c) : 0;
-					const uintptr_t list = region != 0 ? *(const uintptr_t*)(region + 0xcc) : 0;
+					const uintptr_t region = terrain != 0 ? *(const uintptr_t*)(terrain + 0x140) : 0;
+					const uintptr_t head = region != 0 ? *(const uintptr_t*)(region + 0xd0) : 0;
 
-					if (list != 0) {
-						for (uintptr_t node = *(const uintptr_t*)(list + 0x04); node != 0 && count < capacity; node = *(const uintptr_t*)node) {
+					if (head != 0) {
+						for (uintptr_t node = head; node != 0 && count < capacity; node = *(const uintptr_t*)node) {
 							const uintptr_t area = *(const uintptr_t*)(node + 0x10);
 
 							if (area == 0) {

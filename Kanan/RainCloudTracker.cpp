@@ -132,12 +132,13 @@ namespace kanan {
                 return 0;
             }
             __try {
-                // Same chain as MabiTrackers.cpp: [[[CWorld + 0x0C] + 0x15C] + 0x6C]
+                // Same chain as MabiTrackers.cpp: [[[CWorld + 0x0C] + 0x140] + 0x6C]
+                // (604.0 moved the terrain's active region pointer from +0x15C to +0x140.)
                 uintptr_t world = *g_apis.worldBlock;
                 if (world == 0) return 0;
                 uintptr_t terrain = *reinterpret_cast<const uintptr_t*>(world + 0x0C);
                 if (terrain == 0) return 0;
-                uintptr_t regionObj = *reinterpret_cast<const uintptr_t*>(terrain + 0x15C);
+                uintptr_t regionObj = *reinterpret_cast<const uintptr_t*>(terrain + 0x140);
                 if (regionObj == 0) return 0;
                 uint32_t regId = *reinterpret_cast<const uint32_t*>(regionObj + 0x6C);
                 return static_cast<int32_t>(regId);

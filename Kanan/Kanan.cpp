@@ -623,6 +623,13 @@ namespace kanan {
                 mod->onFrame();
             }
 
+            // Patch mods are Mods too: some look their game module up again here until it's loaded.
+            for (const auto& section : m_mods.getPatchMods()) {
+                for (const auto& mod : section.second) {
+                    mod->onFrame();
+                }
+            }
+
             if (wasHotkeyPressed(m_key.hotkey)) {
                 m_isUIOpen = !m_isUIOpen;
 				
