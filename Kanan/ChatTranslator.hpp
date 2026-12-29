@@ -142,25 +142,39 @@ namespace kanan {
             bool loaded = false; // Currently loaded in VRAM (from Ollama /api/ps)
         };
 
-        // Background worker & WinHTTP helpers (owned exclusively by m_worker thread)
-        void workerLoop();
-        void closeHttpHandles();
-        bool ensureHttpSession();
-        void paceGoogleRequest();
-        void requestLocalAiModelRefresh();
-        void fetchLocalAiModels(const std::string& url, const std::string& apiKey);
-        void requestLocalAiWarmup(bool force = false);
-        void runLocalAiWarmup(std::string url, std::string model, std::string apiKey);
+        // Per-worker persistent WinHTTP handles (owned exclusively by a single worker thread)
+        struct WorkerHttpState {
+            void* hSession = nullptr;
+            void* hGoogleConnect = nullptr;
+            void* hClients5Connect = nullptr;
+            void* hMyMemoryConnect = nullptr;
+            void* hDeepLConnect = nullptr;
+            bool deepLIsFree = false;
+            void* hLocalAiConnect = nullptr;
+            std::wstring localAiConnectHost;
+            uint16_t localAiConnectPort = 0;
+        };
 
-        TranslationResult translateJob(const PendingJob& job);
-        TranslationResult translateGoogleGtx(const std::string& utf8Text, const std::string& srcLang, const std::string& targetLang);
-        TranslationResult translateGoogleClients5(const std::string& utf8Text, const std::string& srcLang, const std::string& targetLang);
-        TranslationResult translateMyMemory(const std::string& utf8Text, const std::string& srcLang, const std::string& targetLang);
-        TranslationResult translateDeepL(const std::string& utf8Text, const std::string& srcLang, const std::string& targetLang,
+        // Background worker pool & WinHTTP helpers
+        void workerLoop();
+        void closeHttpHandles(WorkerHttpState& http);
+        bool ensureHttpSession(WorkerHttpState& http);
+        void paceGoogleRequest();
+        void enqueuePriorityJob(PendingJob&& job);
+        void requestLocalAiModelRefresh();
+        void fetchLocalAiModels(WorkerHttpState& http, const std::string& url, const std::string& apiKey);
+        void requestLocalAiWarmup(bool force = false, const std::string& unloadPrevModel = {});
+        void runLocalAiWarmup(std::string url, std::string model, std::string apiKey, std::string unloadPrevModel);
+
+        TranslationResult translateJob(WorkerHttpState& http, const PendingJob& job);
+        TranslationResult translateGoogleGtx(WorkerHttpState& http, const std::string& utf8Text, const std::string& srcLang, const std::string& targetLang);
+        TranslationResult translateGoogleClients5(WorkerHttpState& http, const std::string& utf8Text, const std::string& srcLang, const std::string& targetLang);
+        TranslationResult translateMyMemory(WorkerHttpState& http, const std::string& utf8Text, const std::string& srcLang, const std::string& targetLang);
+        TranslationResult translateDeepL(WorkerHttpState& http, const std::string& utf8Text, const std::string& srcLang, const std::string& targetLang,
             const std::string& apiKey);
-        TranslationResult translateLocalAI(const std::string& utf8Text, const std::string& srcLang, const std::string& targetLang,
+        TranslationResult translateLocalAI(WorkerHttpState& http, const std::string& utf8Text, const std::string& srcLang, const std::string& targetLang,
             const std::string& url, const std::string& model, const std::string& apiKey);
-        TranslationResult translateLibreTranslate(const std::string& utf8Text, const std::string& srcLang, const std::string& targetLang,
+        TranslationResult translateLibreTranslate(WorkerHttpState& http, const std::string& utf8Text, const std::string& srcLang, const std::string& targetLang,
             const std::string& url, const std::string& apiKey);
 
         // Offline script detection & formatting
@@ -245,23 +259,25 @@ namespace kanan {
         std::string m_localCharName;
         std::chrono::steady_clock::time_point m_lastLocalNameCheck{};
 
-        // Background worker & job queue
+        // Background worker pool & job queue (2 workers for parallel Local AI / DeepL / burst chat)
+        static constexpr size_t kWorkerThreadCount = 2;
         std::mutex m_queueMutex;
         std::condition_variable m_queueCv;
         std::deque<PendingJob> m_jobs;
         std::atomic<bool> m_stopping{ false };
-        std::thread m_worker;
+        std::vector<std::thread> m_workers;
 
-        // Background Local AI (Ollama) model preload thread (runs off m_worker; aborted cleanly on shutdown)
+        // Background Local AI (Ollama) model preload thread (runs off worker pool; aborted cleanly on shutdown)
         std::mutex m_warmupMutex;
         std::thread m_warmupThread;
         void* m_warmupRequest = nullptr;
         std::atomic<bool> m_warmupInProgress{ false };
         std::string m_lastWarmedKey;
 
-        // Persistent LRU cache (protected by m_cacheMutex)
+        // Persistent LRU cache (protected by m_cacheMutex; disk writes serialized by m_cacheSaveMutex)
         static constexpr size_t MAX_CACHE_ENTRIES = 2000;
         std::mutex m_cacheMutex;
+        std::mutex m_cacheSaveMutex;
         std::list<std::pair<std::string, CacheEntry>> m_cacheList;
         std::unordered_map<std::string, std::list<std::pair<std::string, CacheEntry>>::iterator> m_cacheMap;
         bool m_cacheLoaded = false;
@@ -275,6 +291,7 @@ namespace kanan {
         std::atomic<uint32_t> m_translatedCount{ 0 };
         std::atomic<uint32_t> m_outgoingTranslatedCount{ 0 };
         std::atomic<uint32_t> m_errorCount{ 0 };
+        std::chrono::steady_clock::time_point m_ollamaTipsCopiedUntil{};
 
         // Discovered Local AI models (Ollama /api/tags + /api/ps, or OpenAI /v1/models)
         std::mutex m_modelsMutex;
@@ -317,15 +334,9 @@ namespace kanan {
         std::mutex m_outgoingReplayMutex;
         std::deque<OutgoingReplay> m_outgoingReplayQueue;
 
-        // Persistent WinHTTP handles & circuit-breaker health state (owned exclusively by m_worker)
-        void* m_hSession = nullptr;
-        void* m_hGoogleConnect = nullptr;
-        void* m_hClients5Connect = nullptr;
-        void* m_hMyMemoryConnect = nullptr;
-        void* m_hLocalAiConnect = nullptr;
-        std::wstring m_localAiConnectHost;
-        uint16_t m_localAiConnectPort = 0;
-        std::chrono::steady_clock::time_point m_lastGoogleReqTime{};
+        // Shared provider pacing & circuit-breaker health state (protected by m_healthMutex)
+        std::mutex m_healthMutex;
+        std::chrono::steady_clock::time_point m_nextGoogleReqTime{};
         ProviderHealth m_googleHealth{};
         ProviderHealth m_clients5Health{};
         ProviderHealth m_myMemoryHealth{};
