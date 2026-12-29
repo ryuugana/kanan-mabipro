@@ -120,7 +120,7 @@ namespace kanan {
                 g_pleioneFns.updateWeaponSlots  = opt(scan("Pleione.dll", "6A 2C B8 ? ? ? ? E8 ? ? ? ? 8B F1 89 75 E8 8B 46 04"));
             g_pleioneFns.rebuildPockets         = opt(scan("Pleione.dll", "6A 08 B8 ? ? ? ? E8 ? ? ? ? 8B D9 8B 35 ? ? ? ? 33 FF 51 8B"));
             g_pleioneFns.setWeaponSet           = opt(scan("Pleione.dll", "6A 20 B8 ? ? ? ? E8 ? ? ? ? 8B F1 0F B6 45 08 39 86 E0 05 00 00"));
-            g_pleioneFns.updateEmblems          = opt(scan("Pleione.dll", "6A 14 B8 ? ? ? ? E8 ? ? ? ? 8B F1 68 8C 00 00 00"));
+            g_pleioneFns.updateEmblems          = opt(scan("Pleione.dll", "6A ? B8 ? ? ? ? E8 ? ? ? ? 8B F1 68 8C 00 00 00"));
             if (!g_pleioneFns.updateEmblems)
                 g_pleioneFns.updateEmblems      = opt(scan("Pleione.dll", "6A 1C B8 ? ? ? ? E8 ? ? ? ? 8B F1 68 8C 00 00 00"));
             g_pleioneFns.setEyeMouth            = opt(scan("Pleione.dll", "8A 44 24 04 88 41 42 8A 44 24 08 6A 00 88 41 43"));

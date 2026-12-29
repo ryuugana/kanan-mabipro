@@ -198,9 +198,13 @@ namespace kanan {
     }
 
     void PatchMod::onConfigLoad(const Config& cfg) {
+        const bool wasEnabled = m_isEnabled;
+
         m_isEnabled = cfg.get<bool>(m_configName).value_or(false);
 
-        if (m_isEnabled) {
+        // apply() also undoes the patches, so call it when the setting turns a mod off (a config
+        // profile switch used to leave the old patches applied).
+        if (m_isEnabled || wasEnabled) {
             apply();
         }
     }

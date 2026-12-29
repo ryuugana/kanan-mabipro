@@ -87,7 +87,7 @@ namespace kanan {
 
         // Verified 1-of-1 unique pattern in MabiPro G13 Pleione.dll for Fireball projectile tick/boom.
         // __thiscall: uint8_t FireballTick(void* controller, int param1); propId is uint64_t at controller+0x30.
-        constexpr auto kFireballTickPattern = "6A 50 B8 ? ? ? ? E8 ? ? ? ? 8B D9 80 7B 2C 00 0F 85 ? ? ? ? FF 15 ? ? ? ? 2B 43 28";
+        constexpr auto kFireballTickPattern = "6A 6C B8 ? ? ? ? E8 ? ? ? ? 8B D9 80 7B 2C 00 0F 85 ? ? ? ? 8D 4D ? FF 15 ? ? ? ? FF 15 ? ? ? ? 2B 43 28";
         using FireballTickFn = uint8_t (__thiscall*)(void* controller, int param1);
 
         // Resolved exports

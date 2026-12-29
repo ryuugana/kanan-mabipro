@@ -251,15 +251,16 @@ namespace kanan {
         }
     }
 
-    // The region the player is in now, read the way the game's own current-region getter on
-    // pleione::CWorld does (it's what the game asks the weather for): [[[world + 0Ch] + 15Ch] + 6Ch].
-    // (The region in the character's parameters is where they logged in, and doesn't follow them.)
-    // 0 when it isn't available.
+    // The region the player is in now, read the way the game's own region setter on
+    // pleione::CWorld does (it's what the game asks the weather for): [[[world + 0Ch] + 140h] + 6Ch].
+    // (604 moved the terrain's active region pointer from +15Ch to +140h; the cached id after it
+    // is at +144h. The region in the character's parameters is where they logged in, and doesn't
+    // follow them.) 0 when it isn't available.
     static uint32_t currentRegion() {
         __try {
             auto world = *g_worldBlock;
             auto a = world ? *(uintptr_t*)(world + 0x0C) : 0;
-            auto b = a ? *(uintptr_t*)(a + 0x15C) : 0;
+            auto b = a ? *(uintptr_t*)(a + 0x140) : 0;
 
             return b ? *(uint32_t*)(b + 0x6C) : 0;
         }

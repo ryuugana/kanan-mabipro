@@ -27,8 +27,8 @@ namespace kanan {
         // the description. The first call is at +3, past "mov edi, [ebp+70h]" (the string being
         // built).
         constexpr auto tooltipTailPattern =
-            "57 8B CB E8 ? ? ? ? 57 8B CB E8 ? ? ? ? 57 8B CB E8 ? ? ? ? 57 8B CB E8 ? ? ? ? "
-            "57 8B CB E8 ? ? ? ? 57 8B CB E8 ? ? ? ? 8B 3D";
+            "53 8B CF E8 ? ? ? ? 53 8B CF E8 ? ? ? ? 53 8B CF E8 ? ? ? ? 53 8B CF E8 ? ? ? ? "
+            "53 8B CF E8 ? ? ? ? 53 8B CF E8 ? ? ? ? 8B 1D";
         // The fourth call's E8, from the start of the pattern.
         constexpr uintptr_t campCallOffset = 3 * 8 + 3;
 

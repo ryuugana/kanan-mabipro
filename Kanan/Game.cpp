@@ -63,7 +63,7 @@ namespace kanan {
         }
 
          // Find the games global account pointer.
-        auto accountAddress = scan("Pleione.dll", "8B 0D ? ? ? ? 56 FF 75 D4 8D 45 EC 50 E8");
+        auto accountAddress = scan("Pleione.dll", "8B 0D ? ? ? ? 56 8D 45 EC 50 E8 ? ? ? ? 8B C8 E8 ? ? ? ? 84 C0");
 
         if (accountAddress) {
             m_accountPtr = *(CAccountPtr**)(*accountAddress + 2);

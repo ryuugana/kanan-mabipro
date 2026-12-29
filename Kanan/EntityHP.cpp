@@ -522,8 +522,8 @@ namespace kanan {
 
         // pleione::CWindowMgr's text measuring and drawing, used by the name tags themselves.
         auto esl = GetModuleHandleA("ESL.dll");
-        auto measureString = scan("Pleione.dll", "68 44 01 00 00 B8 ? ? ? ? E8 ? ? ? ? 8B 5D 08 8B 75 0C 8B 7D 10 89 8D B4 FE FF FF");
-        auto renderString = scan("Pleione.dll", "68 58 01 00 00 B8 ? ? ? ? E8 ? ? ? ? 8B 45 08 8B 5D 2C 8B F9 8D 8D 9C FE FF FF");
+        auto measureString = scan("Pleione.dll", "68 34 01 00 00 B8 ? ? ? ? E8 ? ? ? ? 8B F1 8D 8D C0 FE FF FF FF 15 ? ? ? ? 8B 45 14");
+        auto renderString = scan("Pleione.dll", "68 44 01 00 00 B8 ? ? ? ? E8 ? ? ? ? 8B F9 8D 4D E4 FF 15 ? ? ? ? 83 65 FC 00 8D 8D B0 FE FF FF");
 
         if (esl != nullptr && measureString && renderString) {
             g_stringConstruct = (StringConstruct)GetProcAddress(esl,

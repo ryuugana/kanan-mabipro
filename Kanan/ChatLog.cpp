@@ -378,7 +378,7 @@ namespace kanan {
 	void ChatLog::hookLogWindow() {
 		auto logLine = scan("Pleione.dll", "55 8B EC 56 57 8B 7D 18 57 8B F1 E8 ? ? ? ? 59 84 C0 74 ? FF 75 1C 8B 8C BE 48 01 00 00");
 		auto historyLine = scan("Pleione.dll", "6A 10 B8 ? ? ? ? E8 ? ? ? ? 8B F9 8D 4D E4 E8 ? ? ? ? FF 75 08 8B 35 ? ? ? ? "
-			"83 65 FC 00 8D 4D E4 FF D6 FF 75 0C 8D 4D E8 FF D6 FF 75 10 8D 4D EC FF D6 8B 45 14 89 45 F0 8B 45 18 8D B4 87 98 01 00 00");
+			"83 65 FC 00 8D 4D E4 FF D6 FF 75 0C 8D 4D E8 FF D6 FF 75 10 8D 4D EC FF D6 8B 45 14 89 45 F0 8B 45 18 8D B4 C7 98 01 00 00");
 
 		if (!logLine || !historyLine || g_stringCtor == nullptr || g_stringDtor == nullptr) {
 			log("[ChatLog] Couldn't find the chat log window's lines; it won't show the time");
