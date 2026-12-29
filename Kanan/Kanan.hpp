@@ -78,6 +78,8 @@ namespace kanan {
         bool m_isMp3Tried{};
         bool m_isVersionChecked{};
         std::atomic_bool m_isNewVersion{};
+        // The MabiPro release the client-version warning was ignored for (MabiProVersion.IgnoredRelease).
+        std::string m_ignoredMabiProRelease{};
         bool m_interactiveWindows;
         bool m_defaultMods;
         int m_fontSize;
