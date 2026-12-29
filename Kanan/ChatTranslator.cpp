@@ -116,7 +116,7 @@ namespace kanan {
         };
 
         // Unified supported languages for both Target (incoming) and Outgoing translation.
-        // Excludes languages whose scripts cannot render in MabiPro's chat font (Thai, Vietnamese, Russian);
+        // Excludes languages whose scripts cannot render in MabiPro's fonts (Thai, Vietnamese);
         // incoming messages in those languages are still auto-detected and translated into your target language.
         constexpr LanguageOption kLanguages[] = {
             { "en",    "EN", "English (NA / EU)",             "English",             "EN-US",   "en" },
@@ -128,6 +128,7 @@ namespace kanan {
             { "fr",    "FR", "French (FR)",                   "French",              "FR",      "fr" },
             { "de",    "DE", "German (DE)",                   "German",              "DE",      "de" },
             { "pt",    "PT", "Portuguese (PT / BR)",          "Portuguese",          "PT-BR",   "pt" },
+            { "ru",    "RU", "Russian (RU)",                  "Russian",             "RU",      "ru" },
             { "id",    "ID", "Indonesian (ID)",               "Indonesian",          "ID",      "id" },
             { "it",    "IT", "Italian (IT)",                  "Italian",             "IT",      "it" },
             { "tl",    "TL", "Tagalog / Filipino (PH)",       "Tagalog",             "",        "tl" },
@@ -226,6 +227,9 @@ namespace kanan {
             }
             if (tok == "pt" || tok == "br" || tok == "pt-br" || tok == "ptbr" || tok == "portuguese" || tok == "portugues") {
                 return findLanguageIndexByCode("pt");
+            }
+            if (tok == "ru" || tok == "rus" || tok == "russian") {
+                return findLanguageIndexByCode("ru");
             }
             if (tok == "id" || tok == "ind" || tok == "indonesian") {
                 return findLanguageIndexByCode("id");
@@ -1078,7 +1082,10 @@ namespace kanan {
             return handleTranslateCommand(args);
         });
 
-        m_worker = std::thread(&ChatTranslator::workerLoop, this);
+        m_workers.reserve(kWorkerThreadCount);
+        for (size_t i = 0; i < kWorkerThreadCount; ++i) {
+            m_workers.emplace_back(&ChatTranslator::workerLoop, this);
+        }
     }
 
     ChatTranslator::~ChatTranslator() {
@@ -1100,9 +1107,12 @@ namespace kanan {
         if (m_warmupThread.joinable()) {
             m_warmupThread.join();
         }
-        if (m_worker.joinable()) {
-            m_worker.join();
+        for (auto& w : m_workers) {
+            if (w.joinable()) {
+                w.join();
+            }
         }
+        m_workers.clear();
         if (g_chatTranslator == this) {
             g_chatTranslator = nullptr;
         }
@@ -1298,8 +1308,8 @@ namespace kanan {
         }
         else {
             int legacyIdx = cfg.get<int>("ChatTranslator.TargetLanguage").value_or(0);
-            // Map legacy pre-trim indices (0..8 unchanged; 12..16 shifted down by 3 after removing ru/vi/th)
-            if (legacyIdx >= 0 && legacyIdx <= 8) {
+            // Map legacy pre-trim indices (0..9 unchanged; 12..16 shifted down by 2 after removing vi/th)
+            if (legacyIdx >= 0 && legacyIdx <= 9) {
                 m_targetLangIndex = legacyIdx;
             }
             else if (legacyIdx == 12) { m_targetLangIndex = findLanguageIndexByCode("id"); }
@@ -1474,11 +1484,11 @@ namespace kanan {
             const auto& cur = kLanguages[m_outgoingLangIndex];
             if (m_outgoingEnabled) {
                 return L"Outgoing translation: ON -> " + widen(cur.label) + L" [" + widen(cur.shortTag) +
-                    L"]. Usage: " + pfx + L"tr <lang> (en/ko/ja/zh/tw/es/fr/de/pt/id/it/tl/pl/tr), " +
+                    L"]. Usage: " + pfx + L"tr <lang> (en/ko/ja/zh/tw/es/fr/de/pt/ru/id/it/tl/pl/tr), " +
                     pfx + L"tr off, " + pfx + L"tr reset";
             }
             return L"Outgoing translation: OFF (selected: " + widen(cur.label) + L" [" + widen(cur.shortTag) +
-                L"]). Usage: " + pfx + L"tr <lang> (en/ko/ja/zh/tw/es/fr/de/pt/id/it/tl/pl/tr), " +
+                L"]). Usage: " + pfx + L"tr <lang> (en/ko/ja/zh/tw/es/fr/de/pt/ru/id/it/tl/pl/tr), " +
                 pfx + L"tr on, " + pfx + L"tr off, " + pfx + L"tr reset";
         }
 
@@ -1520,7 +1530,7 @@ namespace kanan {
         }
 
         return L"Unknown language '" + widen(token) +
-            L"'. Supported: en, ko (kr), ja (jp), zh (cn), tw, es, fr, de, pt, id, it, tl, pl, tr - or " +
+            L"'. Supported: en, ko (kr), ja (jp), zh (cn), tw, es, fr, de, pt, ru, id, it, tl, pl, tr - or " +
             pfx + L"tr off / " + pfx + L"tr reset";
     }
 
@@ -1810,7 +1820,8 @@ namespace kanan {
             return sent;
         }
 
-        // Guard against queue floods: send original untouched if queue is full
+        // Priority-enqueue outgoing chat ahead of queued incoming chat so your own typed
+        // messages never wait behind a burst of global/party messages.
         {
             std::lock_guard<std::mutex> lock(m_queueMutex);
             if (m_jobs.size() >= kMaxPendingJobs) {
@@ -1838,7 +1849,7 @@ namespace kanan {
             job.localAiKey = m_localAiKeyBuf;
             job.libreUrl = m_libreUrlBuf;
             job.libreKey = m_libreKeyBuf;
-            m_jobs.push_back(std::move(job));
+            enqueuePriorityJob(std::move(job));
         }
 
         // Consume original CMessage so nothing untranslated goes over the wire; worker ALWAYS replays.
@@ -1990,10 +2001,12 @@ namespace kanan {
                         std::string itemLabel = mi.loaded ? (mi.name + " [Loaded]") : mi.name;
                         bool selected = (!m_localAiCustomModel && mi.name == curModel);
                         if (ImGui::Selectable(itemLabel.c_str(), selected)) {
+                            const std::string prevModel = curModel;
                             m_localAiCustomModel = false;
                             copyToBuf(m_localAiModelBuf, sizeof(m_localAiModelBuf), mi.name);
                             if (m_isEnabled || m_outgoingEnabled) {
-                                requestLocalAiWarmup();
+                                const bool switched = (!prevModel.empty() && prevModel != mi.name);
+                                requestLocalAiWarmup(switched, switched ? prevModel : std::string{});
                             }
                         }
                         if (selected) {
@@ -2025,6 +2038,38 @@ namespace kanan {
 
             ImGui::InputText("API Key (optional)", m_localAiKeyBuf, sizeof(m_localAiKeyBuf), ImGuiInputTextFlags_Password);
             ImGui::TextDisabled("OpenAI-compatible endpoint (Ollama, LM Studio, llama-server, etc.).");
+
+            if (ImGui::TreeNode("Ollama Speed Tips###OllamaSpeedTips")) {
+                ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+                ImGui::TextWrapped(
+                    "Fastest models: qwen3.5:4b or translategemma:4b (~90-140ms, ~3GB VRAM). "
+                    "Best accuracy: qwen3.5:9b (~200-280ms, ~5.5GB VRAM).");
+                ImGui::Spacing();
+                ImGui::TextWrapped(
+                    "Recommended Windows env vars (restart Ollama from tray after setting):\n"
+                    "  OLLAMA_KEEP_ALIVE=1h         Keep model in VRAM while playing\n"
+                    "  OLLAMA_MAX_LOADED_MODELS=1   Keep only 1 model in VRAM at a time\n"
+                    "  OLLAMA_FLASH_ATTENTION=1     Faster prompt eval, less VRAM\n"
+                    "  OLLAMA_KV_CACHE_TYPE=q8_0    Smaller KV cache, no quality loss\n"
+                    "  OLLAMA_NUM_PARALLEL=2        Batch 2 burst messages at once");
+                ImGui::PopStyleColor();
+                if (ImGui::Button("Copy PowerShell Setup Commands")) {
+                    static constexpr const char* kOllamaSetupCmds =
+                        "setx OLLAMA_KEEP_ALIVE 1h\r\n"
+                        "setx OLLAMA_MAX_LOADED_MODELS 1\r\n"
+                        "setx OLLAMA_FLASH_ATTENTION 1\r\n"
+                        "setx OLLAMA_KV_CACHE_TYPE q8_0\r\n"
+                        "setx OLLAMA_NUM_PARALLEL 2\r\n";
+                    ImGui::SetClipboardText(kOllamaSetupCmds);
+                    m_ollamaTipsCopiedUntil = std::chrono::steady_clock::now() + std::chrono::seconds(4);
+                }
+                if (std::chrono::steady_clock::now() < m_ollamaTipsCopiedUntil) {
+                    ImGui::SameLine();
+                    ImGui::TextColored(ImVec4(0.35f, 0.90f, 0.45f, 1.0f),
+                        "Copied! Paste in PowerShell & restart Ollama.");
+                }
+                ImGui::TreePop();
+            }
         }
         else if (prov == Provider::LibreTranslate) {
             ImGui::InputText("LibreTranslate URL", m_libreUrlBuf, sizeof(m_libreUrlBuf));
@@ -2146,7 +2191,7 @@ namespace kanan {
                     ImGui::Checkbox(item.label, item.value);
                     ++shown;
                 }
-                ImGui::Checkbox("All Other Languages (ES, FR, DE, PT, IT, ID, PL, TR, etc.)", &m_srcOtherLanguages);
+                ImGui::Checkbox("All Other Languages (ES, FR, DE, PT, RU, IT, ID, PL, TR, etc.)", &m_srcOtherLanguages);
                 ImGui::TreePop();
             }
         }
@@ -2181,7 +2226,7 @@ namespace kanan {
             }
             {
                 std::lock_guard<std::mutex> lock(m_queueMutex);
-                m_jobs.push_back(std::move(job));
+                enqueuePriorityJob(std::move(job));
             }
             m_queueCv.notify_one();
         }
@@ -2479,6 +2524,7 @@ namespace kanan {
     }
 
     void ChatTranslator::saveDiskCache(bool force) {
+        std::lock_guard<std::mutex> saveLock(m_cacheSaveMutex);
         auto now = std::chrono::steady_clock::now();
         uint32_t dirty = m_dirtyCacheWrites.load();
         if (!force) {
@@ -2916,28 +2962,39 @@ namespace kanan {
         return true;
     }
 
-    void ChatTranslator::closeHttpHandles() {
-        if (m_hLocalAiConnect) { WinHttpCloseHandle(m_hLocalAiConnect); m_hLocalAiConnect = nullptr; }
-        m_localAiConnectHost.clear();
-        m_localAiConnectPort = 0;
-        if (m_hMyMemoryConnect) { WinHttpCloseHandle(m_hMyMemoryConnect); m_hMyMemoryConnect = nullptr; }
-        if (m_hClients5Connect) { WinHttpCloseHandle(m_hClients5Connect); m_hClients5Connect = nullptr; }
-        if (m_hGoogleConnect) { WinHttpCloseHandle(m_hGoogleConnect); m_hGoogleConnect = nullptr; }
-        if (m_hSession) { WinHttpCloseHandle(m_hSession); m_hSession = nullptr; }
+    void ChatTranslator::enqueuePriorityJob(PendingJob&& job) {
+        // Caller holds m_queueMutex. Place priority jobs (model refresh / test / outgoing)
+        // ahead of incoming chat while preserving FIFO order among outgoing messages.
+        auto it = m_jobs.begin();
+        while (it != m_jobs.end() && (it->isModelRefresh || it->isTest || it->isOutgoing)) {
+            ++it;
+        }
+        m_jobs.insert(it, std::move(job));
     }
 
-    bool ChatTranslator::ensureHttpSession() {
-        if (!m_hSession) {
-            m_hSession = WinHttpOpen(
+    void ChatTranslator::closeHttpHandles(WorkerHttpState& http) {
+        if (http.hLocalAiConnect) { WinHttpCloseHandle(http.hLocalAiConnect); http.hLocalAiConnect = nullptr; }
+        http.localAiConnectHost.clear();
+        http.localAiConnectPort = 0;
+        if (http.hDeepLConnect) { WinHttpCloseHandle(http.hDeepLConnect); http.hDeepLConnect = nullptr; }
+        if (http.hMyMemoryConnect) { WinHttpCloseHandle(http.hMyMemoryConnect); http.hMyMemoryConnect = nullptr; }
+        if (http.hClients5Connect) { WinHttpCloseHandle(http.hClients5Connect); http.hClients5Connect = nullptr; }
+        if (http.hGoogleConnect) { WinHttpCloseHandle(http.hGoogleConnect); http.hGoogleConnect = nullptr; }
+        if (http.hSession) { WinHttpCloseHandle(http.hSession); http.hSession = nullptr; }
+    }
+
+    bool ChatTranslator::ensureHttpSession(WorkerHttpState& http) {
+        if (!http.hSession) {
+            http.hSession = WinHttpOpen(
                 L"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
                 WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
-            if (!m_hSession) {
-                m_hSession = WinHttpOpen(
+            if (!http.hSession) {
+                http.hSession = WinHttpOpen(
                     L"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
                     WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
             }
-            if (!m_hSession) return false;
-            WinHttpSetTimeouts(m_hSession,
+            if (!http.hSession) return false;
+            WinHttpSetTimeouts(http.hSession,
                 kHttpResolveTimeoutMs, kHttpConnectTimeoutMs,
                 kHttpSendTimeoutMs, kHttpReceiveTimeoutMs);
         }
@@ -2945,36 +3002,50 @@ namespace kanan {
     }
 
     void ChatTranslator::paceGoogleRequest() {
-        auto now = std::chrono::steady_clock::now();
-        auto minGap = std::chrono::milliseconds(kGoogleMinSpacingMs);
-        if (m_lastGoogleReqTime.time_since_epoch().count() != 0 && now - m_lastGoogleReqTime < minGap) {
-            auto waitFor = minGap - (now - m_lastGoogleReqTime);
-            std::unique_lock<std::mutex> lock(m_queueMutex);
-            m_queueCv.wait_for(lock, waitFor, [this]() { return m_stopping.load(); });
+        std::chrono::steady_clock::time_point targetTime;
+        {
+            std::lock_guard<std::mutex> lock(m_healthMutex);
+            auto now = std::chrono::steady_clock::now();
+            auto minGap = std::chrono::milliseconds(kGoogleMinSpacingMs);
+            if (m_nextGoogleReqTime.time_since_epoch().count() == 0 || now >= m_nextGoogleReqTime) {
+                targetTime = now;
+                m_nextGoogleReqTime = now + minGap;
+            }
+            else {
+                targetTime = m_nextGoogleReqTime;
+                m_nextGoogleReqTime = targetTime + minGap;
+            }
         }
-        m_lastGoogleReqTime = std::chrono::steady_clock::now();
+        auto now = std::chrono::steady_clock::now();
+        if (targetTime > now) {
+            std::unique_lock<std::mutex> lock(m_queueMutex);
+            m_queueCv.wait_until(lock, targetTime, [this]() { return m_stopping.load(); });
+        }
     }
 
     ChatTranslator::TranslationResult ChatTranslator::translateGoogleGtx(
-        const std::string& utf8Text, const std::string& srcLang, const std::string& targetLang)
+        WorkerHttpState& http, const std::string& utf8Text, const std::string& srcLang, const std::string& targetLang)
     {
         TranslationResult res{};
-        auto now = std::chrono::steady_clock::now();
-        if (m_googleHealth.isCoolingDown(now)) {
-            res.rateLimited = true;
-            res.errorMsg = "Google gtx circuit breaker cooling down";
-            return res;
+        {
+            std::lock_guard<std::mutex> lock(m_healthMutex);
+            if (m_googleHealth.isCoolingDown(std::chrono::steady_clock::now())) {
+                res.rateLimited = true;
+                res.errorMsg = "Google gtx circuit breaker cooling down";
+                return res;
+            }
         }
-        if (!ensureHttpSession()) {
+        if (!ensureHttpSession(http)) {
             res.errorMsg = "WinHTTP init failed";
             return res;
         }
         paceGoogleRequest();
         if (m_stopping.load()) return res;
 
-        if (!m_hGoogleConnect) {
-            m_hGoogleConnect = WinHttpConnect(m_hSession, L"translate.googleapis.com", INTERNET_DEFAULT_HTTPS_PORT, 0);
-            if (!m_hGoogleConnect) {
+        if (!http.hGoogleConnect) {
+            http.hGoogleConnect = WinHttpConnect(http.hSession, L"translate.googleapis.com", INTERNET_DEFAULT_HTTPS_PORT, 0);
+            if (!http.hGoogleConnect) {
+                std::lock_guard<std::mutex> lock(m_healthMutex);
                 m_googleHealth.recordError(std::chrono::steady_clock::now());
                 res.errorMsg = "Google connect failed";
                 return res;
@@ -2985,11 +3056,12 @@ namespace kanan {
             "&tl=" + urlEncodeUtf8(targetLang) + "&dt=t&q=" + urlEncodeUtf8(utf8Text);
         std::wstring pathWide = widen(pathUtf8);
 
-        HINTERNET hRequest = WinHttpOpenRequest(m_hGoogleConnect, L"GET", pathWide.c_str(),
+        HINTERNET hRequest = WinHttpOpenRequest(http.hGoogleConnect, L"GET", pathWide.c_str(),
             nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE);
         if (!hRequest) {
-            WinHttpCloseHandle(m_hGoogleConnect);
-            m_hGoogleConnect = nullptr;
+            WinHttpCloseHandle(http.hGoogleConnect);
+            http.hGoogleConnect = nullptr;
+            std::lock_guard<std::mutex> lock(m_healthMutex);
             m_googleHealth.recordError(std::chrono::steady_clock::now());
             res.errorMsg = "Google open request failed";
             return res;
@@ -3003,13 +3075,18 @@ namespace kanan {
         WinHttpCloseHandle(hRequest);
 
         if (statusCode == 429 || statusCode == 403) {
-            int mins = m_googleHealth.recordRateLimit(std::chrono::steady_clock::now());
+            int mins = 0;
+            {
+                std::lock_guard<std::mutex> lock(m_healthMutex);
+                mins = m_googleHealth.recordRateLimit(std::chrono::steady_clock::now());
+            }
             res.rateLimited = true;
             res.errorMsg = "Google rate-limited (HTTP " + std::to_string(statusCode) + "), backing off " + std::to_string(mins) + "m";
             return res;
         }
         if (!ok || statusCode != 200 || body.empty()) {
-            if (!ok) { WinHttpCloseHandle(m_hGoogleConnect); m_hGoogleConnect = nullptr; }
+            if (!ok) { WinHttpCloseHandle(http.hGoogleConnect); http.hGoogleConnect = nullptr; }
+            std::lock_guard<std::mutex> lock(m_healthMutex);
             m_googleHealth.recordError(std::chrono::steady_clock::now());
             res.errorMsg = "Google HTTP " + std::to_string(statusCode);
             return res;
@@ -3018,6 +3095,7 @@ namespace kanan {
         try {
             json root = json::parse(body);
             if (!root.is_array() || root.empty() || !root[0].is_array()) {
+                std::lock_guard<std::mutex> lock(m_healthMutex);
                 m_googleHealth.recordError(std::chrono::steady_clock::now());
                 res.errorMsg = "Unexpected Google response";
                 return res;
@@ -3029,13 +3107,17 @@ namespace kanan {
                 }
             }
             if (!combined.empty()) {
-                m_googleHealth.recordSuccess();
+                {
+                    std::lock_guard<std::mutex> lock(m_healthMutex);
+                    m_googleHealth.recordSuccess();
+                }
                 res.ok = true;
                 res.translatedText = combined;
                 res.providerUsed = "Google";
             }
         }
         catch (...) {
+            std::lock_guard<std::mutex> lock(m_healthMutex);
             m_googleHealth.recordError(std::chrono::steady_clock::now());
             res.errorMsg = "Failed parsing Google JSON";
         }
@@ -3043,22 +3125,25 @@ namespace kanan {
     }
 
     ChatTranslator::TranslationResult ChatTranslator::translateGoogleClients5(
-        const std::string& utf8Text, const std::string& srcLang, const std::string& targetLang)
+        WorkerHttpState& http, const std::string& utf8Text, const std::string& srcLang, const std::string& targetLang)
     {
         TranslationResult res{};
-        auto now = std::chrono::steady_clock::now();
-        if (m_clients5Health.isCoolingDown(now)) {
-            res.rateLimited = true;
-            res.errorMsg = "Google backup circuit breaker cooling down";
-            return res;
+        {
+            std::lock_guard<std::mutex> lock(m_healthMutex);
+            if (m_clients5Health.isCoolingDown(std::chrono::steady_clock::now())) {
+                res.rateLimited = true;
+                res.errorMsg = "Google backup circuit breaker cooling down";
+                return res;
+            }
         }
-        if (!ensureHttpSession()) return res;
+        if (!ensureHttpSession(http)) return res;
         paceGoogleRequest();
         if (m_stopping.load()) return res;
 
-        if (!m_hClients5Connect) {
-            m_hClients5Connect = WinHttpConnect(m_hSession, L"clients5.google.com", INTERNET_DEFAULT_HTTPS_PORT, 0);
-            if (!m_hClients5Connect) {
+        if (!http.hClients5Connect) {
+            http.hClients5Connect = WinHttpConnect(http.hSession, L"clients5.google.com", INTERNET_DEFAULT_HTTPS_PORT, 0);
+            if (!http.hClients5Connect) {
+                std::lock_guard<std::mutex> lock(m_healthMutex);
                 m_clients5Health.recordError(std::chrono::steady_clock::now());
                 return res;
             }
@@ -3068,11 +3153,12 @@ namespace kanan {
             "&tl=" + urlEncodeUtf8(targetLang) + "&q=" + urlEncodeUtf8(utf8Text);
         std::wstring pathWide = widen(pathUtf8);
 
-        HINTERNET hRequest = WinHttpOpenRequest(m_hClients5Connect, L"GET", pathWide.c_str(),
+        HINTERNET hRequest = WinHttpOpenRequest(http.hClients5Connect, L"GET", pathWide.c_str(),
             nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE);
         if (!hRequest) {
-            WinHttpCloseHandle(m_hClients5Connect);
-            m_hClients5Connect = nullptr;
+            WinHttpCloseHandle(http.hClients5Connect);
+            http.hClients5Connect = nullptr;
+            std::lock_guard<std::mutex> lock(m_healthMutex);
             m_clients5Health.recordError(std::chrono::steady_clock::now());
             return res;
         }
@@ -3085,13 +3171,18 @@ namespace kanan {
         WinHttpCloseHandle(hRequest);
 
         if (statusCode == 429 || statusCode == 403) {
-            int mins = m_clients5Health.recordRateLimit(std::chrono::steady_clock::now());
+            int mins = 0;
+            {
+                std::lock_guard<std::mutex> lock(m_healthMutex);
+                mins = m_clients5Health.recordRateLimit(std::chrono::steady_clock::now());
+            }
             res.rateLimited = true;
             res.errorMsg = "Google backup rate-limited (HTTP " + std::to_string(statusCode) + "), backing off " + std::to_string(mins) + "m";
             return res;
         }
         if (!ok || statusCode != 200 || body.empty()) {
-            if (!ok) { WinHttpCloseHandle(m_hClients5Connect); m_hClients5Connect = nullptr; }
+            if (!ok) { WinHttpCloseHandle(http.hClients5Connect); http.hClients5Connect = nullptr; }
+            std::lock_guard<std::mutex> lock(m_healthMutex);
             m_clients5Health.recordError(std::chrono::steady_clock::now());
             return res;
         }
@@ -3107,33 +3198,40 @@ namespace kanan {
                     res.translatedText = root[0][0].get<std::string>();
                 }
                 if (!res.translatedText.empty()) {
-                    m_clients5Health.recordSuccess();
+                    {
+                        std::lock_guard<std::mutex> lock(m_healthMutex);
+                        m_clients5Health.recordSuccess();
+                    }
                     res.ok = true;
                     res.providerUsed = "Google";
                 }
             }
         }
         catch (...) {
+            std::lock_guard<std::mutex> lock(m_healthMutex);
             m_clients5Health.recordError(std::chrono::steady_clock::now());
         }
         return res;
     }
 
     ChatTranslator::TranslationResult ChatTranslator::translateMyMemory(
-        const std::string& utf8Text, const std::string& srcLang, const std::string& targetLang)
+        WorkerHttpState& http, const std::string& utf8Text, const std::string& srcLang, const std::string& targetLang)
     {
         TranslationResult res{};
-        auto now = std::chrono::steady_clock::now();
-        if (m_myMemoryHealth.isCoolingDown(now)) {
-            res.rateLimited = true;
-            res.errorMsg = "MyMemory cooling down";
-            return res;
+        {
+            std::lock_guard<std::mutex> lock(m_healthMutex);
+            if (m_myMemoryHealth.isCoolingDown(std::chrono::steady_clock::now())) {
+                res.rateLimited = true;
+                res.errorMsg = "MyMemory cooling down";
+                return res;
+            }
         }
-        if (!ensureHttpSession()) return res;
+        if (!ensureHttpSession(http)) return res;
 
-        if (!m_hMyMemoryConnect) {
-            m_hMyMemoryConnect = WinHttpConnect(m_hSession, L"api.mymemory.translated.net", INTERNET_DEFAULT_HTTPS_PORT, 0);
-            if (!m_hMyMemoryConnect) {
+        if (!http.hMyMemoryConnect) {
+            http.hMyMemoryConnect = WinHttpConnect(http.hSession, L"api.mymemory.translated.net", INTERNET_DEFAULT_HTTPS_PORT, 0);
+            if (!http.hMyMemoryConnect) {
+                std::lock_guard<std::mutex> lock(m_healthMutex);
                 m_myMemoryHealth.recordError(std::chrono::steady_clock::now());
                 return res;
             }
@@ -3146,11 +3244,12 @@ namespace kanan {
             "&langpair=" + urlEncodeUtf8(effectiveSrc) + "|" + urlEncodeUtf8(targetLang);
         std::wstring pathWide = widen(pathUtf8);
 
-        HINTERNET hRequest = WinHttpOpenRequest(m_hMyMemoryConnect, L"GET", pathWide.c_str(),
+        HINTERNET hRequest = WinHttpOpenRequest(http.hMyMemoryConnect, L"GET", pathWide.c_str(),
             nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE);
         if (!hRequest) {
-            WinHttpCloseHandle(m_hMyMemoryConnect);
-            m_hMyMemoryConnect = nullptr;
+            WinHttpCloseHandle(http.hMyMemoryConnect);
+            http.hMyMemoryConnect = nullptr;
+            std::lock_guard<std::mutex> lock(m_healthMutex);
             m_myMemoryHealth.recordError(std::chrono::steady_clock::now());
             return res;
         }
@@ -3163,13 +3262,18 @@ namespace kanan {
         WinHttpCloseHandle(hRequest);
 
         if (statusCode == 429) {
-            int mins = m_myMemoryHealth.recordRateLimit(std::chrono::steady_clock::now());
+            int mins = 0;
+            {
+                std::lock_guard<std::mutex> lock(m_healthMutex);
+                mins = m_myMemoryHealth.recordRateLimit(std::chrono::steady_clock::now());
+            }
             res.rateLimited = true;
             res.errorMsg = "MyMemory rate-limited, backing off " + std::to_string(mins) + "m";
             return res;
         }
         if (!ok || statusCode != 200 || body.empty()) {
-            if (!ok) { WinHttpCloseHandle(m_hMyMemoryConnect); m_hMyMemoryConnect = nullptr; }
+            if (!ok) { WinHttpCloseHandle(http.hMyMemoryConnect); http.hMyMemoryConnect = nullptr; }
+            std::lock_guard<std::mutex> lock(m_healthMutex);
             m_myMemoryHealth.recordError(std::chrono::steady_clock::now());
             res.errorMsg = "MyMemory HTTP " + std::to_string(statusCode);
             return res;
@@ -3180,7 +3284,10 @@ namespace kanan {
             if (!root.is_object()) return res;
             if (root.count("quotaFinished") != 0 && root["quotaFinished"].is_boolean() &&
                 root["quotaFinished"].get<bool>()) {
-                m_myMemoryHealth.cooldownUntil = std::chrono::steady_clock::now() + std::chrono::minutes(60);
+                {
+                    std::lock_guard<std::mutex> lock(m_healthMutex);
+                    m_myMemoryHealth.cooldownUntil = std::chrono::steady_clock::now() + std::chrono::minutes(60);
+                }
                 res.rateLimited = true;
                 res.errorMsg = "MyMemory daily quota finished";
                 return res;
@@ -3190,7 +3297,10 @@ namespace kanan {
                 root["responseData"]["translatedText"].is_string()) {
                 std::string tr = root["responseData"]["translatedText"].get<std::string>();
                 if (!tr.empty() && toUpperAscii(tr).find("MYMEMORY WARNING") == std::string::npos) {
-                    m_myMemoryHealth.recordSuccess();
+                    {
+                        std::lock_guard<std::mutex> lock(m_healthMutex);
+                        m_myMemoryHealth.recordSuccess();
+                    }
                     res.ok = true;
                     res.translatedText = tr;
                     res.providerUsed = "MyMemory";
@@ -3198,13 +3308,14 @@ namespace kanan {
             }
         }
         catch (...) {
+            std::lock_guard<std::mutex> lock(m_healthMutex);
             m_myMemoryHealth.recordError(std::chrono::steady_clock::now());
         }
         return res;
     }
 
     ChatTranslator::TranslationResult ChatTranslator::translateDeepL(
-        const std::string& utf8Text, const std::string& srcLang, const std::string& targetLang,
+        WorkerHttpState& http, const std::string& utf8Text, const std::string& srcLang, const std::string& targetLang,
         const std::string& apiKey)
     {
         TranslationResult res{};
@@ -3213,28 +3324,40 @@ namespace kanan {
             res.errorMsg = "Enter a DeepL API key in Chat Translator settings";
             return res;
         }
-        if (!ensureHttpSession()) return res;
-
-        bool isFree = key.size() >= 3 && key.compare(key.size() - 3, 3, ":fx") == 0;
-        const wchar_t* host = isFree ? L"api-free.deepl.com" : L"api.deepl.com";
-
-        HINTERNET hConnect = WinHttpConnect(m_hSession, host, INTERNET_DEFAULT_HTTPS_PORT, 0);
-        if (!hConnect) {
-            res.errorMsg = "DeepL connect failed";
-            return res;
-        }
-        HINTERNET hRequest = WinHttpOpenRequest(hConnect, L"POST", L"/v2/translate",
-            nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE);
-        if (!hRequest) {
-            WinHttpCloseHandle(hConnect);
-            return res;
-        }
 
         const auto* dstOpt = findLanguageOption(targetLang);
         if (dstOpt != nullptr && (dstOpt->deeplCode == nullptr || dstOpt->deeplCode[0] == '\0')) {
             res.errorMsg = "DeepL does not support target language " + targetLang;
             return res;
         }
+
+        if (!ensureHttpSession(http)) return res;
+
+        const bool isFree = key.size() >= 3 && key.compare(key.size() - 3, 3, ":fx") == 0;
+        const wchar_t* host = isFree ? L"api-free.deepl.com" : L"api.deepl.com";
+
+        // Reuse persistent HTTPS connection for DeepL to avoid per-message TLS handshake latency
+        if (!http.hDeepLConnect || http.deepLIsFree != isFree) {
+            if (http.hDeepLConnect) {
+                WinHttpCloseHandle(http.hDeepLConnect);
+                http.hDeepLConnect = nullptr;
+            }
+            http.hDeepLConnect = WinHttpConnect(http.hSession, host, INTERNET_DEFAULT_HTTPS_PORT, 0);
+            if (!http.hDeepLConnect) {
+                res.errorMsg = "DeepL connect failed";
+                return res;
+            }
+            http.deepLIsFree = isFree;
+        }
+
+        HINTERNET hRequest = WinHttpOpenRequest(http.hDeepLConnect, L"POST", L"/v2/translate",
+            nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE);
+        if (!hRequest) {
+            WinHttpCloseHandle(http.hDeepLConnect);
+            http.hDeepLConnect = nullptr;
+            return res;
+        }
+
         std::string targetCode = dstOpt ? dstOpt->deeplCode : "EN-US";
         std::string srcCode;
         if (srcLang == "ko") srcCode = "KO";
@@ -3267,9 +3390,16 @@ namespace kanan {
             WinHttpReceiveResponse(hRequest, nullptr) &&
             readHttpResponse(hRequest, statusCode, respBody);
         WinHttpCloseHandle(hRequest);
-        WinHttpCloseHandle(hConnect);
 
-        if (!ok || statusCode != 200) {
+        if (!ok) {
+            if (http.hDeepLConnect) {
+                WinHttpCloseHandle(http.hDeepLConnect);
+                http.hDeepLConnect = nullptr;
+            }
+            res.errorMsg = "DeepL HTTP " + std::to_string(statusCode);
+            return res;
+        }
+        if (statusCode != 200) {
             res.errorMsg = "DeepL HTTP " + std::to_string(statusCode);
             return res;
         }
@@ -3291,7 +3421,7 @@ namespace kanan {
     }
 
     ChatTranslator::TranslationResult ChatTranslator::translateLocalAI(
-        const std::string& utf8Text, const std::string& srcLang, const std::string& targetLang,
+        WorkerHttpState& http, const std::string& utf8Text, const std::string& srcLang, const std::string& targetLang,
         const std::string& url, const std::string& model, const std::string& apiKey)
     {
         TranslationResult res{};
@@ -3300,31 +3430,31 @@ namespace kanan {
             res.errorMsg = "Invalid Local AI URL";
             return res;
         }
-        if (!ensureHttpSession()) return res;
+        if (!ensureHttpSession(http)) return res;
 
-        if (!m_hLocalAiConnect || m_localAiConnectHost != parsed.host || m_localAiConnectPort != parsed.port) {
-            if (m_hLocalAiConnect) {
-                WinHttpCloseHandle(m_hLocalAiConnect);
-                m_hLocalAiConnect = nullptr;
+        if (!http.hLocalAiConnect || http.localAiConnectHost != parsed.host || http.localAiConnectPort != parsed.port) {
+            if (http.hLocalAiConnect) {
+                WinHttpCloseHandle(http.hLocalAiConnect);
+                http.hLocalAiConnect = nullptr;
             }
-            m_hLocalAiConnect = WinHttpConnect(m_hSession, parsed.host.c_str(), parsed.port, 0);
-            if (!m_hLocalAiConnect) {
-                m_localAiConnectHost.clear();
-                m_localAiConnectPort = 0;
+            http.hLocalAiConnect = WinHttpConnect(http.hSession, parsed.host.c_str(), parsed.port, 0);
+            if (!http.hLocalAiConnect) {
+                http.localAiConnectHost.clear();
+                http.localAiConnectPort = 0;
                 res.errorMsg = "Cannot connect to Local AI server";
                 return res;
             }
-            m_localAiConnectHost = parsed.host;
-            m_localAiConnectPort = parsed.port;
+            http.localAiConnectHost = parsed.host;
+            http.localAiConnectPort = parsed.port;
         }
         DWORD flags = parsed.isHttps ? WINHTTP_FLAG_SECURE : 0;
-        HINTERNET hRequest = WinHttpOpenRequest(m_hLocalAiConnect, L"POST", parsed.path.c_str(),
+        HINTERNET hRequest = WinHttpOpenRequest(http.hLocalAiConnect, L"POST", parsed.path.c_str(),
             nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, flags);
         if (!hRequest) {
-            WinHttpCloseHandle(m_hLocalAiConnect);
-            m_hLocalAiConnect = nullptr;
-            m_localAiConnectHost.clear();
-            m_localAiConnectPort = 0;
+            WinHttpCloseHandle(http.hLocalAiConnect);
+            http.hLocalAiConnect = nullptr;
+            http.localAiConnectHost.clear();
+            http.localAiConnectPort = 0;
             return res;
         }
         // Local LLM cold-loads / CPU inference can take up to ~30s; offline servers still fail connect quickly.
@@ -3333,22 +3463,24 @@ namespace kanan {
         const auto* dstOpt = findLanguageOption(targetLang);
         std::string dstName = dstOpt ? dstOpt->englishName : targetLang;
 
-        // Unified, language-agnostic system prompt (identical across all incoming languages so
-        // Ollama/llama.cpp reuses its KV-cache prefix even when speakers alternate languages).
+        // Compact, unified, language-agnostic system prompt (shorter prompt = faster prefill,
+        // identical prefix across incoming languages so Ollama/llama.cpp reuses its KV cache).
         (void)srcLang;
         const std::string sysPrompt =
-            "Translate the following game chat message into " + dstName +
-            ", even if it mixes multiple languages or omits accents. "
-            "If it is already entirely in " + dstName + ", return it unchanged. "
-            "Keep it neutral and faithful to the original wording and punctuation: "
-            "do not add exclamation marks, emphasis, or extra emotion not in the source. "
-            "Preserve gaming slang. Output ONLY the result with no quotes or explanation.";
+            "Translate game chat into " + dstName +
+            " (handles mixed languages/missing accents; unchanged if already " + dstName +
+            "). Neutral tone, match original punctuation, keep gaming slang. Output ONLY the translation.";
+
+        // Scale max_tokens to message length (min 64, max 1024) so short chat lines can't ramble
+        // while still supporting full 1,000-character MabiPro messages.
+        const size_t dynamicMaxTokens = (std::max)(static_cast<size_t>(64),
+            (std::min)(static_cast<size_t>(1024), utf8Text.size() * 2 + 48));
 
         std::string trimmedModel = trimAscii(model);
         json payload = {
             {"model", trimmedModel},
             {"temperature", 0.0},
-            {"max_tokens", 1024},
+            {"max_tokens", dynamicMaxTokens},
             {"messages", json::array({
                 json::object({ {"role", "system"}, {"content", sysPrompt} }),
                 json::object({ {"role", "user"}, {"content", utf8Text} })
@@ -3384,11 +3516,11 @@ namespace kanan {
         WinHttpCloseHandle(hRequest);
 
         if (!ok) {
-            if (m_hLocalAiConnect) {
-                WinHttpCloseHandle(m_hLocalAiConnect);
-                m_hLocalAiConnect = nullptr;
-                m_localAiConnectHost.clear();
-                m_localAiConnectPort = 0;
+            if (http.hLocalAiConnect) {
+                WinHttpCloseHandle(http.hLocalAiConnect);
+                http.hLocalAiConnect = nullptr;
+                http.localAiConnectHost.clear();
+                http.localAiConnectPort = 0;
             }
             res.errorMsg = "Local AI HTTP " + std::to_string(statusCode);
             return res;
@@ -3420,7 +3552,7 @@ namespace kanan {
     }
 
     ChatTranslator::TranslationResult ChatTranslator::translateLibreTranslate(
-        const std::string& utf8Text, const std::string& srcLang, const std::string& targetLang,
+        WorkerHttpState& http, const std::string& utf8Text, const std::string& srcLang, const std::string& targetLang,
         const std::string& url, const std::string& apiKey)
     {
         TranslationResult res{};
@@ -3429,9 +3561,9 @@ namespace kanan {
             res.errorMsg = "Invalid LibreTranslate URL";
             return res;
         }
-        if (!ensureHttpSession()) return res;
+        if (!ensureHttpSession(http)) return res;
 
-        HINTERNET hConnect = WinHttpConnect(m_hSession, parsed.host.c_str(), parsed.port, 0);
+        HINTERNET hConnect = WinHttpConnect(http.hSession, parsed.host.c_str(), parsed.port, 0);
         if (!hConnect) {
             res.errorMsg = "Cannot connect to LibreTranslate server";
             return res;
@@ -3512,7 +3644,7 @@ namespace kanan {
         m_queueCv.notify_one();
     }
 
-    void ChatTranslator::fetchLocalAiModels(const std::string& url, const std::string& apiKey) {
+    void ChatTranslator::fetchLocalAiModels(WorkerHttpState& http, const std::string& url, const std::string& apiKey) {
         std::vector<LocalAiModelInfo> found;
         std::string statusMsg;
 
@@ -3520,11 +3652,11 @@ namespace kanan {
         if (!parseHttpUrl(url, parsed)) {
             statusMsg = "Invalid Endpoint URL";
         }
-        else if (!ensureHttpSession()) {
+        else if (!ensureHttpSession(http)) {
             statusMsg = "WinHTTP init failed";
         }
         else {
-            HINTERNET hConnect = WinHttpConnect(m_hSession, parsed.host.c_str(), parsed.port, 0);
+            HINTERNET hConnect = WinHttpConnect(http.hSession, parsed.host.c_str(), parsed.port, 0);
             if (!hConnect) {
                 statusMsg = "Cannot connect to Local AI server";
             }
@@ -3651,7 +3783,7 @@ namespace kanan {
         m_localAiModelsLoading.store(false);
     }
 
-    void ChatTranslator::requestLocalAiWarmup(bool force) {
+    void ChatTranslator::requestLocalAiWarmup(bool force, const std::string& unloadPrevModel) {
         if (m_stopping.load()) {
             return;
         }
@@ -3685,10 +3817,10 @@ namespace kanan {
         m_lastWarmedKey = key;
         m_warmupInProgress.store(true);
         m_warmupThread = std::thread(&ChatTranslator::runLocalAiWarmup, this,
-            std::move(url), std::move(model), std::move(apiKey));
+            std::move(url), std::move(model), std::move(apiKey), unloadPrevModel);
     }
 
-    void ChatTranslator::runLocalAiWarmup(std::string url, std::string model, std::string apiKey) {
+    void ChatTranslator::runLocalAiWarmup(std::string url, std::string model, std::string apiKey, std::string unloadPrevModel) {
         struct ScopeReset {
             std::atomic<bool>& flag;
             ~ScopeReset() { flag.store(false); }
@@ -3738,18 +3870,20 @@ namespace kanan {
             }
         };
 
-        auto markModelLoaded = [&](const std::string& loadedName) {
+        auto setModelLoadedState = [&](const std::string& targetName, bool loaded) {
             std::lock_guard<std::mutex> lock(m_modelsMutex);
             for (auto& mi : m_localAiModels) {
-                if (mi.name == loadedName) {
-                    mi.loaded = true;
+                if (mi.name == targetName) {
+                    mi.loaded = loaded;
                 }
             }
         };
 
-        // 1. Check Ollama /api/ps first: confirms this is Ollama and skips preload if already in VRAM.
+        // 1. Check Ollama /api/ps first: confirms this is Ollama, sees what is currently in VRAM,
+        //    and skips preload if the newly selected model is already loaded.
         bool isOllama = false;
         bool alreadyLoaded = false;
+        std::string prevLoadedExactName;
         if (HINTERNET hPs = openReq(L"GET", L"/api/ps")) {
             WinHttpSetTimeouts(hPs, 1000, 1200, 1200, 2000);
             LPCWSTR hdrPtr = authHeader.empty() ? WINHTTP_NO_ADDITIONAL_HEADERS : authHeader.c_str();
@@ -3767,19 +3901,48 @@ namespace kanan {
                         isOllama = true;
                         const std::string modelWithLatest =
                             (model.find(':') == std::string::npos) ? (model + ":latest") : model;
+                        const std::string prevWithLatest =
+                            (!unloadPrevModel.empty() && unloadPrevModel.find(':') == std::string::npos)
+                            ? (unloadPrevModel + ":latest") : unloadPrevModel;
                         for (const auto& m : psRoot["models"]) {
                             if (m.is_object() && m.count("name") != 0 && m["name"].is_string()) {
                                 const std::string n = m["name"].get<std::string>();
                                 if (n == model || n == modelWithLatest) {
                                     alreadyLoaded = true;
-                                    markModelLoaded(n);
-                                    break;
+                                    setModelLoadedState(n, true);
+                                }
+                                else if (!unloadPrevModel.empty() && unloadPrevModel != model &&
+                                    (n == unloadPrevModel || n == prevWithLatest))
+                                {
+                                    prevLoadedExactName = n;
                                 }
                             }
                         }
                     }
                 }
                 catch (...) {}
+            }
+        }
+
+        // 1b. If the user switched models in Kanan and the previous model is still in VRAM,
+        //     unload it first (keep_alive: 0) so multiple models never stack in VRAM.
+        if (isOllama && !prevLoadedExactName.empty() && !m_stopping.load()) {
+            if (HINTERNET hUnload = openReq(L"POST", L"/api/generate")) {
+                WinHttpSetTimeouts(hUnload, 1000, 1500, 2000, 5000);
+                std::string reqBody = json({ {"model", prevLoadedExactName}, {"keep_alive", 0} }).dump();
+                std::wstring headers = L"Content-Type: application/json\r\n" + authHeader;
+                DWORD status = 0;
+                std::string respBody;
+                bool ok = WinHttpSendRequest(hUnload, headers.c_str(), static_cast<DWORD>(headers.size()),
+                        const_cast<char*>(reqBody.data()), static_cast<DWORD>(reqBody.size()),
+                        static_cast<DWORD>(reqBody.size()), 0) &&
+                    WinHttpReceiveResponse(hUnload, nullptr) &&
+                    readHttpResponse(hUnload, status, respBody);
+                closeReq();
+                if (ok && status == 200) {
+                    setModelLoadedState(prevLoadedExactName, false);
+                    setModelLoadedState(unloadPrevModel, false);
+                }
             }
         }
 
@@ -3807,7 +3970,7 @@ namespace kanan {
                 if (ok && status == 200 && !m_stopping.load()) {
                     auto elapsedMs = std::chrono::duration_cast<std::chrono::milliseconds>(
                         std::chrono::steady_clock::now() - t0).count();
-                    markModelLoaded(model);
+                    setModelLoadedState(model, true);
                     std::lock_guard<std::mutex> lock(m_statusMutex);
                     m_lastStatus = "LocalAI: " + model + " ready (" + std::to_string(elapsedMs) + "ms)";
                 }
@@ -3818,29 +3981,29 @@ namespace kanan {
         WinHttpCloseHandle(hSession);
     }
 
-    ChatTranslator::TranslationResult ChatTranslator::translateJob(const PendingJob& job) {
+    ChatTranslator::TranslationResult ChatTranslator::translateJob(WorkerHttpState& http, const PendingJob& job) {
         switch (job.provider) {
         case Provider::Google: {
-            auto r = translateGoogleGtx(job.originalText, job.sourceLang, job.targetLang);
-            return r.ok ? r : translateGoogleClients5(job.originalText, job.sourceLang, job.targetLang);
+            auto r = translateGoogleGtx(http, job.originalText, job.sourceLang, job.targetLang);
+            return r.ok ? r : translateGoogleClients5(http, job.originalText, job.sourceLang, job.targetLang);
         }
         case Provider::MyMemory:
-            return translateMyMemory(job.originalText, job.sourceLang, job.targetLang);
+            return translateMyMemory(http, job.originalText, job.sourceLang, job.targetLang);
         case Provider::DeepL:
-            return translateDeepL(job.originalText, job.sourceLang, job.targetLang, job.deeplKey);
+            return translateDeepL(http, job.originalText, job.sourceLang, job.targetLang, job.deeplKey);
         case Provider::LocalAI:
-            return translateLocalAI(job.originalText, job.sourceLang, job.targetLang,
+            return translateLocalAI(http, job.originalText, job.sourceLang, job.targetLang,
                 job.localAiUrl, job.localAiModel, job.localAiKey);
         case Provider::LibreTranslate:
-            return translateLibreTranslate(job.originalText, job.sourceLang, job.targetLang,
+            return translateLibreTranslate(http, job.originalText, job.sourceLang, job.targetLang,
                 job.libreUrl, job.libreKey);
         case Provider::Auto:
         default: {
-            auto r = translateGoogleGtx(job.originalText, job.sourceLang, job.targetLang);
+            auto r = translateGoogleGtx(http, job.originalText, job.sourceLang, job.targetLang);
             if (r.ok) return r;
-            auto r2 = translateGoogleClients5(job.originalText, job.sourceLang, job.targetLang);
+            auto r2 = translateGoogleClients5(http, job.originalText, job.sourceLang, job.targetLang);
             if (r2.ok) return r2;
-            auto r3 = translateMyMemory(job.originalText, job.sourceLang, job.targetLang);
+            auto r3 = translateMyMemory(http, job.originalText, job.sourceLang, job.targetLang);
             if (r3.ok) return r3;
             return !r.errorMsg.empty() ? r : r3;
         }
@@ -3848,6 +4011,7 @@ namespace kanan {
     }
 
     void ChatTranslator::workerLoop() {
+        WorkerHttpState http{};
         while (true) {
             PendingJob job{};
             {
@@ -3872,7 +4036,7 @@ namespace kanan {
             }
 
             if (job.isModelRefresh) {
-                fetchLocalAiModels(job.localAiUrl, job.localAiKey);
+                fetchLocalAiModels(http, job.localAiUrl, job.localAiKey);
                 continue;
             }
 
@@ -3891,7 +4055,7 @@ namespace kanan {
                 cachedUnchanged = cached.unchanged;
             }
             else {
-                res = translateJob(job);
+                res = translateJob(http, job);
                 if (res.ok && !res.translatedText.empty()) {
                     res.translatedText = foldForMabiChatFont(res.translatedText, job.targetLang);
                 }
@@ -3994,6 +4158,6 @@ namespace kanan {
         }
 
         saveDiskCache(true);
-        closeHttpHandles();
+        closeHttpHandles(http);
     }
 }
