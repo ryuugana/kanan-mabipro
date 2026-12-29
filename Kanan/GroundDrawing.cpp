@@ -24,10 +24,11 @@ namespace ground {
     // at CInterfaceMgr +0xC0.
     constexpr WORD findCharacterOrdinal = 12859;
     constexpr uintptr_t interfaceMgrMyId = 0xC0;
-    // The terrain the world hands the scene: CWorld +0xC, then +0x108 (pleione::ITerrain). Its
-    // virtual at +4 is the ground height at x, z, as characters are put on the ground with.
+    // The terrain the world hands the scene: CWorld +0xC, then +0xF0 (pleione::ITerrain, an
+    // interface of pleione::CGameTerrain; the 604.0 client moved it there from +0x108). Its virtual
+    // at +4 is the ground height at x, z, as characters are put on the ground with.
     constexpr uintptr_t worldTerrain = 0xC;
-    constexpr uintptr_t terrainInterface = 0x108;
+    constexpr uintptr_t terrainInterface = 0xF0;
     // The game's character manager (Pleione) keeps every character in a hash map at +0x24, whose
     // elements are chained in a list starting at +0x28; each element is {next, -, id at +8,
     // character at +0x10}. Pleione's stdapi_FindCharacter (ICommonAPI slot 1) looks up that map:
@@ -502,24 +503,47 @@ namespace ground {
         }
     }
 
+    // Every failed lookup throws and is caught, and that is slow: if the game's height call starts
+    // failing (an update moved the interface again), thousands of exceptions a second would drop
+    // the frame rate (and the cache never fills, so every lookup asks again). After a run of
+    // failures the heights are given up on: shapes stay flat at the feet until the terrain changes.
+    constexpr int maxHeightFailures = 32;
+    static int g_heightFailures{ 0 };
+    static bool g_heightGivenUp{ false };
+
     // The ground's height at x, z, from the terrain (as characters are put on the ground).
     static bool groundHeight(void* terrain, float x, float z, float& height) {
+        if (g_heightGivenUp) {
+            return false;
+        }
+
         uint64_t cache1{};
         uint64_t cache2{};
         float cache3{};
         float cache4{};
+        auto ok = false;
 
         __try {
             auto vtable = *(uintptr_t**)terrain;
             auto get = (TerrainHeightFn)vtable[1];
 
             height = get(terrain, &cache1, &cache2, &cache3, &cache4, x, z, 0);
+            ok = isfinite(height) != 0;
         }
         __except (EXCEPTION_EXECUTE_HANDLER) {
-            return false;
+            ok = false;
         }
 
-        return isfinite(height);
+        if (ok) {
+            g_heightFailures = 0;
+        }
+        else if (++g_heightFailures >= maxHeightFailures && !g_heightGivenUp) {
+            g_heightGivenUp = true;
+            log("[Ground] The ground's height can't be read (%d tries failed); shapes stay flat until the "
+                "terrain changes", g_heightFailures);
+        }
+
+        return ok;
     }
 
     void forgetHeights() {
@@ -528,6 +552,10 @@ namespace ground {
         if (++g_heightGeneration == 0) {
             g_heightGeneration = 1;
         }
+
+        // A new terrain is worth asking again.
+        g_heightFailures = 0;
+        g_heightGivenUp = false;
     }
 
     // The terrain heights are read from (the remembered ones are forgotten when it changes).
