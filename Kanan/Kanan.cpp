@@ -846,11 +846,17 @@ namespace kanan {
 
         string remoteVersion = "";
 
+        // Only the first number is the version; Version.h holds other numbers after it
+        // (like the MabiPro release), which are not part of it.
         for each (char var in szBuffer)
         {
             if (var >= '0' && var <= '9')
             {
                 remoteVersion.push_back(var);
+            }
+            else if (!remoteVersion.empty())
+            {
+                break;
             }
         }
 

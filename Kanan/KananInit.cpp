@@ -6,6 +6,7 @@
 #include "Kanan.hpp"
 #include "DisplayScaling.hpp"
 #include "CrashDiagnostics.hpp"
+#include "MabiProVersion.hpp"
 
 using namespace std;
 using namespace kanan;
@@ -73,6 +74,9 @@ DWORD WINAPI kananInit(LPVOID params) {
 
     // Before anything else can crash.
     CrashDiagnostics::installAtStartup(path, mHinstDLL);
+
+    // Warn before Kanan starts when MabiPro has been updated but Kanan has not been updated for it.
+    checkMabiProVersion(path);
 
     log("Creating Kanan object.");
 

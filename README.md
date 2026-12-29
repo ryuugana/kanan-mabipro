@@ -37,6 +37,7 @@ Every mod is off until you turn it on, except those in the recommended set if yo
 * Mod windows you can move without opening the menu
 * Log window, and a frame time graph
 * Notices when a new version is out (can be turned off)
+* Warns before starting when MabiPro has been updated and Kanan has not been updated for the new version yet
 
 **Interface**
 * Assistant Character Location: shows where your assistant characters were last
