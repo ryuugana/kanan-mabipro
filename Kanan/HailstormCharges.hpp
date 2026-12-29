@@ -19,6 +19,7 @@ namespace kanan {
         HailstormCharges();
         virtual ~HailstormCharges();
 
+        void onFrame() override;
         void onPatchUI() override;
 
         void onConfigLoad(const Config& cfg) override;
@@ -27,8 +28,14 @@ namespace kanan {
     private:
         bool m_enabled;
         bool m_isAvailable;
+        // Whether the game's exports were looked up (once Standard.dll and Skill.dll are loaded).
+        bool m_isSettled;
+        bool m_waitLogged;
         Patch m_patch;
 
+        // Looks the game's exports up and finds the patch site; onFrame retries until the game's
+        // libraries are there.
+        bool resolve();
         void apply();
     };
 }

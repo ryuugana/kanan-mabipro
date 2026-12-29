@@ -143,5 +143,12 @@ namespace kanan {
         uint32_t m_radiusTick;
 
         bool m_isHooked;
+        // Whether the game's exports were looked up (once Standard.dll and Skill.dll are loaded).
+        bool m_isSettled;
+        bool m_waitLogged;
+
+        // Looks the game's exports up and hooks the ground drawing; onFrame retries until the
+        // game's libraries are there.
+        bool resolve();
     };
 }
