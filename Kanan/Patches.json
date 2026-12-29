@@ -268,13 +268,13 @@
     "patches": [
       {
         "location": "Pleione.dll",
-        "pattern": "8B 85 48 01 00 00 33 FF 83 E8 07 89 7D FC 74 ? 48 74 ? 8B 1D ? ? ? ? C6 45 ? 00 83 4D FC FF 8D 4D ? FF D3",
-        "offset": 14,
+        "pattern": "8B 45 0C 33 FF 83 E8 07 89 7D FC 74 ? 48 74 ? 8B 1D ? ? ? ? C6 45 ? 00 83 4D FC FF 8D 4D ? FF D3",
+        "offset": 11,
         "patch": "90 90 90 90 90"
       },
       {
         "location": "Pleione.dll",
-        "pattern": "C7 45 C4 78 00 00 00 74 ? 48 74 ? 83 4D FC FF 8D 4D ? FF 15",
+        "pattern": "C7 45 CC 78 00 00 00 74 ? 48 74 ? 83 4D FC FF 8D 4D ? FF 15",
         "offset": 7,
         "patch": "90 90 90 90 90"
       }
@@ -352,7 +352,7 @@
     "patches": [
       {
         "location": "Pleione.dll",
-        "pattern": "E8 ? ? ? ? 85 C0 0F 84 ? ? ? ? 33 FF 39 7D 3C 0F 86",
+        "pattern": "E8 ? ? ? ? 85 C0 0F 84 ? ? ? ? 33 DB 39 5D 2C 0F 86",
         "offset": 7,
         "patch": "90 E9"
       }
@@ -370,7 +370,7 @@
       },
       {
         "location": "Renderer2.dll",
-        "pattern": "6A 0C B8 ? ? ? ? E8 ? ? ? ? 8B F9 D9 EE 33 DB D9 5D EC 39 5F 30 74 0E 8B 4F",
+        "pattern": "6A 08 B8 ? ? ? ? E8 ? ? ? ? 8B F9 D9 EE 33 DB D9 5D EC 39 5F 30 74 0E 8B 4F",
         "patch": "C2 08 00"
       },
       {
@@ -433,8 +433,8 @@
     "patches": [
       {
         "location": "Renderer2.dll",
-        "pattern": "8B 80 D4 03 00 00 C3 8B 01 8B",
-        "patch": "B8 01 00 00 00 90 C3 8B 01 8B"
+        "pattern": "8B 80 D4 03 00 00 C3 8B 11 85",
+        "patch": "B8 01 00 00 00 90 C3 8B 11 85"
       }
     ]
   },
@@ -447,7 +447,16 @@
         "location": "Pleione.dll",
         "pattern": "FF 15 ? ? ? ? 84 C0 74 ? A1 ? ? ? ? 8B 48 28 E8 ? ? ? ? 84 C0 74 ? 6A 60 E8",
         "jumpTo": {
-          "pattern": "6A 2C E8 ? ? ? ? 59 89 44 24 2C C6 44 24 20 ? 85 C0 74 ? 8B C8 E8",
+          "pattern": "E8 ? ? ? ? 89 46 08 85 C0 75 ? E8 ? ? ? ? 89 46 08 8B C6",
+          "range": 1024
+        },
+        "patch": "90"
+      },
+      {
+        "location": "Pleione.dll",
+        "pattern": "6A 04 B8 ? ? ? ? E8 ? ? ? ? 68 C9 01 00 00 FF 15",
+        "jumpTo": {
+          "pattern": "6A 04 B8 ? ? ? ? E8 ? ? ? ? 6A 2C E8 ? ? ? ? 59 8B C8 89 4D F0 33 C0 89 45 FC 3B C8 74 ? E8 ? ? ? ? E8 ? ? ? ? C3",
           "range": 1024
         },
         "patch": "90"
@@ -478,13 +487,14 @@
     "patches": [
       {
         "location": "Renderer2.dll",
-        "pattern": "8B 45 ? 85 C0 74 ? FF 70 ? 8B CE E8 ? ? ? ? 8B C8",
-        "patch": "8B 45 ? 85 C0 EB ? FF 70 ? 8B CE E8 ? ? ? ? 8B C8"
+        "pattern": "8B 45 ? 85 C0 74 ? FF 70 ? 8B 8E ? ? ? ? E8 ? ? ? ?",
+        "patch": "8B 45 ? 85 C0 EB ? FF 70 ? 8B 8E ? ? ? ? E8 ? ? ? ?",
+        "n": 1
       },
       {
         "location": "Renderer2.dll",
-        "pattern": "8B 45 ? 85 C0 74 ? FF 70 ? 8B CE E8 ? ? ? ? 8B C8 E8 ? ? ? ? 83",
-        "patch": "8B 45 ? 85 C0 EB ? FF 70 ? 8B CE E8 ? ? ? ? 8B C8 E8 ? ? ? ? 83"
+        "pattern": "8B 45 ? 85 C0 74 ? FF 70 ? 8B 8E ? ? ? ? E8 ? ? ? ? 83",
+        "patch": "8B 45 ? 85 C0 EB ? FF 70 ? 8B 8E ? ? ? ? E8 ? ? ? ? 83"
       },
       {
         "location": "Renderer2.dll",
@@ -591,7 +601,7 @@
     "patches": [
       {
         "location": "Pleione.dll",
-        "pattern": "FF 15 ? ? ? ? 83 C4 1C 8D 8D ? ? ? ? C6 45 FC 1B FF D6 8D 8D ? ? ? ? E9",
+        "pattern": "FF 15 ? ? ? ? 83 C4 1C 8D 4D C0 C6 45 FC 17 FF D6 8D 4D C4 E9",
         "patch": "90 90 90 90 90 90"
       }
     ]
@@ -660,7 +670,7 @@
     "patches": [
       {
         "location": "Renderer2.dll",
-        "pattern": "D9 04 30 D9 1E 83 C6 04",
+        "pattern": "D9 47 64 D9 1C 24 FF 15 ? ? ? ?",
         "patch": "D9 EE 90"
       }
     ]
@@ -816,7 +826,7 @@
     "patches": [
       {
         "location": "Pleione.dll",
-        "pattern": "8B 45 DC 8B 4D D8 89 81 54 02 00 00 B0 01",
+        "pattern": "8B 45 DC 8B 4D D8 89 81 50 02 00 00 B0 01",
         "patch": "90 90 90 90 90 90",
         "offset": 6
       }
@@ -977,7 +987,7 @@
     "patches": [
       {
         "location": "Pleione.dll",
-        "pattern": "89 7D F0 85 FF 0F 84 ? ? ? ? 8B 4E 28 8B 01",
+        "pattern": "89 7D F0 85 FF 0F 84 ? ? ? ? 8B 1D ? ? ? ? 8D 4D ? FF D3 8D 4D ? FF D3 8B 4E 28 8B 01",
         "offset": 5,
         "patch": "? 81"
       }
@@ -1151,13 +1161,13 @@
     "patches": [
       {
         "location": "Pleione.dll",
-        "pattern": "89 45 ? ? ? ? ? ? ? 0F B6 C0 3B 45 ? 8D 4D 00 7D 7F ? ? ? ? ? ? 8B 1D ? ? ? ? BF ? ? ? ? 57",
-        "patch": "? ? ? ? ? ? ? ? ? ? ? ? ? ? ? ? ? ? EB ? ? ? ? ? ? ? ? ? ? ? ? ? ? ? ? ? ? ?"
+        "pattern": "8B 4D 10 FF 15 ? ? ? ? 0F B6 C0 3B C7 8D 8D ? ? ? ? 0F 8D ? ? ? ? FF 15 ? ? ? ? 8B 1D ? ? ? ? BF ? ? ? ? 57",
+        "patch": "? ? ? ? ? ? ? ? ? ? ? ? ? ? ? ? ? ? ? ? E9 89 00 00 00 90 ? ? ? ? ? ? ? ? ? ? ? ? ? ? ? ? ? ?"
       },
       {
         "location": "Pleione.dll",
-        "pattern": "FF 15 ? ? ? ? 8D 4D 00 3A 47 34 73 6F",
-        "patch": "? ? ? ? ? ? ? ? ? ? ? ? EB ?"
+        "pattern": "8B 3D ? ? ? ? FF D7 8B 4D 08 3A 41 30 8D 8D ? ? ? ? 73 ?",
+        "patch": "? ? ? ? ? ? ? ? ? ? ? ? ? ? ? ? ? ? ? ? EB 75"
       }
     ]
   },

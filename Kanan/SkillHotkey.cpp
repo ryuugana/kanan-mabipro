@@ -760,7 +760,7 @@ namespace kanan {
 
         // CUISkillMgr::UseSkill: push 70h; mov eax, <handler>; call _EH_prolog3; mov eax, [ebp+10h];
         // xor ebx, ebx; mov [ebp-50h], ecx; mov [ebp-60h], eax; cmp [ebp+8], bx
-        auto useSkill = scan("Pleione.dll", "6A 70 B8 ? ? ? ? E8 ? ? ? ? 8B 45 10 33 DB 89 4D B0 89 45 A0 66 39 5D 08");
+        auto useSkill = scan("Pleione.dll", "6A 70 B8 ? ? ? ? E8 ? ? ? ? 89 4D B0 8B 45 10 33 DB 89 45 A0 66 39 5D 08");
 
         // CCharacter::CommandProcessSkill: push 10h; mov eax, <handler>; call _EH_prolog3; mov edi, ecx;
         // mov eax, [edi]; and [ebp-4], 0; call [eax+208h]; test al, al; jz ...

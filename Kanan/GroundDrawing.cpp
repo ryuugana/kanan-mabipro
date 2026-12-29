@@ -42,7 +42,7 @@ namespace ground {
         0x83, 0xC1, 0x24 };
 
     // pleione::CWorld::GetScene (Pleione, __thiscall on the world).
-    constexpr auto getScenePattern = "80 79 09 00 74 ? A1 ? ? ? ? 8B 08 8B 01 FF 60 58 33 C0 C3 8B 41 0C";
+    constexpr auto getScenePattern = "80 79 09 00 74 ? A1 ? ? ? ? 8B 08 8B 01 FF 60 58 33 C0 C3 80 79 09 00";
 
     // How far above the ground discs are drawn.
     constexpr float lift = 4.0f;

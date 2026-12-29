@@ -21,7 +21,7 @@ namespace kanan {
         // Vision range 1
         addPatch("Pleione.dll", "D9 05 ? ? ? ? D8 5B 54 DF E0 F6 C4 41 0F 85 ? ? ? ? D9 EE D8 5B 14", 0, fldRange);
         // Vision range 2
-        addPatch("Pleione.dll", "D9 05 ? ? ? ? D8 9E F8 00 00 00 DF E0 F6 C4 41 0F 85 ? ? ? ? 8B 8E E0 00 00 00 53 6A 01 8D 45 D4", 0, fldRange);
+        addPatch("Pleione.dll", "D9 05 ? ? ? ? D8 9E F8 00 00 00 DF E0 F6 C4 41 0F 85 ? ? ? ? 8B 8E E0 00 00 00 57 6A 01 8D 45 D4", 0, fldRange);
         // Vision range (guild)
         addPatch("Pleione.dll", "D9 05 ? ? ? ? D8 5D 14 DF E0 F6 C4 41 0F 85 ? ? ? ? D9 E8 D9 5D", 0, fldRange);
 
@@ -30,7 +30,7 @@ namespace kanan {
 
         // Name fading: JP -> JMP
         // Props
-        addPatch("Pleione.dll", "7A 2C D9 46 40 DC 2D ? ? ? ? DC 35 ? ? ? ? D9 5D FC", 0, { 0xEB });
+        addPatch("Pleione.dll", "7A 2C D9 46 40 DC 2D ? ? ? ? DC 35 ? ? ? ? D9 5D F0", 0, { 0xEB });
         // (AstralWorld: "I forgot")
         addPatch("Pleione.dll", "7A 4D D9 86 F8 00 00 00", 0, { 0xEB });
         // Player name
@@ -38,7 +38,7 @@ namespace kanan {
         // Guild name
         addPatch("Pleione.dll", "7A 12 D9 45 14 DC 2D ? ? ? ? DC 35 ? ? ? ? D9 5D 18 8B", 0, { 0xEB });
         // Item name
-        addPatch("Pleione.dll", "7A 2C D9 46 40 DC 2D ? ? ? ? DC 35 ? ? ? ? D9 5D F8", 0, { 0xEB });
+        addPatch("Pleione.dll", "7A 2C D9 46 40 DC 2D ? ? ? ? DC 35 ? ? ? ? D9 5D EC", 0, { 0xEB });
         // Guild name 2
         addPatch("Pleione.dll", "7A 12 D9 45 14 DC 2D ? ? ? ? DC 35 ? ? ? ? D9 5D 18 57", 0, { 0xEB });
     }

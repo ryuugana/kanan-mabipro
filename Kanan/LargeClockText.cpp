@@ -16,7 +16,7 @@ namespace kanan {
     //   mov dword ptr [ebp-4], 4
     // The pushed format is swapped for the same format wrapped in the client's <large> tag.
     namespace {
-        constexpr auto clockPattern = "68 ? ? ? ? 8D 4D 50 C7 45 FC 04 00 00 00";
+        constexpr auto clockPattern = "68 ? ? ? ? 8D 4D 50 C7 45 FC 04 00 00 00 FF D3 8D 4D 58 C6 45 FC 05 FF 15";
         constexpr auto originalFormat = L"{1}:{2} {0} ";
     }
 

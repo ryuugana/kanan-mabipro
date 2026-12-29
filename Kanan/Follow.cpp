@@ -54,13 +54,13 @@ namespace kanan {
         // function below it (6386e604) is detoured by the game itself at runtime, so this is the
         // one to hook.
         constexpr auto clickHandlerPattern =
-            "56 57 8B F9 E8 ? ? ? ? 8B F0 85 F6 74 36 8B 8E A4 00 00 00 6A 53 FF 15 ? ? ? ? 84 C0 "
-            "0F 85 ? ? ? ? 8B 8E 90 00 00 00 68 03 5A 00 00 FF 15 ? ? ? ? 84 C0 74 0B 6A 00 6A 00 8B "
-            "CE E8 ? ? ? ? 6A 01 8B CF E8 ? ? ? ?";
+            "53 56 8B F1 33 DB 57 C6 86 B5 00 00 00 00 C6 86 B6 00 00 00 00 89 9E C0 00 00 00 E8 ? ? ? ? "
+            "8B F8 3B FB 74 34 8B 8F A4 00 00 00 6A 53 FF 15 ? ? ? ? 84 C0 0F 85 ? ? ? ? 8B 8F 90 00 00 00 "
+            "68 03 5A 00 00 FF 15 ? ? ? ? 84 C0 74 09 53 53 8B CF E8 ? ? ? ? 6A 01 8B CE E8 ? ? ? ?";
         // The body (from +0xC) of the walk-to-click function 6386e604: its first 5 bytes are a jmp
         // installed by the game, so anchor to the body and step back 0xC.
         constexpr auto clickBodyPattern =
-            "89 4D E8 E8 ? ? ? ? 8B F0 89 75 E4 85 F6 0F 84 ? ? ? ? 8B 8E 8C 00 00 00 FF 15 ? ? ? ? "
+            "89 4D E8 E8 ? ? ? ? 8B F8 89 7D E4 85 FF 0F 84 ? ? ? ? 8B 8F 8C 00 00 00 FF 15 ? ? ? ? "
             "84 C0 74 22";
         // Within that function, the call to the walk command (CCharacter -> move to x, z).
         constexpr uintptr_t clickBodyMoveCallOffset = 0x49 - 0xC;
