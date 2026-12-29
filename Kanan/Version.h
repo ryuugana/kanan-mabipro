@@ -1,6 +1,6 @@
 #pragma once
 
 namespace kanan {
-    const int version = 20261228;
+    const int version = 20261229;
     // Matches the release date
 }
