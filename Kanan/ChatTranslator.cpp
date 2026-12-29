@@ -116,7 +116,8 @@ namespace kanan {
         };
 
         // Unified supported languages for both Target (incoming) and Outgoing translation.
-        // Indices 0..12 preserve exact backwards compatibility with saved config.txt indices.
+        // Excludes languages whose scripts cannot render in MabiPro's chat font (Thai, Vietnamese, Russian);
+        // incoming messages in those languages are still auto-detected and translated into your target language.
         constexpr LanguageOption kLanguages[] = {
             { "en",    "EN", "English (NA / EU)",             "English",             "EN-US",   "en" },
             { "ko",    "KR", "Korean (KR)",                   "Korean",              "KO",      "ko" },
@@ -127,9 +128,6 @@ namespace kanan {
             { "fr",    "FR", "French (FR)",                   "French",              "FR",      "fr" },
             { "de",    "DE", "German (DE)",                   "German",              "DE",      "de" },
             { "pt",    "PT", "Portuguese (PT / BR)",          "Portuguese",          "PT-BR",   "pt" },
-            { "ru",    "RU", "Russian (RU)",                  "Russian",             "RU",      "ru" },
-            { "vi",    "VI", "Vietnamese (VI)",               "Vietnamese",          "",        "vi" },
-            { "th",    "TH", "Thai (TH)",                     "Thai",                "",        "th" },
             { "id",    "ID", "Indonesian (ID)",               "Indonesian",          "ID",      "id" },
             { "it",    "IT", "Italian (IT)",                  "Italian",             "IT",      "it" },
             { "tl",    "TL", "Tagalog / Filipino (PH)",       "Tagalog",             "",        "tl" },
@@ -184,6 +182,9 @@ namespace kanan {
             if (const auto* opt = findLanguageOption(code)) {
                 return opt->shortTag;
             }
+            if (code == "ru") return "RU";
+            if (code == "th") return "TH";
+            if (code == "vi") return "VI";
             return "TR";
         }
 
@@ -226,15 +227,6 @@ namespace kanan {
             if (tok == "pt" || tok == "br" || tok == "pt-br" || tok == "ptbr" || tok == "portuguese" || tok == "portugues") {
                 return findLanguageIndexByCode("pt");
             }
-            if (tok == "ru" || tok == "rus" || tok == "russian") {
-                return findLanguageIndexByCode("ru");
-            }
-            if (tok == "vi" || tok == "vn" || tok == "vie" || tok == "vietnamese") {
-                return findLanguageIndexByCode("vi");
-            }
-            if (tok == "th" || tok == "tha" || tok == "thai") {
-                return findLanguageIndexByCode("th");
-            }
             if (tok == "id" || tok == "ind" || tok == "indonesian") {
                 return findLanguageIndexByCode("id");
             }
@@ -255,7 +247,7 @@ namespace kanan {
 
         bool isLatinScriptLanguage(const std::string& code) {
             return code == "en" || code == "es" || code == "fr" || code == "de" ||
-                code == "pt" || code == "vi" || code == "id" || code == "it" ||
+                code == "pt" || code == "id" || code == "it" ||
                 code == "tl" || code == "pl" || code == "tr";
         }
 
@@ -782,6 +774,188 @@ namespace kanan {
             return !out.host.empty();
         }
 
+        void appendUtf8Codepoint(std::string& out, uint32_t cp) {
+            if (cp < 0x80) {
+                out.push_back(static_cast<char>(cp));
+            }
+            else if (cp < 0x800) {
+                out.push_back(static_cast<char>(0xC0 | (cp >> 6)));
+                out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+            }
+            else if (cp < 0x10000) {
+                out.push_back(static_cast<char>(0xE0 | (cp >> 12)));
+                out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
+                out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+            }
+            else if (cp <= 0x10FFFF) {
+                out.push_back(static_cast<char>(0xF0 | (cp >> 18)));
+                out.push_back(static_cast<char>(0x80 | ((cp >> 12) & 0x3F)));
+                out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
+                out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+            }
+        }
+
+        // Normalizes smart/typographic punctuation (which renders as '?' in MabiPro's bitmap smallfont)
+        // and, for Latin-script target languages, folds accented Latin characters (Latin-1 + Latin Extended-A)
+        // to plain ASCII so MabiPro's bitmap chat overlay never displays '?' in ES/FR/DE/PT/IT/PL/TR output.
+        std::string foldForMabiChatFont(const std::string& utf8Text, const std::string& targetLang) {
+            const bool foldLatin = isLatinScriptLanguage(targetLang);
+            const bool isGerman = (targetLang == "de");
+            const auto cps = decodeUtf8(utf8Text);
+
+            std::string out;
+            out.reserve(utf8Text.size() + 8);
+
+            for (uint32_t cp : cps) {
+                if (cp < 0x80) {
+                    out.push_back(static_cast<char>(cp));
+                    continue;
+                }
+
+                // Universal typographic punctuation / invisible char cleanup (prevents '?' in bitmap chat for all languages)
+                switch (cp) {
+                case 0x00A0: case 0x2000: case 0x2001: case 0x2002: case 0x2003:
+                case 0x2004: case 0x2005: case 0x2006: case 0x2007: case 0x2008:
+                case 0x2009: case 0x200A: case 0x202F: case 0x205F:
+                    out.push_back(' '); continue;
+                case 0x200B: case 0x200C: case 0x200D: case 0xFEFF:
+                    continue;
+                case 0x2018: case 0x2019: case 0x201A: case 0x201B: case 0x2032:
+                    out.push_back('\''); continue;
+                case 0x201C: case 0x201D: case 0x201E: case 0x201F: case 0x2033:
+                case 0x00AB: case 0x00BB:
+                    out.push_back('"'); continue;
+                case 0x2010: case 0x2011: case 0x2012: case 0x2013: case 0x2014:
+                case 0x2015: case 0x2212:
+                    out.push_back('-'); continue;
+                case 0x2026:
+                    out += "..."; continue;
+                default:
+                    break;
+                }
+
+                if (!foldLatin) {
+                    appendUtf8Codepoint(out, cp);
+                    continue;
+                }
+
+                // Drop Spanish inverted punctuation & combining diacritical marks (all become '?' in bitmap mode)
+                if (cp == 0x00A1 || cp == 0x00BF || (cp >= 0x0300 && cp <= 0x036F)) {
+                    continue;
+                }
+
+                // Standard German ASCII transliteration (ä->ae, ö->oe, ü->ue, ß->ss)
+                if (isGerman) {
+                    switch (cp) {
+                    case 0x00C4: out += "Ae"; continue;
+                    case 0x00D6: out += "Oe"; continue;
+                    case 0x00DC: out += "Ue"; continue;
+                    case 0x00E4: out += "ae"; continue;
+                    case 0x00F6: out += "oe"; continue;
+                    case 0x00FC: out += "ue"; continue;
+                    default: break;
+                    }
+                }
+
+                // Latin-1 Supplement (U+00C0..U+00FF) & Latin Extended-A (U+0100..U+017F)
+                switch (cp) {
+                case 0x00C0: case 0x00C1: case 0x00C2: case 0x00C3: case 0x00C4: case 0x00C5:
+                case 0x0100: case 0x0102: case 0x0104:
+                    out.push_back('A'); continue;
+                case 0x00E0: case 0x00E1: case 0x00E2: case 0x00E3: case 0x00E4: case 0x00E5:
+                case 0x0101: case 0x0103: case 0x0105:
+                    out.push_back('a'); continue;
+                case 0x00C6: out += "AE"; continue;
+                case 0x00E6: out += "ae"; continue;
+                case 0x00C7: case 0x0106: case 0x0108: case 0x010A: case 0x010C:
+                    out.push_back('C'); continue;
+                case 0x00E7: case 0x0107: case 0x0109: case 0x010B: case 0x010D:
+                    out.push_back('c'); continue;
+                case 0x00D0: case 0x010E: case 0x0110:
+                    out.push_back('D'); continue;
+                case 0x00F0: case 0x010F: case 0x0111:
+                    out.push_back('d'); continue;
+                case 0x00C8: case 0x00C9: case 0x00CA: case 0x00CB:
+                case 0x0112: case 0x0114: case 0x0116: case 0x0118: case 0x011A:
+                    out.push_back('E'); continue;
+                case 0x00E8: case 0x00E9: case 0x00EA: case 0x00EB:
+                case 0x0113: case 0x0115: case 0x0117: case 0x0119: case 0x011B:
+                    out.push_back('e'); continue;
+                case 0x011C: case 0x011E: case 0x0120: case 0x0122:
+                    out.push_back('G'); continue;
+                case 0x011D: case 0x011F: case 0x0121: case 0x0123:
+                    out.push_back('g'); continue;
+                case 0x0124: case 0x0126:
+                    out.push_back('H'); continue;
+                case 0x0125: case 0x0127:
+                    out.push_back('h'); continue;
+                case 0x00CC: case 0x00CD: case 0x00CE: case 0x00CF:
+                case 0x0128: case 0x012A: case 0x012C: case 0x012E: case 0x0130:
+                    out.push_back('I'); continue;
+                case 0x00EC: case 0x00ED: case 0x00EE: case 0x00EF:
+                case 0x0129: case 0x012B: case 0x012D: case 0x012F: case 0x0131:
+                    out.push_back('i'); continue;
+                case 0x0132: out += "IJ"; continue;
+                case 0x0133: out += "ij"; continue;
+                case 0x0134: out.push_back('J'); continue;
+                case 0x0135: out.push_back('j'); continue;
+                case 0x0136: out.push_back('K'); continue;
+                case 0x0137: case 0x0138: out.push_back('k'); continue;
+                case 0x0139: case 0x013B: case 0x013D: case 0x013F: case 0x0141:
+                    out.push_back('L'); continue;
+                case 0x013A: case 0x013C: case 0x013E: case 0x0140: case 0x0142:
+                    out.push_back('l'); continue;
+                case 0x00D1: case 0x0143: case 0x0145: case 0x0147:
+                    out.push_back('N'); continue;
+                case 0x00F1: case 0x0144: case 0x0146: case 0x0148: case 0x0149:
+                    out.push_back('n'); continue;
+                case 0x00D2: case 0x00D3: case 0x00D4: case 0x00D5: case 0x00D6: case 0x00D8:
+                case 0x014C: case 0x014E: case 0x0150:
+                    out.push_back('O'); continue;
+                case 0x00F2: case 0x00F3: case 0x00F4: case 0x00F5: case 0x00F6: case 0x00F8:
+                case 0x014D: case 0x014F: case 0x0151:
+                    out.push_back('o'); continue;
+                case 0x0152: out += "OE"; continue;
+                case 0x0153: out += "oe"; continue;
+                case 0x0154: case 0x0156: case 0x0158:
+                    out.push_back('R'); continue;
+                case 0x0155: case 0x0157: case 0x0159:
+                    out.push_back('r'); continue;
+                case 0x015A: case 0x015C: case 0x015E: case 0x0160:
+                    out.push_back('S'); continue;
+                case 0x015B: case 0x015D: case 0x015F: case 0x0161: case 0x017F:
+                    out.push_back('s'); continue;
+                case 0x00DF: out += "ss"; continue;
+                case 0x1E9E: out += "SS"; continue;
+                case 0x0162: case 0x0164: case 0x0166:
+                    out.push_back('T'); continue;
+                case 0x0163: case 0x0165: case 0x0167:
+                    out.push_back('t'); continue;
+                case 0x00D9: case 0x00DA: case 0x00DB: case 0x00DC:
+                case 0x0168: case 0x016A: case 0x016C: case 0x016E: case 0x0170: case 0x0172:
+                    out.push_back('U'); continue;
+                case 0x00F9: case 0x00FA: case 0x00FB: case 0x00FC:
+                case 0x0169: case 0x016B: case 0x016D: case 0x016F: case 0x0171: case 0x0173:
+                    out.push_back('u'); continue;
+                case 0x0174: out.push_back('W'); continue;
+                case 0x0175: out.push_back('w'); continue;
+                case 0x00DD: case 0x0176: case 0x0178:
+                    out.push_back('Y'); continue;
+                case 0x00FD: case 0x00FF: case 0x0177:
+                    out.push_back('y'); continue;
+                case 0x0179: case 0x017B: case 0x017D:
+                    out.push_back('Z'); continue;
+                case 0x017A: case 0x017C: case 0x017E:
+                    out.push_back('z'); continue;
+                default:
+                    appendUtf8Codepoint(out, cp);
+                    break;
+                }
+            }
+
+            return trimAscii(out);
+        }
+
         // Cleans up common LLM formatting quirks across open models (Qwen, Gemma, Llama, Mistral, DeepSeek):
         //   - <think> / <thought> / <reasoning> blocks
         //   - Surrounding markdown code fences (```...```) and **bold** wrappers
@@ -916,6 +1090,16 @@ namespace kanan {
 
         m_stopping.store(true);
         m_queueCv.notify_all();
+        {
+            std::lock_guard<std::mutex> lock(m_warmupMutex);
+            if (m_warmupRequest) {
+                WinHttpCloseHandle(m_warmupRequest);
+                m_warmupRequest = nullptr;
+            }
+        }
+        if (m_warmupThread.joinable()) {
+            m_warmupThread.join();
+        }
         if (m_worker.joinable()) {
             m_worker.join();
         }
@@ -1107,9 +1291,26 @@ namespace kanan {
     void ChatTranslator::onConfigLoad(const Config& cfg) {
         loadDiskCache();
         m_isEnabled = cfg.get<bool>("ChatTranslator.Enabled").value_or(false);
-        m_targetLangIndex = cfg.get<int>("ChatTranslator.TargetLanguage").value_or(0);
-        if (m_targetLangIndex < 0 || m_targetLangIndex >= kLanguageCount) {
-            m_targetLangIndex = 0;
+        std::string targetLangCode = cfg.get("ChatTranslator.TargetLanguageCode").value_or("");
+        int codeIdx = findLanguageIndexByCode(targetLangCode);
+        if (codeIdx >= 0) {
+            m_targetLangIndex = codeIdx;
+        }
+        else {
+            int legacyIdx = cfg.get<int>("ChatTranslator.TargetLanguage").value_or(0);
+            // Map legacy pre-trim indices (0..8 unchanged; 12..16 shifted down by 3 after removing ru/vi/th)
+            if (legacyIdx >= 0 && legacyIdx <= 8) {
+                m_targetLangIndex = legacyIdx;
+            }
+            else if (legacyIdx == 12) { m_targetLangIndex = findLanguageIndexByCode("id"); }
+            else if (legacyIdx == 13) { m_targetLangIndex = findLanguageIndexByCode("it"); }
+            else if (legacyIdx == 14) { m_targetLangIndex = findLanguageIndexByCode("tl"); }
+            else if (legacyIdx == 15) { m_targetLangIndex = findLanguageIndexByCode("pl"); }
+            else if (legacyIdx == 16) { m_targetLangIndex = findLanguageIndexByCode("tr"); }
+            else { m_targetLangIndex = 0; }
+            if (m_targetLangIndex < 0 || m_targetLangIndex >= kLanguageCount) {
+                m_targetLangIndex = 0;
+            }
         }
         m_providerIndex = cfg.get<int>("ChatTranslator.Provider").value_or(0);
         if (m_providerIndex < 0 || m_providerIndex > 5) {
@@ -1149,11 +1350,18 @@ namespace kanan {
             cfg.get("ChatTranslator.LibreUrl").value_or("http://127.0.0.1:5000/translate"));
         copyToBuf(m_libreKeyBuf, sizeof(m_libreKeyBuf),
             cfg.get("ChatTranslator.LibreKey").value_or(""));
+
+        if (static_cast<Provider>(m_providerIndex) == Provider::LocalAI &&
+            (m_isEnabled || m_outgoingEnabled))
+        {
+            requestLocalAiWarmup();
+        }
     }
 
     void ChatTranslator::onConfigSave(Config& cfg) {
         cfg.set<bool>("ChatTranslator.Enabled", m_isEnabled);
         cfg.set<int>("ChatTranslator.TargetLanguage", m_targetLangIndex);
+        cfg.set("ChatTranslator.TargetLanguageCode", std::string(kLanguages[m_targetLangIndex].code));
         cfg.set<int>("ChatTranslator.Provider", m_providerIndex);
         cfg.set<bool>("ChatTranslator.Normal", m_translateNormal);
         cfg.set<bool>("ChatTranslator.Party", m_translateParty);
@@ -1266,16 +1474,19 @@ namespace kanan {
             const auto& cur = kLanguages[m_outgoingLangIndex];
             if (m_outgoingEnabled) {
                 return L"Outgoing translation: ON -> " + widen(cur.label) + L" [" + widen(cur.shortTag) +
-                    L"]. Usage: " + pfx + L"tr <lang> (en/ko/ja/zh/tw/es/fr/de/pt/ru/vi/th/id/it/tl/pl/tr), " +
+                    L"]. Usage: " + pfx + L"tr <lang> (en/ko/ja/zh/tw/es/fr/de/pt/id/it/tl/pl/tr), " +
                     pfx + L"tr off, " + pfx + L"tr reset";
             }
             return L"Outgoing translation: OFF (selected: " + widen(cur.label) + L" [" + widen(cur.shortTag) +
-                L"]). Usage: " + pfx + L"tr <lang> (en/ko/ja/zh/tw/es/fr/de/pt/ru/vi/th/id/it/tl/pl/tr), " +
+                L"]). Usage: " + pfx + L"tr <lang> (en/ko/ja/zh/tw/es/fr/de/pt/id/it/tl/pl/tr), " +
                 pfx + L"tr on, " + pfx + L"tr off, " + pfx + L"tr reset";
         }
 
         if (lower == "on" || lower == "enable") {
             m_outgoingEnabled = true;
+            if (static_cast<Provider>(m_providerIndex) == Provider::LocalAI) {
+                requestLocalAiWarmup();
+            }
             const auto& cur = kLanguages[m_outgoingLangIndex];
             return L"Outgoing translation: ON -> " + widen(cur.label) + L" [" + widen(cur.shortTag) +
                 L"]. (Type " + pfx + L"tr off to disable)";
@@ -1300,13 +1511,16 @@ namespace kanan {
         if (idx >= 0) {
             m_outgoingLangIndex = idx;
             m_outgoingEnabled = true;
+            if (static_cast<Provider>(m_providerIndex) == Provider::LocalAI) {
+                requestLocalAiWarmup();
+            }
             const auto& cur = kLanguages[m_outgoingLangIndex];
             return L"Outgoing translation: ON -> " + widen(cur.label) + L" [" + widen(cur.shortTag) +
                 L"]. (Type " + pfx + L"tr off to disable)";
         }
 
         return L"Unknown language '" + widen(token) +
-            L"'. Supported: en, ko (kr), ja (jp), zh (cn), tw, es, fr, de, pt, ru, vi, th, id, it, tl, pl, tr - or " +
+            L"'. Supported: en, ko (kr), ja (jp), zh (cn), tw, es, fr, de, pt, id, it, tl, pl, tr - or " +
             pfx + L"tr off / " + pfx + L"tr reset";
     }
 
@@ -1577,8 +1791,12 @@ namespace kanan {
             if (cached.unchanged || cached.translatedText.empty()) {
                 return orig(clientSelf, msg);
             }
-            const std::string finalUtf8 = leadingPrefix + cached.translatedText;
-            recordRecentOutgoingTranslation(finalUtf8, cached.translatedText);
+            const std::string folded = foldForMabiChatFont(cached.translatedText, targetLang);
+            if (folded.empty()) {
+                return orig(clientSelf, msg);
+            }
+            const std::string finalUtf8 = leadingPrefix + folded;
+            recordRecentOutgoingTranslation(finalUtf8, folded);
             g_cmsgDtor(&msg);
             bool sent = sendRebuiltOutgoingMessage(
                 isMessenger, clientSelf, static_cast<int>(op), receiverId,
@@ -1689,7 +1907,11 @@ namespace kanan {
             "are skipped locally with 0ms delay and 0 network requests.");
         ImGui::Spacing();
 
-        ImGui::Checkbox("Enable Chat Translator", &m_isEnabled);
+        if (ImGui::Checkbox("Enable Chat Translator", &m_isEnabled)) {
+            if (m_isEnabled && static_cast<Provider>(m_providerIndex) == Provider::LocalAI) {
+                requestLocalAiWarmup();
+            }
+        }
 
         if (ImGui::BeginCombo("Target Language", kLanguages[m_targetLangIndex].label)) {
             for (int i = 0; i < kLanguageCount; ++i) {
@@ -1712,6 +1934,11 @@ namespace kanan {
                 bool selected = (i == m_providerIndex);
                 if (ImGui::Selectable(kProviderLabels[i], selected)) {
                     m_providerIndex = i;
+                    if (static_cast<Provider>(m_providerIndex) == Provider::LocalAI &&
+                        (m_isEnabled || m_outgoingEnabled))
+                    {
+                        requestLocalAiWarmup();
+                    }
                 }
                 if (selected) {
                     ImGui::SetItemDefaultFocus();
@@ -1765,6 +1992,9 @@ namespace kanan {
                         if (ImGui::Selectable(itemLabel.c_str(), selected)) {
                             m_localAiCustomModel = false;
                             copyToBuf(m_localAiModelBuf, sizeof(m_localAiModelBuf), mi.name);
+                            if (m_isEnabled || m_outgoingEnabled) {
+                                requestLocalAiWarmup();
+                            }
                         }
                         if (selected) {
                             ImGui::SetItemDefaultFocus();
@@ -1818,7 +2048,11 @@ namespace kanan {
             ImGui::TextDisabled("OFF (messages are sent as typed)");
         }
 
-        ImGui::Checkbox("Enable Outgoing Translation", &m_outgoingEnabled);
+        if (ImGui::Checkbox("Enable Outgoing Translation", &m_outgoingEnabled)) {
+            if (m_outgoingEnabled && static_cast<Provider>(m_providerIndex) == Provider::LocalAI) {
+                requestLocalAiWarmup();
+            }
+        }
 
         if (ImGui::BeginCombo("Outgoing Language", kLanguages[m_outgoingLangIndex].label)) {
             for (int i = 0; i < kLanguageCount; ++i) {
@@ -1865,23 +2099,57 @@ namespace kanan {
         ImGui::Checkbox("Global / Beginner", &m_translateGlobal);
 
         ImGui::Spacing();
-        ImGui::TextUnformatted("Translate From:");
-        ImGui::Checkbox("Korean (KR)", &m_srcKorean);
-        ImGui::SameLine();
-        ImGui::Checkbox("Japanese (JP)", &m_srcJapanese);
-        ImGui::Checkbox("Chinese Simplified (CN)", &m_srcChineseSimp);
-        ImGui::SameLine();
-        ImGui::Checkbox("Chinese Traditional (TW/HK)", &m_srcChineseTrad);
-        if (m_targetLangIndex != 0) {
-            ImGui::Checkbox("English (NA/EU)", &m_srcEnglish);
-        }
-        ImGui::Checkbox("All Other Languages (ES, FR, DE, PT, RU, TH, VI, ID, etc.)", &m_srcOtherLanguages);
-
-        ImGui::Spacing();
         ImGui::TextUnformatted("Options:");
         ImGui::Checkbox("Show language tag (e.g. [KR], [JP], [CN], [TW])", &m_showLangTag);
         ImGui::Checkbox("Keep original text in parentheses", &m_keepOriginal);
         ImGui::Checkbox("Skip my own messages", &m_skipOwnMessages);
+
+        ImGui::Spacing();
+        {
+            const std::string curTargetCode = kLanguages[m_targetLangIndex].code;
+            struct SrcFilterItem {
+                const char* code;
+                const char* label;
+                bool* value;
+            };
+            const SrcFilterItem items[] = {
+                { "ko",    "Korean (KR)",                 &m_srcKorean },
+                { "ja",    "Japanese (JP)",               &m_srcJapanese },
+                { "zh-CN", "Chinese Simplified (CN)",     &m_srcChineseSimp },
+                { "zh-TW", "Chinese Traditional (TW/HK)", &m_srcChineseTrad },
+                { "en",    "English (NA/EU)",             &m_srcEnglish },
+            };
+
+            bool anyFiltered = !m_srcOtherLanguages;
+            for (const auto& item : items) {
+                if (curTargetCode != item.code && !(*item.value)) {
+                    anyFiltered = true;
+                }
+            }
+
+            const char* filterHeader = anyFiltered
+                ? "Source Language Filter (custom)###SrcLangFilter"
+                : "Source Language Filter###SrcLangFilter";
+            if (ImGui::TreeNode(filterHeader)) {
+                ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+                ImGui::TextWrapped("All incoming languages are translated by default. Uncheck any language you already read.");
+                ImGui::PopStyleColor();
+
+                int shown = 0;
+                for (const auto& item : items) {
+                    if (curTargetCode == item.code) {
+                        continue;
+                    }
+                    if ((shown % 2) == 1) {
+                        ImGui::SameLine();
+                    }
+                    ImGui::Checkbox(item.label, item.value);
+                    ++shown;
+                }
+                ImGui::Checkbox("All Other Languages (ES, FR, DE, PT, IT, ID, PL, TR, etc.)", &m_srcOtherLanguages);
+                ImGui::TreePop();
+            }
+        }
 
         ImGui::Spacing();
         if (ImGui::Button("Test Translation")) {
@@ -3059,8 +3327,8 @@ namespace kanan {
             m_localAiConnectPort = 0;
             return res;
         }
-        // Local LLM inference can take slightly longer on CPU
-        WinHttpSetTimeouts(hRequest, 2000, 2500, 3000, 12000);
+        // Local LLM cold-loads / CPU inference can take up to ~30s; offline servers still fail connect quickly.
+        WinHttpSetTimeouts(hRequest, 2000, 2500, 3000, 30000);
 
         const auto* dstOpt = findLanguageOption(targetLang);
         std::string dstName = dstOpt ? dstOpt->englishName : targetLang;
@@ -3383,6 +3651,173 @@ namespace kanan {
         m_localAiModelsLoading.store(false);
     }
 
+    void ChatTranslator::requestLocalAiWarmup(bool force) {
+        if (m_stopping.load()) {
+            return;
+        }
+        std::string url = trimAscii(m_localAiUrlBuf);
+        std::string model = trimAscii(m_localAiModelBuf);
+        std::string apiKey = trimAscii(m_localAiKeyBuf);
+        if (url.empty() || model.empty()) {
+            return;
+        }
+        ParsedUrl parsed{};
+        if (!parseHttpUrl(url, parsed)) {
+            return;
+        }
+        const bool isLocalHost =
+            (parsed.host == L"127.0.0.1" || _wcsicmp(parsed.host.c_str(), L"localhost") == 0);
+        if (!isLocalHost) {
+            return;
+        }
+
+        const std::string key = url + "\n" + model;
+        std::lock_guard<std::mutex> lock(m_warmupMutex);
+        if (m_stopping.load() || m_warmupInProgress.load()) {
+            return;
+        }
+        if (!force && key == m_lastWarmedKey) {
+            return;
+        }
+        if (m_warmupThread.joinable()) {
+            m_warmupThread.join();
+        }
+        m_lastWarmedKey = key;
+        m_warmupInProgress.store(true);
+        m_warmupThread = std::thread(&ChatTranslator::runLocalAiWarmup, this,
+            std::move(url), std::move(model), std::move(apiKey));
+    }
+
+    void ChatTranslator::runLocalAiWarmup(std::string url, std::string model, std::string apiKey) {
+        struct ScopeReset {
+            std::atomic<bool>& flag;
+            ~ScopeReset() { flag.store(false); }
+        } resetGuard{ m_warmupInProgress };
+
+        ParsedUrl parsed{};
+        if (!parseHttpUrl(url, parsed)) {
+            return;
+        }
+
+        HINTERNET hSession = WinHttpOpen(L"KananChatTranslatorWarmup/1.0",
+            WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+        if (!hSession) {
+            return;
+        }
+        HINTERNET hConnect = WinHttpConnect(hSession, parsed.host.c_str(), parsed.port, 0);
+        if (!hConnect) {
+            WinHttpCloseHandle(hSession);
+            return;
+        }
+
+        const DWORD flags = parsed.isHttps ? WINHTTP_FLAG_SECURE : 0;
+        std::wstring authHeader;
+        if (!apiKey.empty()) {
+            authHeader = L"Authorization: Bearer " + widen(apiKey) + L"\r\n";
+        }
+
+        auto openReq = [&](const wchar_t* verb, const wchar_t* path) -> HINTERNET {
+            std::lock_guard<std::mutex> lock(m_warmupMutex);
+            if (m_stopping.load()) {
+                return nullptr;
+            }
+            HINTERNET hReq = WinHttpOpenRequest(hConnect, verb, path,
+                nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, flags);
+            m_warmupRequest = hReq;
+            return hReq;
+        };
+        auto closeReq = [&]() {
+            HINTERNET hReq = nullptr;
+            {
+                std::lock_guard<std::mutex> lock(m_warmupMutex);
+                hReq = m_warmupRequest;
+                m_warmupRequest = nullptr;
+            }
+            if (hReq) {
+                WinHttpCloseHandle(hReq);
+            }
+        };
+
+        auto markModelLoaded = [&](const std::string& loadedName) {
+            std::lock_guard<std::mutex> lock(m_modelsMutex);
+            for (auto& mi : m_localAiModels) {
+                if (mi.name == loadedName) {
+                    mi.loaded = true;
+                }
+            }
+        };
+
+        // 1. Check Ollama /api/ps first: confirms this is Ollama and skips preload if already in VRAM.
+        bool isOllama = false;
+        bool alreadyLoaded = false;
+        if (HINTERNET hPs = openReq(L"GET", L"/api/ps")) {
+            WinHttpSetTimeouts(hPs, 1000, 1200, 1200, 2000);
+            LPCWSTR hdrPtr = authHeader.empty() ? WINHTTP_NO_ADDITIONAL_HEADERS : authHeader.c_str();
+            DWORD hdrLen = authHeader.empty() ? 0 : static_cast<DWORD>(authHeader.size());
+            DWORD status = 0;
+            std::string body;
+            bool ok = WinHttpSendRequest(hPs, hdrPtr, hdrLen, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) &&
+                WinHttpReceiveResponse(hPs, nullptr) &&
+                readHttpResponse(hPs, status, body);
+            closeReq();
+            if (ok && status == 200 && !body.empty()) {
+                try {
+                    json psRoot = json::parse(body);
+                    if (psRoot.is_object() && psRoot.count("models") != 0 && psRoot["models"].is_array()) {
+                        isOllama = true;
+                        const std::string modelWithLatest =
+                            (model.find(':') == std::string::npos) ? (model + ":latest") : model;
+                        for (const auto& m : psRoot["models"]) {
+                            if (m.is_object() && m.count("name") != 0 && m["name"].is_string()) {
+                                const std::string n = m["name"].get<std::string>();
+                                if (n == model || n == modelWithLatest) {
+                                    alreadyLoaded = true;
+                                    markModelLoaded(n);
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+                catch (...) {}
+            }
+        }
+
+        // 2. If Ollama is running and the configured model isn't loaded yet, preload it via /api/generate
+        //    with an empty prompt (0 tokens generated, preserves user's OLLAMA_KEEP_ALIVE).
+        if (isOllama && !alreadyLoaded && !m_stopping.load()) {
+            {
+                std::lock_guard<std::mutex> lock(m_statusMutex);
+                m_lastStatus = "LocalAI: Preloading " + model + "...";
+            }
+            if (HINTERNET hGen = openReq(L"POST", L"/api/generate")) {
+                WinHttpSetTimeouts(hGen, 2000, 3000, 3000, 90000);
+                std::string reqBody = json({ {"model", model} }).dump();
+                std::wstring headers = L"Content-Type: application/json\r\n" + authHeader;
+                DWORD status = 0;
+                std::string respBody;
+                auto t0 = std::chrono::steady_clock::now();
+                bool ok = WinHttpSendRequest(hGen, headers.c_str(), static_cast<DWORD>(headers.size()),
+                        const_cast<char*>(reqBody.data()), static_cast<DWORD>(reqBody.size()),
+                        static_cast<DWORD>(reqBody.size()), 0) &&
+                    WinHttpReceiveResponse(hGen, nullptr) &&
+                    readHttpResponse(hGen, status, respBody);
+                closeReq();
+
+                if (ok && status == 200 && !m_stopping.load()) {
+                    auto elapsedMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+                        std::chrono::steady_clock::now() - t0).count();
+                    markModelLoaded(model);
+                    std::lock_guard<std::mutex> lock(m_statusMutex);
+                    m_lastStatus = "LocalAI: " + model + " ready (" + std::to_string(elapsedMs) + "ms)";
+                }
+            }
+        }
+
+        WinHttpCloseHandle(hConnect);
+        WinHttpCloseHandle(hSession);
+    }
+
     ChatTranslator::TranslationResult ChatTranslator::translateJob(const PendingJob& job) {
         switch (job.provider) {
         case Provider::Google: {
@@ -3449,12 +3884,17 @@ namespace kanan {
             auto t0 = std::chrono::steady_clock::now();
             if (!job.isTest && lookupCache(cacheKey, cached)) {
                 res.ok = true;
-                res.translatedText = cached.translatedText;
+                res.translatedText = cached.translatedText.empty()
+                    ? std::string{}
+                    : foldForMabiChatFont(cached.translatedText, job.targetLang);
                 res.providerUsed = "Cache";
                 cachedUnchanged = cached.unchanged;
             }
             else {
                 res = translateJob(job);
+                if (res.ok && !res.translatedText.empty()) {
+                    res.translatedText = foldForMabiChatFont(res.translatedText, job.targetLang);
+                }
                 if (res.ok && !job.isTest && !res.translatedText.empty()) {
                     bool isUnchanged = (normalizeForCompare(res.translatedText) == normalizeForCompare(job.originalText));
                     CacheEntry entry{};
