@@ -158,30 +158,50 @@ namespace kanan {
             "Shows live accumulated charges (1-5) on Hailstorm's overhead skill icon, matching Icebolt and other multi-charge skills." },
         m_enabled{ false },
         m_isAvailable{ false },
+        m_isSettled{ false },
+        m_waitLogged{ false },
         m_patch{}
     {
         log("[HailstormCharges] Entering constructor...");
 
+        // Standard.dll and Skill.dll are loaded by the game some time after Kanan starts, so the
+        // exports may not be there yet: onFrame looks again until they are.
+        resolve();
+
+        log("[HailstormCharges] Leaving constructor.");
+    }
+
+    bool HailstormCharges::resolve() {
+        if (m_isSettled) {
+            return m_isAvailable;
+        }
+
         auto standard = GetModuleHandleA("Standard.dll");
         auto skill = GetModuleHandleA("Skill.dll");
 
-        if (standard != nullptr) {
-            g_getProgress = (GetProgressFn)GetProcAddress(standard, "?GetProgress@ISkillMgr@core@@QBE?AW4ESkillProgress@2@G@Z");
-            g_findHandler = (FindHandlerFn)GetProcAddress(standard, "?FindHandler@ISkillMgr@core@@QBEPBVISkillHandler@2@G@Z");
-            g_findSkill = (FindSkillFn)GetProcAddress(standard, "?FindSkill@ISkillMgr@core@@QBEPBUSSkillState@2@G@Z");
+        if (standard == nullptr || skill == nullptr) {
+            if (!m_waitLogged) {
+                m_waitLogged = true;
+                log("[HailstormCharges] Standard.dll / Skill.dll aren't loaded yet; waiting for them to set up");
+            }
+
+            return false;
         }
 
-        if (skill != nullptr) {
-            g_getPrepareTime = (GetPrepareTimeFn)GetProcAddress(skill, "?_GetPrepareTime@CSkillBlizzardStrike@core@@ABE_KAAUSSkillContext@2@@Z");
-            g_getCurrentPhase = (GetCurrentPhaseFn)GetProcAddress(skill, "?_GetCurrentPhase@CSkillBlizzardStrike@core@@ABEEAAUSSkillContext@2@@Z");
-        }
+        // Both are loaded: from here on a miss is the game's code having moved.
+        m_isSettled = true;
+
+        g_getProgress = (GetProgressFn)GetProcAddress(standard, "?GetProgress@ISkillMgr@core@@QBE?AW4ESkillProgress@2@G@Z");
+        g_findHandler = (FindHandlerFn)GetProcAddress(standard, "?FindHandler@ISkillMgr@core@@QBEPBVISkillHandler@2@G@Z");
+        g_findSkill = (FindSkillFn)GetProcAddress(standard, "?FindSkill@ISkillMgr@core@@QBEPBUSSkillState@2@G@Z");
+        g_getPrepareTime = (GetPrepareTimeFn)GetProcAddress(skill, "?_GetPrepareTime@CSkillBlizzardStrike@core@@ABE_KAAUSSkillContext@2@@Z");
+        g_getCurrentPhase = (GetCurrentPhaseFn)GetProcAddress(skill, "?_GetCurrentPhase@CSkillBlizzardStrike@core@@ABEEAAUSSkillContext@2@@Z");
 
         if (g_getProgress == nullptr || g_findHandler == nullptr || g_findSkill == nullptr ||
             g_getPrepareTime == nullptr || g_getCurrentPhase == nullptr) {
             log("[HailstormCharges] Missing required Skill/Standard exports (prog=%p handler=%p skill=%p prep=%p phase=%p).",
                 g_getProgress, g_findHandler, g_findSkill, g_getPrepareTime, g_getCurrentPhase);
-            log("[HailstormCharges] Leaving constructor.");
-            return;
+            return false;
         }
 
         // Unique 52-byte signature inside pleione::CSkillBalloon::Render (Pleione.dll):
@@ -210,8 +230,7 @@ namespace kanan {
 
         if (!match) {
             log("[HailstormCharges] Failed to find CSkillBalloon::Render stack counter pattern in Pleione.dll.");
-            log("[HailstormCharges] Leaving constructor.");
-            return;
+            return false;
         }
 
         auto site = *match;
@@ -234,7 +253,19 @@ namespace kanan {
 
         log("[HailstormCharges] Ready (site=%p patch=%p draw=%p skip=%p).",
             (void*)site, (void*)patchSite, (void*)g_drawAddr, (void*)g_skipAddr);
-        log("[HailstormCharges] Leaving constructor.");
+
+        // Enabled in the config before it was available (Skill.dll loaded late): put the patch in now.
+        if (m_enabled) {
+            apply();
+        }
+
+        return true;
+    }
+
+    void HailstormCharges::onFrame() {
+        if (!m_isSettled) {
+            resolve();
+        }
     }
 
     HailstormCharges::~HailstormCharges() {

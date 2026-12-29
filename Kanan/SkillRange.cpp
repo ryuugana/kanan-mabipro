@@ -968,54 +968,79 @@ namespace kanan {
         m_ring{ 0.35f, 0.85f, 1.0f, 0.9f, 0.2f, 14.0f },
         m_radiusSkill{ 0xFFFF },
         m_radiusTick{ 0 },
-        m_isHooked{ false }
+        m_isHooked{ false },
+        m_isSettled{ false },
+        m_waitLogged{ false }
     {
-        if (auto standard = GetModuleHandleA("Standard.dll")) {
-            g_getCurrentSkill = (GetCurrentSkillFn)GetProcAddress(standard,
-                "?GetCurrentSkill@ISkillMgr@core@@QBEGW4ESkillAlternativeType@2@@Z");
-            g_splashRadius = (SplashRadiusFn)GetProcAddress(standard, "?GetSplashRadius@ISkillMgr@core@@QBEKG@Z");
-            g_findHandler = (FindHandlerFn)GetProcAddress(standard, "?FindHandler@ISkillMgr@core@@QBEPBVISkillHandler@2@G@Z");
-            g_findSkill = (FindSkillFn)GetProcAddress(standard, "?FindSkill@ISkillMgr@core@@QBEPBUSSkillState@2@G@Z");
-            g_attackType = (AttackTypeFn)GetProcAddress(standard,
-                "?GetEquipedItemAttackType@ICharacter@core@@QAE?AW4EAttackType@@PAM@Z");
-            g_meleeRange = (MeleeRangeFn)GetProcAddress(standard,
-                "?stdapi_GetMeleeAttackRange@core@@YAMPBVICharacter@1@0@Z");
-            g_rangedBonus = (RangedBonusFn)GetProcAddress(standard, "?stdapi_GetRangedBonusAttackRange@core@@YAM_K0M@Z");
-            g_skillDescMgr = (SkillDescMgrFn)GetProcAddress(standard, "?Instance@CSkillDescMgr@core@@SAAAV12@XZ");
-            g_skillDescReady = (SkillDescReadyFn)GetProcAddress(standard, "?IsInitialized@CSkillDescMgr@core@@QBE_NXZ");
-            g_findSkillDesc = (FindSkillDescFn)GetProcAddress(standard,
-                "?Find@CSkillDescMgr@core@@QBEPBUSSkillDesc@2@GW4ERaceType@@@Z");
-            g_targetRange = (DescFloatFn)GetProcAddress(standard, "?GetTargetRange@SSkillDesc@core@@QBEMXZ");
-            g_skillType = (DescValueFn)GetProcAddress(standard, "?GetSkillType@SSkillDesc@core@@QBE?AW4ESkillType@2@XZ");
-            g_raceType = (RaceTypeFn)GetProcAddress(standard, "?GetRaceType@IParameter@core@@QBE?AW4ERaceType@@XZ");
-            g_isUsingWand = (IsUsingWandFn)GetProcAddress(standard, "?IsUsingWand@IStateMgr@core@@QAE_NXZ");
-            g_validWeapon = (ValidWeaponFn)GetProcAddress(standard,
-                "?GetCurrentValidWeapon@ICharacter@core@@QBEPAVIItem@2@W4EWeaponParameterType@@@Z");
-            g_itemHasTag = (ItemHasTagFn)GetProcAddress(standard, "?CheckFastStringID@IItem@core@@QBE_NPB_W@Z");
-            g_levelDesc = (LevelDescFn)GetProcAddress(standard,
-                "?GetCurLevelDesc@ISkillHandler@core@@QBEPBUSSkillLevelDesc@2@AAUSSkillContext@2@@Z");
+        // Standard.dll and Skill.dll are loaded by the game some time after Kanan starts, so the
+        // exports may not be there yet: onFrame looks again until they are.
+        resolve();
+    }
+
+    bool SkillRange::resolve() {
+        if (m_isSettled) {
+            return m_isHooked;
         }
 
-        if (auto skillDll = GetModuleHandleA("Skill.dll")) {
-            readRangeExports(skillDll);
-            g_manaFormingSpell = (uintptr_t)GetProcAddress(skillDll,
-                "?_GetCurrentSkillId@CSkillUseItemManaForming@core@@ABEGAAUSSkillContext@2@@Z");
-            g_manaFormingHandler = (uintptr_t)GetProcAddress(skillDll,
-                "?_GetCurrentSkillHandler@CSkillUseItemManaForming@core@@ABEPBVISkillHandler@2@AAUSSkillContext@2@0@Z");
+        auto standard = GetModuleHandleA("Standard.dll");
+        auto skillDll = GetModuleHandleA("Skill.dll");
+
+        if (standard == nullptr || skillDll == nullptr) {
+            if (!m_waitLogged) {
+                m_waitLogged = true;
+                log("[SkillRange] Standard.dll / Skill.dll aren't loaded yet; waiting for them to set up");
+            }
+
+            return false;
         }
+
+        // Both are loaded: from here on a miss is the game's code having moved.
+        m_isSettled = true;
+
+        g_getCurrentSkill = (GetCurrentSkillFn)GetProcAddress(standard,
+            "?GetCurrentSkill@ISkillMgr@core@@QBEGW4ESkillAlternativeType@2@@Z");
+        g_splashRadius = (SplashRadiusFn)GetProcAddress(standard, "?GetSplashRadius@ISkillMgr@core@@QBEKG@Z");
+        g_findHandler = (FindHandlerFn)GetProcAddress(standard, "?FindHandler@ISkillMgr@core@@QBEPBVISkillHandler@2@G@Z");
+        g_findSkill = (FindSkillFn)GetProcAddress(standard, "?FindSkill@ISkillMgr@core@@QBEPBUSSkillState@2@G@Z");
+        g_attackType = (AttackTypeFn)GetProcAddress(standard,
+            "?GetEquipedItemAttackType@ICharacter@core@@QAE?AW4EAttackType@@PAM@Z");
+        g_meleeRange = (MeleeRangeFn)GetProcAddress(standard,
+            "?stdapi_GetMeleeAttackRange@core@@YAMPBVICharacter@1@0@Z");
+        g_rangedBonus = (RangedBonusFn)GetProcAddress(standard, "?stdapi_GetRangedBonusAttackRange@core@@YAM_K0M@Z");
+        g_skillDescMgr = (SkillDescMgrFn)GetProcAddress(standard, "?Instance@CSkillDescMgr@core@@SAAAV12@XZ");
+        g_skillDescReady = (SkillDescReadyFn)GetProcAddress(standard, "?IsInitialized@CSkillDescMgr@core@@QBE_NXZ");
+        g_findSkillDesc = (FindSkillDescFn)GetProcAddress(standard,
+            "?Find@CSkillDescMgr@core@@QBEPBUSSkillDesc@2@GW4ERaceType@@@Z");
+        g_targetRange = (DescFloatFn)GetProcAddress(standard, "?GetTargetRange@SSkillDesc@core@@QBEMXZ");
+        g_skillType = (DescValueFn)GetProcAddress(standard, "?GetSkillType@SSkillDesc@core@@QBE?AW4ESkillType@2@XZ");
+        g_raceType = (RaceTypeFn)GetProcAddress(standard, "?GetRaceType@IParameter@core@@QBE?AW4ERaceType@@XZ");
+        g_isUsingWand = (IsUsingWandFn)GetProcAddress(standard, "?IsUsingWand@IStateMgr@core@@QAE_NXZ");
+        g_validWeapon = (ValidWeaponFn)GetProcAddress(standard,
+            "?GetCurrentValidWeapon@ICharacter@core@@QBEPAVIItem@2@W4EWeaponParameterType@@@Z");
+        g_itemHasTag = (ItemHasTagFn)GetProcAddress(standard, "?CheckFastStringID@IItem@core@@QBE_NPB_W@Z");
+        g_levelDesc = (LevelDescFn)GetProcAddress(standard,
+            "?GetCurLevelDesc@ISkillHandler@core@@QBEPBUSSkillLevelDesc@2@AAUSSkillContext@2@@Z");
+
+        readRangeExports(skillDll);
+        g_manaFormingSpell = (uintptr_t)GetProcAddress(skillDll,
+            "?_GetCurrentSkillId@CSkillUseItemManaForming@core@@ABEGAAUSSkillContext@2@@Z");
+        g_manaFormingHandler = (uintptr_t)GetProcAddress(skillDll,
+            "?_GetCurrentSkillHandler@CSkillUseItemManaForming@core@@ABEPBVISkillHandler@2@AAUSSkillContext@2@0@Z");
 
         if (!isReady()) {
             log("[SkillRange] Missing: skill %d, ranges %d %d %d %d, skill data %d", g_getCurrentSkill != nullptr,
                 g_splashRadius != nullptr, g_attackType != nullptr, g_meleeRange != nullptr, g_rangedBonus != nullptr,
                 g_skillDescMgr != nullptr && g_skillDescReady != nullptr && g_findSkillDesc != nullptr &&
                 g_targetRange != nullptr && g_skillType != nullptr);
-            return;
+            return false;
         }
 
         m_isHooked = ground::addDrawer(this);
 
         log("[SkillRange] %s (%u skill range functions)", m_isHooked ? "Ready" : "Failed to hook the ground drawing",
             (uint32_t)g_rangeExports.size());
+
+        return m_isHooked;
     }
 
     SkillRange::~SkillRange() {
@@ -1160,6 +1185,10 @@ namespace kanan {
 
     void SkillRange::onFrame() {
         ground::onFrame();
+
+        if (!m_isSettled) {
+            resolve();
+        }
 
         // Turned off: the ring's points are given back (they're made again when it's turned on).
         if (!m_isEnabled) {

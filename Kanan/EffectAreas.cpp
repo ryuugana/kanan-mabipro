@@ -218,52 +218,77 @@ namespace kanan {
         m_staysWhereUsed{ false },
         m_delay{ 0 },
         m_speed{ 0.0f },
-        m_isHooked{ false }
+        m_isHooked{ false },
+        m_isSettled{ false },
+        m_waitLogged{ false }
     {
-        if (auto standard = GetModuleHandleA("Standard.dll")) {
-            g_progress = (ProgressFn)GetProcAddress(standard, "?GetProgress@ISkillMgr@core@@QBE?AW4ESkillProgress@2@G@Z");
+        // Standard.dll and Skill.dll are loaded by the game some time after Kanan starts, so the
+        // exports may not be there yet: onFrame looks again until they are.
+        resolve();
+    }
+
+    bool EffectAreas::resolve() {
+        if (m_isSettled) {
+            return m_isHooked;
         }
 
-        if (auto skillDll = GetModuleHandleA("Skill.dll")) {
-            g_iceSpearExplosion = (uintptr_t)GetProcAddress(skillDll,
-                "?GetExplosionRadius@CSkillIceSpear@core@@ABEMAAUSSkillContext@2@@Z");
-            g_shockDuration = (uintptr_t)GetProcAddress(skillDll, "?_GetDuration@CSkillDischarge@core@@ABEKAAUSSkillContext@2@@Z");
-            g_stormInterval = (uintptr_t)GetProcAddress(skillDll,
-                "?GetAttackInterval@CSkillDarkStorm@core@@ABEKAAUSSkillContext@2@@Z");
-            g_stormCount = (uintptr_t)GetProcAddress(skillDll, "?GetAttackCount@CSkillDarkStorm@core@@ABEKAAUSSkillContext@2@@Z");
-            g_stormTime = (uintptr_t)GetProcAddress(skillDll, "?GetAttackTime@CSkillDarkStorm@core@@ABEKAAUSSkillContext@2@@Z");
-            g_spearDelay = (uintptr_t)GetProcAddress(skillDll,
-                "?_GetProcessDelay@CSkillDemigodSpearOfGod@core@@ABEKAAUSSkillContext@2@@Z");
-            g_wingsSpeed = (uintptr_t)GetProcAddress(skillDll,
-                "?_GetAttackSpeed@CSkillDemigodRavenAttack@core@@ABEMAAUSSkillContext@2@@Z");
-            g_wingsWidth = (uintptr_t)GetProcAddress(skillDll,
-                "?_GetDamageOfTimeWidth@CSkillDemigodRavenAttack@core@@ABEMAAUSSkillContext@2@@Z");
+        auto standard = GetModuleHandleA("Standard.dll");
+        auto skillDll = GetModuleHandleA("Skill.dll");
 
-            for (int i = 0; i < targetSkillCount; ++i) {
-                if (targetSkills[i].radiusExport != nullptr) {
-                    g_radiusFunctions[i] = (uintptr_t)GetProcAddress(skillDll, targetSkills[i].radiusExport);
-                }
+        if (standard == nullptr || skillDll == nullptr) {
+            if (!m_waitLogged) {
+                m_waitLogged = true;
+                log("[EffectAreas] Standard.dll / Skill.dll aren't loaded yet; waiting for them to set up");
             }
 
-            g_iceSpearFreeze = (uintptr_t)GetProcAddress(skillDll,
-                "?GetFreezeDuration@CSkillIceSpear@core@@ABEKAAUSSkillContext@2@@Z");
-            g_iceSpearWidth = (uintptr_t)GetProcAddress(skillDll,
-                "?GetAttackWidth@CSkillIceSpear@core@@ABEMAAUSSkillContext@2@@Z");
-            g_hailstormSplash = (uintptr_t)GetProcAddress(skillDll,
-                "?_GetSplashRadius@CSkillBlizzardStrike@core@@ABEKAAUSSkillContext@2@@Z");
-            g_rainCloudRange = (uintptr_t)GetProcAddress(skillDll,
-                "?_GetRange@CSkillCloudMaking@core@@ABEKAAUSSkillContext@2@@Z");
+            return false;
         }
+
+        // Both are loaded: from here on a miss is the game's code having moved.
+        m_isSettled = true;
+
+        g_progress = (ProgressFn)GetProcAddress(standard, "?GetProgress@ISkillMgr@core@@QBE?AW4ESkillProgress@2@G@Z");
+
+        g_iceSpearExplosion = (uintptr_t)GetProcAddress(skillDll,
+            "?GetExplosionRadius@CSkillIceSpear@core@@ABEMAAUSSkillContext@2@@Z");
+        g_shockDuration = (uintptr_t)GetProcAddress(skillDll, "?_GetDuration@CSkillDischarge@core@@ABEKAAUSSkillContext@2@@Z");
+        g_stormInterval = (uintptr_t)GetProcAddress(skillDll,
+            "?GetAttackInterval@CSkillDarkStorm@core@@ABEKAAUSSkillContext@2@@Z");
+        g_stormCount = (uintptr_t)GetProcAddress(skillDll, "?GetAttackCount@CSkillDarkStorm@core@@ABEKAAUSSkillContext@2@@Z");
+        g_stormTime = (uintptr_t)GetProcAddress(skillDll, "?GetAttackTime@CSkillDarkStorm@core@@ABEKAAUSSkillContext@2@@Z");
+        g_spearDelay = (uintptr_t)GetProcAddress(skillDll,
+            "?_GetProcessDelay@CSkillDemigodSpearOfGod@core@@ABEKAAUSSkillContext@2@@Z");
+        g_wingsSpeed = (uintptr_t)GetProcAddress(skillDll,
+            "?_GetAttackSpeed@CSkillDemigodRavenAttack@core@@ABEMAAUSSkillContext@2@@Z");
+        g_wingsWidth = (uintptr_t)GetProcAddress(skillDll,
+            "?_GetDamageOfTimeWidth@CSkillDemigodRavenAttack@core@@ABEMAAUSSkillContext@2@@Z");
+
+        for (int i = 0; i < targetSkillCount; ++i) {
+            if (targetSkills[i].radiusExport != nullptr) {
+                g_radiusFunctions[i] = (uintptr_t)GetProcAddress(skillDll, targetSkills[i].radiusExport);
+            }
+        }
+
+        g_iceSpearFreeze = (uintptr_t)GetProcAddress(skillDll,
+            "?GetFreezeDuration@CSkillIceSpear@core@@ABEKAAUSSkillContext@2@@Z");
+        g_iceSpearWidth = (uintptr_t)GetProcAddress(skillDll,
+            "?GetAttackWidth@CSkillIceSpear@core@@ABEMAAUSSkillContext@2@@Z");
+        g_hailstormSplash = (uintptr_t)GetProcAddress(skillDll,
+            "?_GetSplashRadius@CSkillBlizzardStrike@core@@ABEKAAUSSkillContext@2@@Z");
+        g_rainCloudRange = (uintptr_t)GetProcAddress(skillDll,
+            "?_GetRange@CSkillCloudMaking@core@@ABEKAAUSSkillContext@2@@Z");
 
         if (g_progress == nullptr) {
             log("[EffectAreas] Missing the skill progress function");
-            return;
+            return false;
         }
 
         m_isHooked = ground::addDrawer(this);
 
         log("[EffectAreas] %s (Ice Spear %d, Hailstorm %d)", m_isHooked ? "Ready" : "Failed to hook the ground drawing",
             g_iceSpearExplosion != 0, g_hailstormSplash != 0);
+
+        return m_isHooked;
     }
 
     EffectAreas::~EffectAreas() {
@@ -281,6 +306,10 @@ namespace kanan {
 
     void EffectAreas::onFrame() {
         ground::onFrame();
+
+        if (!m_isSettled) {
+            resolve();
+        }
 
         // Turned off: the areas' points are given back.
         if (!m_isEnabled && (m_aim.skill != 0 || m_used.capacity() != 0 || m_aim.disc.rim.capacity() != 0 ||
