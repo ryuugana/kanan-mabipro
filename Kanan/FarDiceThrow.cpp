@@ -41,25 +41,44 @@ namespace kanan {
         : PatchMod{ "Far Dice Throw", "" },
         m_isEnabled{ false },
         m_isReady{ false },
+        m_isSettled{ false },
         m_patch{}
     {
         log("[FarDiceThrow] Entering constructor...");
 
+        // Skill.dll is loaded by the game some time after Kanan starts, so on some launches the
+        // export isn't there yet while the mods are made: onFrame looks again until it is.
+        resolve();
+        log("[FarDiceThrow] Leaving constructor");
+    }
+
+    // Looks the skill class up in Skill.dll (once it's loaded) and hooks its throw range.
+    bool FarDiceThrow::resolve() {
+        if (m_isReady || m_isSettled) {
+            return m_isReady;
+        }
+
         auto skill = GetModuleHandleA("Skill.dll");
-        auto getSkillUsable = skill != nullptr ? (uintptr_t)GetProcAddress(skill, getSkillUsableName) : 0;
+
+        if (skill == nullptr) {
+            return false;
+        }
+
+        // Skill.dll is loaded: from here on a miss is the game's code having moved.
+        m_isSettled = true;
+
+        auto getSkillUsable = (uintptr_t)GetProcAddress(skill, getSkillUsableName);
 
         if (getSkillUsable == 0) {
             log("[FarDiceThrow] Failed to find core::CSkillDiceThrowing::GetSkillUsable");
-            log("[FarDiceThrow] Leaving constructor");
-            return;
+            return false;
         }
 
         auto site = getSkillUsable + rangeOffset;
 
         if (memcmp((const void*)site, rangeBytes, sizeof(rangeBytes)) != 0) {
             log("[FarDiceThrow] The dice throw code at %p isn't the one expected", site);
-            log("[FarDiceThrow] Leaving constructor");
-            return;
+            return false;
         }
 
         auto rel = (int32_t)((uintptr_t)&hookDiceThrowRange - (site + 5));
@@ -73,7 +92,19 @@ namespace kanan {
         m_isReady = true;
 
         log("[FarDiceThrow] Found the dice throw range at %p", site);
-        log("[FarDiceThrow] Leaving constructor");
+
+        // Enabled in the config before Skill.dll was there: put the patch in now.
+        if (m_isEnabled) {
+            apply();
+        }
+
+        return true;
+    }
+
+    void FarDiceThrow::onFrame() {
+        if (!m_isReady && !m_isSettled) {
+            resolve();
+        }
     }
 
     void FarDiceThrow::apply() {
