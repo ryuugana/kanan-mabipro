@@ -1166,9 +1166,22 @@ namespace kanan {
         if (hPleione != nullptr) {
             g_interfaceMgr = reinterpret_cast<void**>(
                 GetProcAddress(hPleione, "?s_pInstanceBlock@?$TSingleton@VCInterfaceMgr@pleione@@@esl@@0PAEA"));
+
+            // The matching pattern starts at the function entry, so it only matches while the
+            // prologue is untouched. ChatLog hooks this same function from its entry (and is
+            // constructed before this mod), overwriting the first bytes with a jmp. Fall back to
+            // a pattern anchored past the prologue (0x0C in) and step back to the entry.
             if (auto showChatLine = scan("Pleione.dll",
                 "6A 0C B8 ? ? ? ? E8 ? ? ? ? 8B F9 33 DB 38 5F 48 0F 85 ? ? ? ? A1 ? ? ? ? 38 98 89 04 00 00")) {
                 g_showChatLine = reinterpret_cast<ShowChatLineFn>(*showChatLine);
+            }
+            else if (auto body = scan("Pleione.dll",
+                "8B F9 33 DB 38 5F 48 0F 85 ? ? ? ? A1 ? ? ? ? 38 98 89 04 00 00")) {
+                g_showChatLine = reinterpret_cast<ShowChatLineFn>(*body - 0x0C);
+            }
+
+            if (g_showChatLine == nullptr) {
+                log("[ChatTranslator] Couldn't find the chat line function; the translation echo and chat command replies won't show in chat.");
             }
         }
 
