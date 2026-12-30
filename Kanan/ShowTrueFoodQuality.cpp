@@ -42,7 +42,7 @@ namespace kanan {
         log("[ShowTrueFoodQuality] Entering constructor...");
 
         // mov ecx, ebx / call [CStringT::operator+=] / cmp byte ptr [ebp+18h], 0 / je ... / cmp dword ptr [ebp+0Ch], 50h
-        auto address = scan("Pleione.dll", "8B CB FF 15 ? ? ? ? 80 7D 18 00 0F 84 ? ? ? ? 83 7D 0C 50");
+        auto address = scan("Pleione.dll", "8B CB FF 15 ? ? ? ? 80 7D ? 00 0F 84 ? ? ? ? 83 7D ? 50");
         auto esl = GetModuleHandleA("ESL.dll");
         auto appendText = esl ? (uintptr_t)GetProcAddress(esl, "??Y?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@QAEAAV01@PB_W@Z") : 0;
 

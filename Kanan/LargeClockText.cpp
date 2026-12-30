@@ -18,7 +18,7 @@ namespace kanan {
     namespace {
         // 605.0 (CGameClockView::UpdateWindow recompiled: frame +0x50 -> +0x60, call ebx -> IAT calls):
         //   push "{1}:{2} {0} " / call [esl ctor 0x63dae02c] / and [ebp-4], 0 / lea ecx,[ebp+0x60] / call [...]
-        constexpr auto clockPattern = "68 ? ? ? ? FF 15 ? ? ? ? 83 65 FC 00 8D 4D 60 FF 15 ? ? ? ?";
+        constexpr auto clockPattern = "68 ? ? ? ? FF 15 ? ? ? ? 83 65 ? 00 8D 4D ? FF 15 ? ? ? ?";
         constexpr auto originalFormat = L"{1}:{2} {0} ";
     }
 

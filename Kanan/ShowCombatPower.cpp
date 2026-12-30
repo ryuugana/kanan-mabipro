@@ -170,18 +170,18 @@ namespace kanan {
             return;
         }
 
-        // Name tag builder: TEST AL, AL / JZ +1Ah (skip if not an NPC) / LEA EAX, [EBP+8] / PUSH EAX / CALL buildRankPrefix
-        auto caller = scan("Pleione.dll", "84 C0 74 1A 8D 45 08 50 E8 ? ? ? ? 8B 16 83 65 FC 00 50 8B CE FF 52 34");
+        // Name tag builder: TEST AL, AL / JZ (skip if not an NPC) / LEA EAX, [EBP+8] / PUSH EAX / CALL buildRankPrefix
+        auto caller = scan("Pleione.dll", "84 C0 74 ? 8D 45 ? 50 E8 ? ? ? ? 8B 16 83 65 ? 00 50 8B CE FF 52 34");
 
-        // DEC EAX / JNZ +2Ah (no rank) / PUSH L"<mini>BOSS </mini>" / JMP / PUSH L"<mini>AWFUL </mini>" / JMP / PUSH ...
-        auto rank = scan("Pleione.dll", "48 75 2A 68 ? ? ? ? EB 1A 68 ? ? ? ? EB 13 68");
+        // DEC EAX / JNZ (no rank) / PUSH L"<mini>BOSS </mini>" / JMP / PUSH L"<mini>AWFUL </mini>" / JMP / ... x5 ranks
+        auto rank = scan("Pleione.dll", "48 75 ? 68 ? ? ? ? EB ? 68 ? ? ? ? EB ? 68 ? ? ? ? EB ? 68 ? ? ? ? EB ? 68 ? ? ? ? 8D 4D ? FF 15");
 
         // Rebuilt client layout (target in ESI): 3 checks (!IsNPC, IsNamedNPC, vtable[+0x208] self/own pet)
         // followed by LEA ECX, [EBP-10h] / CALL [CStringT::CStringT()].
         auto checksEsi = scan("Pleione.dll",
             "0F 84 ? ? ? ? 8B CE FF 15 ? ? ? ? 84 C0 0F 85 ? ? ? ? "
             "8B 06 8B CE FF 90 08 02 00 00 84 C0 0F 85 ? ? ? ? "
-            "8D 4D F0 FF 15");
+            "8D 4D ? FF 15");
         auto textEsi = scan("Pleione.dll", "68 ? ? ? ? 8D 4D F0 FF 15 ? ? ? ? 6A 01 6A 01 8D 45 EC 50 8B CE");
 
         // Legacy layout (target in EDI): 5 checks (!IsNPC, IsNamedNPC, self, no summonSlave, my pet).

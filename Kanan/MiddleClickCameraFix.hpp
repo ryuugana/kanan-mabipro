@@ -12,8 +12,8 @@ namespace kanan {
     // 1. Stops CGlobalConsole::OnMouseMButtonRepeat, OnMouseMButtonDblClk, OnMouseRButtonRepeat,
     //    and OnMouseRButtonDblClk from calling CWindowMgr::LoseFocus() (which closes open context
     //    menus and defocuses UI windows while holding or double-clicking either button).
-    // 2. Fixes CGlobalConsole::OnMouseRButtonRepeat reading MButton target (0x5ac) instead of
-    //    RButton target (0x5a0).
+    // 2. Fixes CGlobalConsole::OnMouseRButtonRepeat reading the MButton target instead of the
+    //    RButton target (605.0: [state+0x584] -> [state+0x578]).
     // 3. Keeps UI hover active in CGlobalConsole::CheckPickingChange while either middle-click or
     //    right-click is held on the world (leaving left-click drag untouched).
     // 4. Keeps cursor updates active in CGlobalConsole::ControlCursor while either middle-click or

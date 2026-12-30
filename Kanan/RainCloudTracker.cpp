@@ -198,6 +198,10 @@ namespace kanan {
             g_apis.worldBlock = reinterpret_cast<uintptr_t*>(
                 GetProcAddress(pleione, "?s_pInstanceBlock@?$TSingleton@VCWorld@pleione@@@esl@@0PAEA"));
         }
+
+        log("[RainCloudTracker] time %p, findProp %p, centerPos %p, altitude %p, regionId %p, world block %p",
+            g_apis.getGlobalTime, g_apis.findProp, g_apis.getCenterPos,
+            g_apis.getAltitude, g_apis.getRegionId, g_apis.worldBlock);
     }
 
     uint64_t RainCloudTracker::getGlobalTimeSafe() {

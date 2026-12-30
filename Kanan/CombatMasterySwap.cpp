@@ -144,16 +144,16 @@ namespace kanan {
 
         // Combat attack: push 7D00h; lea ecx, [ebp-30h]; call [CMessage::CMessage]; push [ebp+0Ch];
         // lea ecx, [ebp-30h]; push [ebp+8]; mov [ebp-4], ebx; call [CMessage::WriteU64]; mov ecx,[ebp-14h]
-        auto attack = scan("Pleione.dll", "68 00 7D 00 00 8D 4D D0 FF 15 ? ? ? ? FF 75 0C 8D 4D D0 FF 75 08 89 5D FC FF 15 ? ? ? ? 8B 4D EC 8D 45 10");
+        auto attack = scan("Pleione.dll", "68 00 7D 00 00 8D 4D ? FF 15 ? ? ? ? FF 75 0C 8D 4D ? FF 75 08 89 5D ? FF 15 ? ? ? ? 8B 4D ? 8D 45 ?");
         // Received skill cancel: push 6989h
-        auto cancel = scan("Pleione.dll", "68 89 69 00 00 E8 ? ? ? ? 8D 45 08 50 8D 4D");
+        auto cancel = scan("Pleione.dll", "68 89 69 00 00 E8 ? ? ? ? 8D 45 ? 50 8D 4D");
         // core::ISkillMgr::Complete: push 6987h
         auto complete = scan("Standard.dll", "68 87 69 00 00 8D 4D 0C");
         // Received skill use: push 6986h; call; lea ecx, [ebp+8]; call [CMessage::ReadU16];
         // movzx eax, ax; push eax; push edi; mov [ebp-50h], eax; call; ...
-        auto use = scan("Pleione.dll", "68 86 69 00 00 E8 ? ? ? ? 8D 4D 08 FF 15 ? ? ? ? 0F B7 C0 50 57 89 45 B0 E8 ? ? ? ?");
+        auto use = scan("Pleione.dll", "68 86 69 00 00 E8 ? ? ? ? 8D 4D ? FF 15 ? ? ? ? 0F B7 C0 50 57 89 45 ? E8 ? ? ? ?");
         // Received skill prepare: push 6982h; call; lea ecx, [ebp+8]; call [CMessage::ReadU16]; movzx eax, ax; push ebx
-        auto prepare = scan("Pleione.dll", "68 82 69 00 00 E8 ? ? ? ? 8D 4D 08 FF 15 ? ? ? ? 0F B7 F0 53");
+        auto prepare = scan("Pleione.dll", "68 82 69 00 00 E8 ? ? ? ? 8D 4D ? FF 15 ? ? ? ? 0F B7 F0 53");
 
         if (g_messageCtor == 0 || g_messageWriteU16 == 0 || !attack || !cancel || !complete || !use || !prepare) {
             log("[CombatMasterySwap] Failed to find everything needed (message %d, attack %d, cancel %d, complete %d, use %d, prepare %d)",

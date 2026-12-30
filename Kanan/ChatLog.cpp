@@ -33,10 +33,13 @@ namespace kanan {
 	static StringDtorFn g_stringDtor{ nullptr };
 	static StringContentFn g_stringContent{ nullptr };
 
-	// In front of the name: the chat window's add-line function (Pleione.dll) first builds the name
-	// part of a line in a string at [ebp-10h] (the chat type's tag, if any, then the name), then
-	// looks up the name's color from the name itself:
-	//   lea ecx, [ebp-10h] / nop / call CStringT::operator= / cmp dword ptr [ebp+74h], 0 / jne ...
+	// In front of the name: the chat window's add-line code (Pleione.dll) first builds the name
+	// part of a line in a stack string (the chat type's tag, if any, then the name), then looks up
+	// the name's color from the name itself when the caller gave none. On older builds that is the
+	// add-line function itself ([ebp-10h], color [ebp+74h]); 605.0 moved it into the helper the
+	// add-line function calls ([ebp-18h], color [ebp+14h]). The stack offsets are read from the
+	// matched code (see the constructor):
+	//   lea ecx, [ebp-N] / call CStringT::operator= / cmp dword ptr [ebp+C], 0 / jne ...
 	// The cmp/jne is replaced with a jump here, which puts the time in front of that string, so it
 	// comes before the name while the color lookup still sees the name as it is.
 	using StringAssignFn = void*(__thiscall*)(void* str, const wchar_t* text);
@@ -45,6 +48,8 @@ namespace kanan {
 	static uintptr_t g_lineContinue{ 0 };      // after the cmp/jne, when the caller gave no color
 	static uintptr_t g_lineColorGiven{ 0 };    // the jne's target
 	static int32_t g_nameOffset{ 0x10 };       // stack offset of raw name pointer ([ebp+10h] on rebuilt Pleione, [ebp+14h] on older)
+	static int32_t g_colorOffset{ 0x74 };      // stack offset of the colour argument (read from the matched code)
+	static int32_t g_nameLocalOffset{ -0x10 }; // ebp offset of the name-part string (read from the matched code)
 
 	// The line being added: its name as it came (the add-line function's first argument, at
 	// [ebp+14h] where the patch is) and its text, and that name with the time in front, for the chat
@@ -84,12 +89,14 @@ namespace kanan {
 			pushfd
 			mov     eax, g_nameOffset
 			push    dword ptr [ebp + eax]
-			lea     eax, [ebp - 10h]
+			mov     eax, g_nameLocalOffset
+			add     eax, ebp
 			push    eax
 			call    prefixLine
 			popfd
 			popad
-			cmp     dword ptr [ebp + 74h], 0
+			mov     eax, g_colorOffset
+			cmp     dword ptr [ebp + eax], 0
 			jne     given
 			jmp     g_lineContinue
 
@@ -318,14 +325,26 @@ namespace kanan {
 			g_stringAssign = (StringAssignFn)GetProcAddress(esl, "??4?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@QAEAAV01@PB_W@Z");
 		}
 
-		// Matches both rebuilt Pleione.dll (FF 75 10 -> [ebp+10h]) and older builds (FF 75 14 -> [ebp+14h]).
-		auto lineText = scan("Pleione.dll", "8D 4D F0 FF 15 ? ? ? ? 83 7D 74 00 75 11 FF 75 ? 8B 0D ? ? ? ? E8");
+		// The name part of a line is built in a stack string, then the name's colour is looked up
+		// from the name itself when the caller gave none (605.0: inside the chat line's helper, in
+		// the add-line function itself on older builds). The stack offsets of the string, the
+		// colour argument and the name argument are read from the match, so a re-laid-out frame
+		// only needs the pattern to hit:
+		//   lea ecx, [ebp-18h] / call [CStringT::operator=] / cmp dword ptr [ebp+14h], 0 / jne +11h /
+		//   push dword ptr [ebp+8] / mov ecx, [CWindowMgr instance] / call <colour lookup>
+		auto lineText = scan("Pleione.dll", "8D 4D ? FF 15 ? ? ? ? 83 7D ? 00 75 11 FF 75 ? 8B 0D ? ? ? ? E8");
+
+		if (!lineText) {
+			log("[ChatLog] Couldn't find the chat window's line text code; the time goes in front of messages instead");
+		}
 
 		if (lineText && g_stringContent != nullptr && g_stringAssign != nullptr) {
-			auto at = *lineText + 9;    // the cmp dword ptr [ebp+74h], 0 (4 bytes) and jne (2 bytes)
+			auto at = *lineText + 9;    // the cmp dword ptr [ebp+..], 0 (4 bytes) and jne (2 bytes)
 			g_lineContinue = at + 6;
-			g_lineColorGiven = at + 6 + 0x11;
+			g_lineColorGiven = at + 6 + *(int8_t*)(*lineText + 14);
 			g_nameOffset = *(int8_t*)(*lineText + 17);
+			g_colorOffset = *(int8_t*)(*lineText + 11);
+			g_nameLocalOffset = *(int8_t*)(*lineText + 2);
 
 			auto rel = (int32_t)((uintptr_t)&hookLineText - (at + 5));
 
@@ -346,7 +365,16 @@ namespace kanan {
 		// The chat window function is hooked even when the line text patch is in place: the Kanan
 		// chat log gets its lines from it.
 
-		auto chatLine = scan("Pleione.dll", "6A 0C B8 ? ? ? ? E8 ? ? ? ? 8B F9 33 DB 38 5F 48 0F 85 ? ? ? ? A1 ? ? ? ? 38 98 89 04 00 00");
+		// The entry pattern only matches while the prologue is untouched: another mod's hook on
+		// this function covers the first bytes with a jmp at runtime. Fall back to the body
+		// (0x0C past the push-frame / seh-prolog entry) and step back to the entry.
+		auto chatLine = scan("Pleione.dll", "6A 0C B8 ? ? ? ? E8 ? ? ? ? 8B F9 33 DB 38 5F 48 0F 85 ? ? ? ? A1 ? ? ? ? 38 98 ? ? 00 00");
+
+		if (!chatLine) {
+			if (auto body = scan("Pleione.dll", "8B F9 33 DB 38 5F 48 0F 85 ? ? ? ? A1 ? ? ? ? 38 98 ? ? 00 00")) {
+				chatLine = *body - 0x0C;
+			}
+		}
 
 		if (g_stringCtor == nullptr || g_stringDtor == nullptr || g_stringContent == nullptr || !chatLine) {
 			log("[ChatLog] Failed to find the chat window function; Add Time to Chat won't work");
@@ -376,9 +404,9 @@ namespace kanan {
 
 	// The chat log window's add-line (CChatLogView) and the chat's history add-line (CMainChatView).
 	void ChatLog::hookLogWindow() {
-		auto logLine = scan("Pleione.dll", "55 8B EC 56 57 8B 7D 18 57 8B F1 E8 ? ? ? ? 59 84 C0 74 ? FF 75 1C 8B 8C BE 48 01 00 00");
-		auto historyLine = scan("Pleione.dll", "6A 10 B8 ? ? ? ? E8 ? ? ? ? 8B F9 8D 4D E4 E8 ? ? ? ? FF 75 08 8B 35 ? ? ? ? "
-			"83 65 FC 00 8D 4D E4 FF D6 FF 75 0C 8D 4D E8 FF D6 FF 75 10 8D 4D EC FF D6 8B 45 14 89 45 F0 8B 45 18 8D B4 C7 98 01 00 00");
+		auto logLine = scan("Pleione.dll", "55 8B EC 56 57 8B 7D ? 57 8B F1 E8 ? ? ? ? 59 84 C0 74 ? FF 75 1C 8B 8C BE ? ? ? ?");
+		auto historyLine = scan("Pleione.dll", "6A 10 B8 ? ? ? ? E8 ? ? ? ? 8B F9 8D 4D ? E8 ? ? ? ? FF 75 08 8B 35 ? ? ? ? "
+			"83 65 FC 00 8D 4D ? FF D6 FF 75 0C 8D 4D ? FF D6 FF 75 10 8D 4D ? FF D6 8B 45 14 89 45 F0 8B 45 18 8D B4 C7 ? ? 00 00");
 
 		if (!logLine || !historyLine || g_stringCtor == nullptr || g_stringDtor == nullptr) {
 			log("[ChatLog] Couldn't find the chat log window's lines; it won't show the time");

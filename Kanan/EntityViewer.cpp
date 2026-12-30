@@ -671,6 +671,7 @@ namespace kanan {
 		if (characterCount != m_loggedCharacters || propCount != m_loggedProps) {
 			m_loggedCharacters = characterCount;
 			m_loggedProps = propCount;
+			log("[EntityViewer] %d characters, %d props", characterCount, propCount);
 		}
 
 		std::lock_guard<std::mutex> lock(entitiesMutex);

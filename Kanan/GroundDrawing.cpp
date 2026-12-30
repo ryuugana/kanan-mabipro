@@ -25,8 +25,9 @@ namespace ground {
     constexpr WORD findCharacterOrdinal = 12859;
     constexpr uintptr_t interfaceMgrMyId = 0xC0;
     // The terrain the world hands the scene: CWorld +0xC, then +0xF0 (pleione::ITerrain, an
-    // interface of pleione::CGameTerrain; the 604.0 client moved it there from +0x108). Its virtual
-    // at +4 is the ground height at x, z, as characters are put on the ground with.
+    // interface of pleione::CGameTerrain; the 604.0 client moved it there from +0x108, and 605.0
+    // still has it there: CGameTerrain's RTTI complete object locator for this vtable says +0xF0).
+    // Its virtual at +4 is the ground height at x, z, as characters are put on the ground with.
     constexpr uintptr_t worldTerrain = 0xC;
     constexpr uintptr_t terrainInterface = 0xF0;
     // The game's character manager (Pleione) keeps every character in a hash map at +0x24, whose
@@ -43,8 +44,10 @@ namespace ground {
         0x83, 0xC1, 0x24 };
 
     // pleione::CWorld::GetScene (Pleione, __thiscall on the world).
-    // 605.0: CWorld::GetScene tail-jumps through vtable slot +0x50 (was +0x58).
-    constexpr auto getScenePattern = "80 79 09 00 74 ? A1 ? ? ? ? 8B 08 8B 01 FF 60 50 33 C0 C3 80 79 09 00";
+    // 605.0: CWorld::GetScene tail-jumps through vtable slot +0x50 (was +0x58). The slot byte is
+    // wildcarded: the game reads it from its own vtable at run time, so whatever slot it moves to
+    // still calls the scene (the instruction itself is the anchor).
+    constexpr auto getScenePattern = "80 79 09 00 74 ? A1 ? ? ? ? 8B 08 8B 01 FF 60 ? 33 C0 C3 80 79 09 00";
 
     // How far above the ground discs are drawn.
     constexpr float lift = 4.0f;
@@ -108,6 +111,7 @@ namespace ground {
 
     static bool g_isInitialized{ false };
     static bool g_isReady{ false };
+    static bool g_waitLogged{ false };
     static FindCharacterFn g_findCharacter{ nullptr };
     static CommonApiFn g_commonApi{ nullptr };
     static uintptr_t* g_interfaceMgr{ nullptr };
@@ -155,37 +159,49 @@ namespace ground {
             return g_isReady;
         }
 
+        // The game loads these three around the time Kanan starts. Until all are there nothing is
+        // looked up and the next call tries again (Weapon Range and Hurtboxes ask from their
+        // constructors, before anything has had a chance to retry); a miss after they are loaded is
+        // final.
+        auto standard = GetModuleHandleA("Standard.dll");
+        auto renderer = GetModuleHandleA("Renderer2.dll");
+        auto pleione = GetModuleHandleA("Pleione.dll");
+
+        if (standard == nullptr || renderer == nullptr || pleione == nullptr) {
+            if (!g_waitLogged) {
+                g_waitLogged = true;
+                log("[Ground] Waiting for the game's libraries (Standard.dll %d, Renderer2.dll %d, Pleione.dll %d)",
+                    standard != nullptr, renderer != nullptr, pleione != nullptr);
+            }
+
+            return false;
+        }
+
         g_isInitialized = true;
 
-        if (auto standard = GetModuleHandleA("Standard.dll")) {
-            g_meleeRange = (MeleeRangeFn)GetProcAddress(standard, "?stdapi_GetMeleeAttackRange@core@@YAMPBVICharacter@1@0@Z");
-            g_isStatusDead = (IsStatusDeadFn)GetProcAddress(standard, "?IsStatusDead@IParameter@core@@QBE_NXZ");
-            g_aimingTarget = (TargetFn)GetProcAddress(standard, "?GetAimingTarget@ICharacter@core@@QAE_KXZ");
-            g_engagingTarget = (TargetFn)GetProcAddress(standard, "?GetEngagingTarget@ICharacter@core@@QAE_KXZ");
-            g_isHittableEnemy = (HittableFn)GetProcAddress(standard, "?IsHittableEnemy@ICharacter@core@@QAE_N_K@Z");
-            g_commonApi = (CommonApiFn)GetProcAddress(standard, "?CommonAPI@CStandardAPIMgr@core@@QBEABVICommonAPI@2@XZ");
+        g_meleeRange = (MeleeRangeFn)GetProcAddress(standard, "?stdapi_GetMeleeAttackRange@core@@YAMPBVICharacter@1@0@Z");
+        g_isStatusDead = (IsStatusDeadFn)GetProcAddress(standard, "?IsStatusDead@IParameter@core@@QBE_NXZ");
+        g_aimingTarget = (TargetFn)GetProcAddress(standard, "?GetAimingTarget@ICharacter@core@@QAE_KXZ");
+        g_engagingTarget = (TargetFn)GetProcAddress(standard, "?GetEngagingTarget@ICharacter@core@@QAE_KXZ");
+        g_isHittableEnemy = (HittableFn)GetProcAddress(standard, "?IsHittableEnemy@ICharacter@core@@QAE_N_K@Z");
+        g_commonApi = (CommonApiFn)GetProcAddress(standard, "?CommonAPI@CStandardAPIMgr@core@@QBEABVICommonAPI@2@XZ");
 
-            // It starts by loading the API manager (mov ecx, imm32); anything else isn't it.
-            auto find = (uint8_t*)GetProcAddress(standard, MAKEINTRESOURCEA(findCharacterOrdinal));
+        // It starts by loading the API manager (mov ecx, imm32); anything else isn't it.
+        auto find = (uint8_t*)GetProcAddress(standard, MAKEINTRESOURCEA(findCharacterOrdinal));
 
-            if (find != nullptr && find[0] == 0xB9) {
-                g_findCharacter = (FindCharacterFn)find;
-            }
+        if (find != nullptr && find[0] == 0xB9) {
+            g_findCharacter = (FindCharacterFn)find;
         }
 
-        if (auto renderer = GetModuleHandleA("Renderer2.dll")) {
-            g_sceneCamera = (SceneCameraFn)GetProcAddress(renderer, "?Camera@CScene@pleione@@QAEAAVcamera@2@XZ");
-            g_viewProjection = (ViewProjectionFn)GetProcAddress(renderer,
-                "?GetD3DViewProjectionMatrix@camera@pleione@@QBEABV?$_matrix4@MV?$matrix4_operator@M@esl@@@esl@@XZ");
-            g_frameworkPosition = (FrameworkPositionFn)GetProcAddress(renderer,
-                "?GetPosition@CFramework@pleione@@UBE?BV?$_vector@U?$__vector4@M@esl@@@esl@@XZ");
-        }
+        g_sceneCamera = (SceneCameraFn)GetProcAddress(renderer, "?Camera@CScene@pleione@@QAEAAVcamera@2@XZ");
+        g_viewProjection = (ViewProjectionFn)GetProcAddress(renderer,
+            "?GetD3DViewProjectionMatrix@camera@pleione@@QBEABV?$_matrix4@MV?$matrix4_operator@M@esl@@@esl@@XZ");
+        g_frameworkPosition = (FrameworkPositionFn)GetProcAddress(renderer,
+            "?GetPosition@CFramework@pleione@@UBE?BV?$_vector@U?$__vector4@M@esl@@@esl@@XZ");
 
-        if (auto pleione = GetModuleHandleA("Pleione.dll")) {
-            g_interfaceMgr = (uintptr_t*)GetProcAddress(pleione,
-                "?s_pInstanceBlock@?$TSingleton@VCInterfaceMgr@pleione@@@esl@@0PAEA");
-            g_world = (void**)GetProcAddress(pleione, "?s_pInstanceBlock@?$TSingleton@VCWorld@pleione@@@esl@@0PAEA");
-        }
+        g_interfaceMgr = (uintptr_t*)GetProcAddress(pleione,
+            "?s_pInstanceBlock@?$TSingleton@VCInterfaceMgr@pleione@@@esl@@0PAEA");
+        g_world = (void**)GetProcAddress(pleione, "?s_pInstanceBlock@?$TSingleton@VCWorld@pleione@@@esl@@0PAEA");
 
         g_getScene = (GetSceneFn)scan("Pleione.dll", getScenePattern).value_or(0);
 
@@ -199,6 +215,12 @@ namespace ground {
                 g_findCharacter != nullptr, g_commonApi != nullptr, g_interfaceMgr != nullptr && g_world != nullptr,
                 g_meleeRange != nullptr, g_isStatusDead != nullptr, g_getScene != nullptr,
                 g_sceneCamera != nullptr, g_viewProjection != nullptr, g_frameworkPosition != nullptr);
+        }
+
+        // Optional: what's missing here only turns those lookups off.
+        if (g_aimingTarget == nullptr || g_engagingTarget == nullptr || g_isHittableEnemy == nullptr) {
+            log("[Ground] Optional exports missing: aim %d, engage %d, hittable %d",
+                g_aimingTarget != nullptr, g_engagingTarget != nullptr, g_isHittableEnemy != nullptr);
         }
 
         return g_isReady;
@@ -492,12 +514,59 @@ namespace ground {
         return readCharacters(g_characterMgr, out, max);
     }
 
+    // The terrain interface is only trusted when its vtable's RTTI says it is CGameTerrain's ITerrain
+    // subobject at terrainInterface: the complete object locator before the vtable holds the
+    // interface's offset in the complete object at +4 and the type descriptor (its name at +8) at
+    // +0xC. If an update moves the interface again, this catches it and the log says so, instead of
+    // calling the height virtual on whatever sits there now.
+    static constexpr char terrainTypeName[] = ".?AVCGameTerrain@pleione@@";
+
+    static bool terrainLooksValid(void* terrain) {
+        __try {
+            auto vtable = *(uintptr_t**)terrain;
+            auto locator = vtable != nullptr ? vtable[-1] : 0;
+
+            if (locator == 0 || *(uint32_t*)(locator + 4) != terrainInterface) {
+                return false;
+            }
+
+            auto type = *(uintptr_t*)(locator + 12);
+            auto name = type != 0 ? (const char*)(type + 8) : nullptr;
+
+            return name != nullptr && strncmp(name, terrainTypeName, sizeof(terrainTypeName) - 1) == 0;
+        }
+        __except (EXCEPTION_EXECUTE_HANDLER) {
+            return false;
+        }
+    }
+
     static void* terrainOf() {
         __try {
             auto world = (uintptr_t)*g_world;
             auto terrain = world != 0 ? *(uintptr_t*)(world + worldTerrain) : 0;
+            auto iface = terrain != 0 ? (void*)(terrain + terrainInterface) : nullptr;
 
-            return terrain != 0 ? (void*)(terrain + terrainInterface) : nullptr;
+            if (iface != nullptr) {
+                // Not set up yet (a map still loading): quietly nothing this time.
+                if (*(uintptr_t**)iface == nullptr) {
+                    return nullptr;
+                }
+
+                if (!terrainLooksValid(iface)) {
+                    static uintptr_t s_badTerrain{ 0 };
+
+                    if (s_badTerrain != terrain) {
+                        s_badTerrain = terrain;
+                        log("[Ground] The terrain at +0x%X isn't pleione::CGameTerrain's ITerrain (its vtable's "
+                            "RTTI says otherwise); shapes stay flat until the terrain changes",
+                            (uint32_t)terrainInterface);
+                    }
+
+                    return nullptr;
+                }
+            }
+
+            return iface;
         }
         __except (EXCEPTION_EXECUTE_HANDLER) {
             return nullptr;

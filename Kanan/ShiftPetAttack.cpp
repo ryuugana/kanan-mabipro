@@ -22,11 +22,11 @@ namespace kanan {
     // - clicking a character (this, target low, target high, flag);
     // - the cursor for what's under the mouse (this, pick), which returns the cursor type;
     // - attacking a target (this, target), whose Shift check sends the pet when one is out.
-    constexpr auto useSkillOnPattern = "6A ? B8 ? ? ? ? E8 ? ? ? ? 8B F9 89 7D F0 E8 ? ? ? ? 8B F0 85 F6 0F 84 ? ? ? ? 8B 06 6A FF 8B CE FF 50 60";
+    constexpr auto useSkillOnPattern = "6A ? B8 ? ? ? ? E8 ? ? ? ? 8B F9 89 7D ? E8 ? ? ? ? 8B F0 85 F6 0F 84 ? ? ? ? 8B 06 6A FF 8B CE FF 50 60";
     constexpr auto clickCharacterPattern = "6A ? B8 ? ? ? ? E8 ? ? ? ? 8B F9 E8 ? ? ? ? 8B F0 85 F6 0F 84 ? ? ? ? 8B CF E8";
-    constexpr auto cursorForPattern = "6A 5C B8 ? ? ? ? E8 ? ? ? ? 8B D9 89 5D E8 E8 ? ? ? ? 8B F0 85 F6 0F 84";
+    constexpr auto cursorForPattern = "6A ? B8 ? ? ? ? E8 ? ? ? ? 8B D9 89 5D ? E8 ? ? ? ? 8B F0 85 F6 0F 84";
     constexpr auto attackTargetPattern =
-        "6A ? B8 ? ? ? ? E8 ? ? ? ? 8B F9 E8 ? ? ? ? 8B D8 85 DB 0F 84 ? ? ? ? 8B 8B 90 00 00 00 68 03 5A 00 00";
+        "6A ? B8 ? ? ? ? E8 ? ? ? ? 8B F9 E8 ? ? ? ? 8B D8 85 DB 0F 84 ? ? ? ? 8B 8B ? ? ? ? 68 03 5A 00 00";
     // Where the attack handler calls the controller's character getter.
     constexpr uintptr_t attackTargetGetCharacterCall = 0xE;
 
@@ -209,7 +209,9 @@ namespace kanan {
         }
 
         if (!isReady()) {
-            log("[ShiftPetAttack] Failed to find the game's functions");
+            log("[ShiftPetAttack] Failed to find the game's functions (attack %d, character %d, skill %d, pet %d, hittable %d, key %d, console %d)",
+                g_attackTarget != nullptr, g_getCharacter != nullptr, g_getCurrentSkill != nullptr,
+                g_getPetCharacter != nullptr, g_isHittableEnemy != nullptr, g_getKeyState != nullptr, g_console != nullptr);
             return;
         }
 

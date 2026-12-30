@@ -19,16 +19,17 @@ namespace kanan {
 
     namespace {
         // Pleione pocket rendering & refresh functions (found by AOB so client rebuilds don't break them).
+        // 605.0: EH frame 60h, ecx spilled to [ebp-10h] instead of ebx, pocket record is [eax+ecx].
         constexpr const char* kBodyRenderPattern =
-            "6A 5C B8 ? ? ? ? E8 ? ? ? ? 8B D9 8B 45 08 FF 75 08 6B C0 2C 83 65 FC 00 8D 3C 18";
+            "6A ? B8 ? ? ? ? E8 ? ? ? ? 89 4D ? 8B 45 08 FF 75 08 6B C0 2C 33 DB 89 5D ? 8D 3C 08 E8";
         constexpr const char* kClothingRenderPattern =
-            "6A 58 B8 ? ? ? ? E8 ? ? ? ? 8B D9 89 5D F0 83 65 EC 00 FF 75 08 C7 45 FC 01 00 00 00";
+            "6A ? B8 ? ? ? ? E8 ? ? ? ? 8B D9 89 5D ? 83 65 ? 00 FF 75 08 C7 45 ? 01 00 00 00";
         // "this pocket is now empty": detaches the pocket's part and clears its built flag.
         constexpr const char* kClearPocketPattern =
-            "55 8B EC 51 53 56 57 8B D9 E8 ? ? ? ? 8B F0 85 F6 0F 84 ? ? ? ? 8B 7D 08 83 FF 07";
+            "55 8B EC 51 53 56 57 8B D9 E8 ? ? ? ? 8B F0 85 F6 0F 84 ? ? ? ? 8B 7D ? 83 FF 07";
         // Rebuilds pockets 0x0-0x10 from the equipment info the client already has.
         constexpr const char* kRebuildPocketsPattern =
-            "6A 08 B8 ? ? ? ? E8 ? ? ? ? 8B D9 8B 35 ? ? ? ? 33 FF 51 8B CC 89 65 F0 FF D6 83 65 FC 00 51 8B CC 89 65 EC FF D6";
+            "6A ? B8 ? ? ? ? E8 ? ? ? ? 8B D9 8B 35 ? ? ? ? 33 FF 51 8B CC 89 65 ? FF D6 83 65 ? 00 51 8B CC 89 65 ? FF D6";
 
         uintptr_t g_bodyRenderAddr{ 0 };
         uintptr_t g_clothingRenderAddr{ 0 };

@@ -21,11 +21,11 @@ namespace kanan {
         // 605.0: SEH frame 6A 38 -> 6A 40 and the lea ecx,[ebp-44h] + ordinal call after mov esi,ecx is gone.
         constexpr auto menuBuildPattern =
             "6A ? B8 ? ? ? ? E8 ? ? ? ? 8B F1 8B 0D ? ? ? ? 68 10 00 00 80 "
-            "E8 ? ? ? ? 85 C0 74 07 8B 10 8B C8 FF 52 04 8B 55 14 8B 0A 33 C0";
+            "E8 ? ? ? ? 85 C0 74 07 8B 10 8B C8 FF 52 04 8B 55 ? 8B 0A 33 C0";
         // pleione::CCharacterPopUp command dispatcher (this, item id): switch on the id.
         constexpr auto dispatchPattern =
             "8B 44 24 04 83 F8 7E 0F 87 ? ? ? ? 0F 84 ? ? ? ? 83 F8 71 0F 87 ? ? ? ? 0F 84 ? ? ? ? "
-            "83 F8 6A 0F 87 ? ? ? ? 0F 84 ? ? ? ? 48 74 7A 83 E8 63";
+            "83 F8 6A 0F 87 ? ? ? ? 0F 84 ? ? ? ? 48 74 ? 83 E8 63";
         // Copies a menu description into a fresh 0x14-byte list node. (The E8 displacement picks
         // this copy over an identical-looking one that copies a different description type.)
         constexpr auto allocNodePattern =

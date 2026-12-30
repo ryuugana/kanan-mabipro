@@ -48,7 +48,7 @@ namespace kanan {
         m_enabled{ false }
     {
         // mov eax, [ebp+18h]; mov ecx, [eax]; mov [esi+1Ch], ecx; mov ecx, [eax+4]; mov [esi+20h], ecx
-        auto address = scan("Pleione.dll", "8B 45 18 8B 08 89 4E 1C 8B 48 04 89 4E 20");
+        auto address = scan("Pleione.dll", "8B 45 18 8B 08 89 4E ? 8B 48 04 89 4E ?");
 
         if (address) {
             log("[DisableFlashyDyes] Found address %p", *address);

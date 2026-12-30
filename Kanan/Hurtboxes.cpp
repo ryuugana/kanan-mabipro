@@ -93,17 +93,48 @@ namespace kanan {
         m_crossOver{ false },
         m_shown{},
         m_frame{ 0 },
-        m_isHooked{ false }
+        m_isHooked{ false },
+        m_isSettled{ false },
+        m_waitLogged{ false }
     {
-        if (auto standard = GetModuleHandleA("Standard.dll")) {
-            g_isNpc = (CharacterCheckFn)GetProcAddress(standard, "?IsNPC@ICharacter@core@@QBE_NXZ");
-            g_isGoodNpc = (CharacterCheckFn)GetProcAddress(standard, "?IsGoodNPC@ICharacter@core@@QBE_NXZ");
-            g_relationWith = (RelationFn)GetProcAddress(standard, "?GetRelationWith@ICharacter@core@@QAE?AW4ECRelation@@_K@Z");
+        // Standard.dll is loaded by the game some time after Kanan starts, so the exports may not be
+        // there yet: onFrame looks again until it is.
+        resolve();
+    }
+
+    bool Hurtboxes::resolve() {
+        if (m_isSettled) {
+            return m_isHooked;
+        }
+
+        auto standard = GetModuleHandleA("Standard.dll");
+
+        if (standard == nullptr) {
+            if (!m_waitLogged) {
+                m_waitLogged = true;
+                log("[Hurtboxes] Standard.dll isn't loaded yet; waiting for it to set up");
+            }
+
+            return false;
+        }
+
+        // Loaded: from here on a miss is the game's code having moved.
+        m_isSettled = true;
+
+        g_isNpc = (CharacterCheckFn)GetProcAddress(standard, "?IsNPC@ICharacter@core@@QBE_NXZ");
+        g_isGoodNpc = (CharacterCheckFn)GetProcAddress(standard, "?IsGoodNPC@ICharacter@core@@QBE_NXZ");
+        g_relationWith = (RelationFn)GetProcAddress(standard, "?GetRelationWith@ICharacter@core@@QAE?AW4ECRelation@@_K@Z");
+
+        if (g_isNpc == nullptr || g_isGoodNpc == nullptr || g_relationWith == nullptr) {
+            log("[Hurtboxes] Optional exports missing: IsNPC %d, IsGoodNPC %d, GetRelationWith %d",
+                g_isNpc != nullptr, g_isGoodNpc != nullptr, g_relationWith != nullptr);
         }
 
         m_isHooked = ground::addDrawer(this);
 
         log("[Hurtboxes] %s", m_isHooked ? "Ready" : "Failed to hook the ground drawing");
+
+        return m_isHooked;
     }
 
     Hurtboxes::~Hurtboxes() {
@@ -114,6 +145,11 @@ namespace kanan {
 
     void Hurtboxes::onFrame() {
         ground::onFrame();
+
+        if (!m_isSettled) {
+            resolve();
+        }
+
         ++m_frame;
 
         auto isShowing = m_isHooked && m_isEnabled;

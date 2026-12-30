@@ -130,8 +130,11 @@ namespace kanan {
         g_getMoongateSequence = (GetMoongateSequenceFn)GetProcAddress(standard,
             "?GetMoongateSequence@CGateMgr@core@@QBEPAV?$vector@V?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@V?$allocator@V?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@@stlpx_std@@@stlpx_std@@XZ");
 
-        log("[MabiTrackers] World %p, weather manager vtable %p, FindWeatherTable %p, GetGlobalTime %p, gate manager %p",
-            g_worldBlock, g_weatherMgrVtable, g_findTable, g_getGlobalTime, g_gateMgr);
+        log("[MabiTrackers] World %p, weather manager vtable %p, FindWeatherTable %p, GetGlobalTime %p, gate manager %p, "
+            "RegionGroupID %p, MoongateSequence %p, strings %p/%p/%p",
+            g_worldBlock, g_weatherMgrVtable, g_findTable, g_getGlobalTime, g_gateMgr,
+            g_getRegionGroupId, g_getMoongateSequence,
+            g_stringCtor, g_stringDtor, g_stringContent);
     }
 
     static bool hasExports() {

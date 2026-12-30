@@ -28,7 +28,7 @@ namespace kanan {
     // that trail (explored stays at alpha FFh) while the whole map becomes visible.
     //
     static constexpr auto g_fogPattern =
-        "80 B8 ? 00 00 00 00 75 06 C6 43 03 00 EB 0E";  // 605.0: fog flag offset +0B4h -> +0A4h
+        "80 B8 ? ? ? ? 00 75 ? C6 43 ? 00 EB ?";  // 605.0: fog flag offset +0B4h -> +0A4h
 
     // From the start of the pattern to the alpha byte of the unexplored pixel's MOV.
     static constexpr auto g_alphaOffset = 0x0C;

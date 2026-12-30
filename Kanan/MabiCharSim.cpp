@@ -82,16 +82,19 @@ namespace kanan {
 
         PleioneFns g_pleioneFns{};
 
-        // SetEyeColor and SetSkinColor share an identical 157-byte body except for the
-        // pushed property name ("e" vs "skin") and final field store ([ebx+0x40] vs [ebx+0x41]).
-        // Scan their unique tails and walk backward to the EH prolog ("6A 08 B8 .. E8 .. 8B D9").
+        // SetEyeColor and SetSkinColor share an identical body except for the pushed property
+        // name ("e" vs "skin") and the final field store ([esi+0x34] vs [esi+0x35] in 605; the
+        // render-entry fields moved 0x40/0x41 -> 0x34/0x35). Scan their unique tails and walk
+        // backward to the EH prolog ("6A <frame> B8 .. E8 .. 8B D9|8B F1").
         uintptr_t findColorSetterPrologue(uintptr_t tailAddr) {
-            if (tailAddr < 0xC0) return 0;
+            if (tailAddr < 0x140) return 0;
             const auto* base = reinterpret_cast<const uint8_t*>(tailAddr);
-            for (int back = 0x80; back <= 0xC0; ++back) {
+            // "6A <frame> B8 <handler> E8 <__EH_prolog3> 8B D9|8B F1" (the frame size and the
+            // this-register vary between builds: 6A 08 / 8B D9 in 604, 6A 04 / 8B F1 in 605).
+            for (int back = 0x40; back <= 0x140; ++back) {
                 const uint8_t* p = base - back;
-                if (p[0] == 0x6A && p[1] == 0x08 && p[2] == 0xB8 &&
-                    p[7] == 0xE8 && p[12] == 0x8B && p[13] == 0xD9) {
+                if (p[0] == 0x6A && p[2] == 0xB8 &&
+                    p[7] == 0xE8 && p[12] == 0x8B && (p[13] == 0xD9 || p[13] == 0xF1)) {
                     return tailAddr - static_cast<uintptr_t>(back);
                 }
             }
@@ -109,33 +112,33 @@ namespace kanan {
             g_pleioneFns.getMotionPath          = opt(scan("Pleione.dll", "55 8B EC 51 FF 75 18 8B 4D 0C FF 75 14 83 65 FC 00 FF 75 10 E8 ? ? ? ? 8B 4D 0C 48 F7 D8 1A C0 FE C0"));
             if (!g_pleioneFns.getMotionPath)
                 g_pleioneFns.getMotionPath      = opt(scan("Pleione.dll", "55 8B EC 51 8B 4D 0C 83 65 FC 00 E8"));
-            g_pleioneFns.getStandingMotion      = opt(scan("Pleione.dll", "6A 18 B8 ? ? ? ? E8 ? ? ? ? 8B F9 33 DB 8D 4D E8 89 5D EC FF 15 ? ? ? ? 8B 47 40 8B 88 88 00 00 00"));
+            g_pleioneFns.getStandingMotion      = opt(scan("Pleione.dll", "6A ? B8 ? ? ? ? E8 ? ? ? ? 8B F9 33 DB 8D 4D E8 89 5D EC FF 15 ? ? ? ? 8B 47 40 8B 88 88 00 00 00"));
             if (!g_pleioneFns.getStandingMotion)
                 g_pleioneFns.getStandingMotion  = opt(scan("Pleione.dll", "6A 10 B8 ? ? ? ? E8 ? ? ? ? 8B F1 33 FF 89 7D EC 8B 4E 40 FF 15"));
-            g_pleioneFns.prepareDefaultMotion   = opt(scan("Pleione.dll", "6A 04 B8 ? ? ? ? E8 ? ? ? ? 8B F1 E8 ? ? ? ? 84 C0 0F 84 ? ? ? ? 8B 06 8B CE FF 90 94 00 00 00 83 F8 15"));
-            g_pleioneFns.getItemMeshName        = opt(scan("Pleione.dll", "6A 14 B8 ? ? ? ? E8 ? ? ? ? 83 65 EC 00 8B 35"));
+            g_pleioneFns.prepareDefaultMotion   = opt(scan("Pleione.dll", "6A ? B8 ? ? ? ? E8 ? ? ? ? 8B F1 E8 ? ? ? ? 84 C0 0F 84 ? ? ? ? 8B 06 8B CE FF 90 94 00 00 00 83 F8 15"));
+            g_pleioneFns.getItemMeshName        = opt(scan("Pleione.dll", "6A 1C B8 ? ? ? ? E8 ? ? ? ? 83 65 F0 00 8B 35"));
             g_pleioneFns.detachAllPockets       = opt(scan("Pleione.dll", "56 57 8B F9 33 F6 56 8B CF E8 ? ? ? ? 46 83 FE 11 72 F2"));
-            g_pleioneFns.updateWeaponSlots      = opt(scan("Pleione.dll", "6A 28 B8 ? ? ? ? E8 ? ? ? ? 8B F1 89 75 E4 8B 46 04"));
+            g_pleioneFns.updateWeaponSlots      = opt(scan("Pleione.dll", "6A ? B8 ? ? ? ? E8 ? ? ? ? 8B F1 89 75 E4 8B 46 04"));
             if (!g_pleioneFns.updateWeaponSlots)
                 g_pleioneFns.updateWeaponSlots  = opt(scan("Pleione.dll", "6A 2C B8 ? ? ? ? E8 ? ? ? ? 8B F1 89 75 E8 8B 46 04"));
-            g_pleioneFns.rebuildPockets         = opt(scan("Pleione.dll", "6A 08 B8 ? ? ? ? E8 ? ? ? ? 8B D9 8B 35 ? ? ? ? 33 FF 51 8B"));
-            g_pleioneFns.setWeaponSet           = opt(scan("Pleione.dll", "6A 20 B8 ? ? ? ? E8 ? ? ? ? 8B F1 0F B6 45 08 39 86 E0 05 00 00"));
+            g_pleioneFns.rebuildPockets         = opt(scan("Pleione.dll", "6A ? B8 ? ? ? ? E8 ? ? ? ? 8B D9 8B 35 ? ? ? ? 33 FF 51 8B"));
+            g_pleioneFns.setWeaponSet           = opt(scan("Pleione.dll", "6A ? B8 ? ? ? ? E8 ? ? ? ? 8B F1 0F B6 45 08 39 86 E0 05 00 00"));
             g_pleioneFns.updateEmblems          = opt(scan("Pleione.dll", "6A ? B8 ? ? ? ? E8 ? ? ? ? 8B F1 68 8C 00 00 00"));
             if (!g_pleioneFns.updateEmblems)
                 g_pleioneFns.updateEmblems      = opt(scan("Pleione.dll", "6A 1C B8 ? ? ? ? E8 ? ? ? ? 8B F1 68 8C 00 00 00"));
-            g_pleioneFns.setEyeMouth            = opt(scan("Pleione.dll", "8A 44 24 04 88 41 42 8A 44 24 08 6A 00 88 41 43"));
-            g_pleioneFns.getDefaultBodyMesh     = opt(scan("Pleione.dll", "6A 0C B8 ? ? ? ? E8 ? ? ? ? 8B F9 8B 47 04 8B 88 88 00 00 00 83"));
+            g_pleioneFns.setEyeMouth            = opt(scan("Pleione.dll", "8A 44 24 04 88 41 36 8A 44 24 08 6A 00 88 41 37"));
+            g_pleioneFns.getDefaultBodyMesh     = opt(scan("Pleione.dll", "6A ? B8 ? ? ? ? E8 ? ? ? ? 8B F9 8B 47 04 8B 88 88 00 00 00 83"));
             g_pleioneFns.getRightHandItemDBDesc = opt(scan("Pleione.dll", "56 8B F1 8B 8E A4 00 00 00 6A 53 FF 15 ? ? ? ? 84 C0 74 04 33 C0 5E C3 57 68 BA"));
             g_pleioneFns.getLeftHandItemDBDesc  = opt(scan("Pleione.dll", "56 8B F1 8B 8E A4 00 00 00 6A 53 FF 15 ? ? ? ? 84 C0 74 04 33 C0 5E C3 68 BA 00"));
-            if (auto tail = scan("Pleione.dll", "8D 4D F0 FF 15 ? ? ? ? 8A 45 08 88 43 40 E8 ? ? ? ? C2 04 00")) {
+            if (auto tail = scan("Pleione.dll", "8D 4D 08 FF 15 ? ? ? ? 88 5E 34 E8 ? ? ? ? C2 04 00")) {
                 g_pleioneFns.setEyeColor = findColorSetterPrologue(*tail);
             }
-            if (auto tail = scan("Pleione.dll", "8D 4D F0 FF 15 ? ? ? ? 8A 45 08 88 43 41 E8 ? ? ? ? C2 04 00")) {
+            if (auto tail = scan("Pleione.dll", "8D 4D 08 FF 15 ? ? ? ? 88 5E 35 E8 ? ? ? ? C2 04 00")) {
                 g_pleioneFns.setSkinColor = findColorSetterPrologue(*tail);
             }
-            g_pleioneFns.setScale               = opt(scan("Pleione.dll", "6A 34 B8 ? ? ? ? E8 ? ? ? ? 8B D9 89 5D D0 E8"));
-            g_pleioneFns.moveRun                = opt(scan("Pleione.dll", "6A 58 B8 ? ? ? ? E8 ? ? ? ? 8B F1 E8"));
-            g_pleioneFns.moveWalk               = opt(scan("Pleione.dll", "6A 44 B8 ? ? ? ? E8 ? ? ? ? 8B F1 E8 ? ? ? ? 84 C0 75 08 E8"));
+            g_pleioneFns.setScale               = opt(scan("Pleione.dll", "6A ? B8 ? ? ? ? E8 ? ? ? ? 8B D9 89 5D D0 E8"));
+            g_pleioneFns.moveRun                = opt(scan("Pleione.dll", "6A 48 B8 ? ? ? ? E8 ? ? ? ? 8B F1 E8"));
+            g_pleioneFns.moveWalk               = opt(scan("Pleione.dll", "6A 34 B8 ? ? ? ? E8 ? ? ? ? 8B F1 33 FF 89 7D"));
         }
 
         // Verified Pleione.dll CEquipment layout (FUN_638eb050, FUN_638eb35f, FUN_638e59ae, FUN_638ea705):
@@ -199,6 +202,12 @@ namespace kanan {
                     standard, "?GetItemDescription@CItemDescription@core@@QAEPBUSItemDBDesc@@K@Z");
                 g_exp.getAppearanceAge = (ParamU16Fn)GetProcAddress(
                     standard, "?GetAppearanceAge@IParameterBase2@core@@QBEGXZ");
+                if (!g_exp.getAppearanceAge)
+                    g_exp.getAppearanceAge = (ParamU16Fn)GetProcAddress(
+                        standard, "?GetAge@IParameterBase2@core@@QBEGXZ");
+                if (!g_exp.getAppearanceAge)
+                    g_exp.getAppearanceAge = (ParamU16Fn)GetProcAddress(
+                        standard, "?GetAppearanceAge@IParameter@core@@QBEGXZ");
                 g_exp.getWalkSpeed = (CharFloatFn)GetProcAddress(
                     standard, "?GetWalkSpeed@ICharacter@core@@QBEMXZ");
                 g_exp.getRunSpeed = (CharFloatFn)GetProcAddress(

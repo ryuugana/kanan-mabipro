@@ -82,5 +82,13 @@ namespace kanan {
         std::unordered_map<uint64_t, Shown> m_shown;
         uint32_t m_frame;
         bool m_isHooked;
+        // Whether the game's exports were looked up (once Standard.dll is loaded), and whether the
+        // wait for it was logged.
+        bool m_isSettled;
+        bool m_waitLogged;
+
+        // Looks the game's exports up and hooks the ground drawing; onFrame retries until
+        // Standard.dll is there.
+        bool resolve();
     };
 }

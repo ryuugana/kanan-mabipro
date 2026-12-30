@@ -12,12 +12,15 @@ namespace kanan {
     // G13 client (Renderer2.dll), pleione::camera::SetProjectionDesc(near, far, ...) stores the
     // far distance in the camera (+0x3C in 605.0, was +0x40) at +0x0D:
     //   fld dword ptr [ebp+0Ch]
-    //   fstp dword ptr [esi+40h]
+    //   fstp dword ptr [esi+3Ch]
     // Those 6 bytes jump to our hook, which stores the distance the player chose instead.
     namespace {
         constexpr auto setProjectionDescName = "?SetProjectionDesc@camera@pleione@@QAEXMMM@Z";
-        constexpr uintptr_t farStoreOffset = 0x0D;
+        // The 6 bytes the hook replaces and re-emits (605.0: at +0x0D). They are looked for in the
+        // first bytes of the function, not at a fixed offset, so an EH prologue that grows or shrinks
+        // (moving the body) is followed; the bytes themselves still have to be exactly these.
         constexpr uint8_t farStoreBytes[] = { 0xD9, 0x45, 0x0C, 0xD9, 0x5E, 0x3C };
+        constexpr uintptr_t farStoreSearchEnd = 0x60;
         constexpr int defaultDistance = 15000;
         constexpr int minDistance = 5000;
         constexpr int maxDistance = 100000;
@@ -53,10 +56,17 @@ namespace kanan {
             return;
         }
 
-        auto site = setProjectionDesc + farStoreOffset;
+        auto site = (uintptr_t)0;
 
-        if (memcmp((const void*)site, farStoreBytes, sizeof(farStoreBytes)) != 0) {
-            log("[ModifyRenderDistance] The camera code at %p isn't the one expected", site);
+        for (auto offset = (uintptr_t)0; offset + sizeof(farStoreBytes) <= farStoreSearchEnd; ++offset) {
+            if (memcmp((const void*)(setProjectionDesc + offset), farStoreBytes, sizeof(farStoreBytes)) == 0) {
+                site = setProjectionDesc + offset;
+                break;
+            }
+        }
+
+        if (site == 0) {
+            log("[ModifyRenderDistance] The camera code at %p isn't the one expected", (void*)setProjectionDesc);
             log("[ModifyRenderDistance] Leaving constructor");
             return;
         }
@@ -71,7 +81,7 @@ namespace kanan {
         };
         m_isReady = true;
 
-        log("[ModifyRenderDistance] Found the camera's far distance at %p", site);
+        log("[ModifyRenderDistance] Found the camera's far distance at %p (camera +0x3C)", (void*)site);
         log("[ModifyRenderDistance] Leaving constructor");
     }
 

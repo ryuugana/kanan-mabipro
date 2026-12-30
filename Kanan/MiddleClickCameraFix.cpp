@@ -14,67 +14,101 @@ namespace kanan {
         : PatchMod{ "Middle-Click Rotate Right-Click Fix",
             "Prevents holding middle-click to rotate the camera from blocking right-click menus or UI clicks, while preserving normal right-click behavior." }
     {
+        std::string missing;
+
+        auto missed = [&missing](const char* site) {
+            if (!missing.empty()) {
+                missing += ", ";
+            }
+            missing += site;
+        };
+
         // 1. CGlobalConsole::OnMouseMButtonRepeat: NOP CWindowMgr::LoseFocus() so holding
         //    middle-click doesn't repeatedly close open context menus or defocus UI windows.
         if (auto addr = scan("Pleione.dll",
-            "56 8B C8 FF 92 80 00 00 00 8B 0D ? ? ? ? E8 ? ? ? ? 5E C2 08 00"))
+            "56 8B C8 FF 92 ? ? ? ? 8B 0D ? ? ? ? E8 ? ? ? ? 5E C2 08 00"))
         {
             Patch p{};
             p.address = *addr + 9;
             p.bytes = { 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90 };
             m_patches.push_back(std::move(p));
         }
+        else {
+            missed("OnMouseMButtonRepeat");
+        }
 
         // 2. CGlobalConsole::OnMouseMButtonDblClk: NOP CWindowMgr::LoseFocus().
+        //    605.0: the console sub-object moved 0x1C0 -> 0x198 (lea ecx, [esi+0x198] around the call).
         if (auto addr = scan("Pleione.dll",
-            "51 8B C8 FF 52 7C 8B 0D ? ? ? ? E8 ? ? ? ? 8D 8E A8 05 00 00"))
+            "51 8B C8 FF 52 ? 8B 0D ? ? ? ? E8 ? ? ? ? 8D 8E ? ? 00 00"))
         {
             Patch p{};
             p.address = *addr + 6;
             p.bytes = { 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90 };
             m_patches.push_back(std::move(p));
         }
+        else {
+            missed("OnMouseMButtonDblClk");
+        }
 
-        // 3. CGlobalConsole::OnMouseRButtonRepeat: fix Pleione bug reading MButton target (0x5ac)
-        //    instead of RButton target (0x5a0), while keeping RButton's normal LoseFocus() intact
+        // 3. CGlobalConsole::OnMouseRButtonRepeat: fix Pleione bug reading the MButton target
+        //    instead of the RButton target, while keeping RButton's normal LoseFocus() intact
         //    so right-click dragging still unfocuses the chat input box as expected.
+        //    605.0: MButton target 0x5AC -> 0x584, RButton target 0x5A0 -> 0x578.
         if (auto addr = scan("Pleione.dll",
-            "56 8B F1 8B 86 AC 05 00 00 48 74 34 FF B6 D4 05 00 00"))
+            "56 8B F1 8B 86 84 05 00 00 48 74 ? FF B6 A4 05 00 00"))
         {
             Patch p{};
             p.address = *addr + 5;
-            p.bytes = { 0xA0 };
+            p.bytes = { 0x78 };
             m_patches.push_back(std::move(p));
+        }
+        else {
+            missed("OnMouseRButtonRepeat");
         }
 
         // 4. CGlobalConsole::CheckPickingChange: keep UI/world hover active while middle-click
-        //    (0x5a8/0x5ac) is held so right-click can still target menus/NPCs/UI (RButton/LButton untouched).
+        //    is held so right-click can still target menus/NPCs/UI (RButton/LButton untouched).
+        //    605.0: fields moved (5A8/5AC -> 580/584, 59C/5A0 -> 574/578) and the compare is now
+        //    cmp dword [esi+..], 1, so the jne that gets NOP'd sits at +16.
         if (auto addr = scan("Pleione.dll",
-            "80 BE A8 05 00 00 00 74 08 39 96 AC 05 00 00 75 11 80 BE 9C 05 00 00 00 74 0C 39 96 A0 05 00 00 74 04"))
+            "80 BE ? ? 00 00 00 74 ? 83 BE ? ? 00 00 01 75 ? 80 BE ? ? 00 00 00 74 ? 83 BE ? ? 00 00 01 74 ?"))
         {
             Patch mHover{};
-            mHover.address = *addr + 15;
+            mHover.address = *addr + 16;
             mHover.bytes = { 0x90, 0x90 };
             m_patches.push_back(std::move(mHover));
         }
+        else {
+            missed("CheckPickingChange");
+        }
 
         // 5. CGlobalConsole::ControlCursor: don't freeze cursor updates while middle-click
-        //    (0x5a8) is held (RButton/LButton untouched).
+        //    is held (RButton/LButton untouched).
+        //    605.0: fields moved (5A8 -> 580, 59C -> 574).
         if (auto addr = scan("Pleione.dll",
-            "38 9E A8 05 00 00 0F 85 ? ? ? ? 38 9E 9C 05 00 00 0F 85 ? ? ? ?"))
+            "38 9E ? ? 00 00 0F 85 ? ? ? ? 38 9E ? ? 00 00 0F 85 ? ? ? ? 83 BE ? ? 00 00 01"))
         {
             Patch mCursor{};
             mCursor.address = *addr + 6;
             mCursor.bytes = { 0x90, 0x90, 0x90, 0x90, 0x90, 0x90 };
             m_patches.push_back(std::move(mCursor));
         }
+        else {
+            missed("ControlCursor");
+        }
 
         m_isAvailable = !m_patches.empty();
         if (m_isAvailable) {
-            log("[MiddleClickCameraFix] Ready (%zu patches).", m_patches.size());
+            if (missing.empty()) {
+                log("[MiddleClickCameraFix] Ready (%zu patches).", m_patches.size());
+            }
+            else {
+                log("[MiddleClickCameraFix] Ready (%zu/5 patches), missing: %s.", m_patches.size(), missing.c_str());
+            }
         }
         else {
-            log("[MiddleClickCameraFix] Failed to locate Pleione mouse/camera patterns.");
+            log("[MiddleClickCameraFix] Failed to locate Pleione mouse/camera patterns (missing: %s).", missing.c_str());
         }
     }
 
