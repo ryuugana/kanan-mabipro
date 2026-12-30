@@ -1620,19 +1620,27 @@ namespace kanan {
             return;
         }
 
-        const auto* vec = *reinterpret_cast<const EmitterVector* const*>(reinterpret_cast<uintptr_t>(ep) + 0x14);
-        if (vec == nullptr || vec->end <= vec->begin) {
+        // The emitter array lives inline in effectplayer: begin at +0x08, end at +0x0C, 0x70 bytes
+        // per unit (GetEmitterUnit and PlayAll read it there in both 604.0 and 605.0). The old code
+        // read `*(void**)(ep + 0x14)` as a pointer to the vector, but +0x14 is an unrelated object
+        // pointer, so the count/unit came out garbage and the instance-name CStringT at unit+8
+        // yielded a wild wchar_t* -> crash in _wcsicmp.
+        const uintptr_t epBase = reinterpret_cast<uintptr_t>(ep);
+        const uintptr_t begin = *reinterpret_cast<const uintptr_t*>(epBase + 0x08);
+        const uintptr_t end = *reinterpret_cast<const uintptr_t*>(epBase + 0x0C);
+
+        if (begin == 0 || end <= begin) {
             orig(ep, idx, time, restart, flag);
             return;
         }
 
-        const uint32_t count = static_cast<uint32_t>((vec->end - vec->begin) / 0x70);
+        const uint32_t count = static_cast<uint32_t>((end - begin) / 0x70);
         if (idx >= count) {
             orig(ep, idx, time, restart, flag);
             return;
         }
 
-        const uintptr_t unit = vec->begin + static_cast<uintptr_t>(idx) * 0x70;
+        const uintptr_t unit = begin + static_cast<uintptr_t>(idx) * 0x70;
         const wchar_t* instName = safeEslContent(reinterpret_cast<const void*>(unit + 0x08));
 
         // Stage 3 projectile latency safety buffer:
