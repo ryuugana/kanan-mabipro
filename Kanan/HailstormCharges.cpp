@@ -218,15 +218,16 @@ namespace kanan {
         //   +0x29: 88 45 DF              mov [ebp-0x21], al             <-- patchSite
         //   +0x2C: 3C 01                 cmp al, 1
         //   +0x2E: 0F 86 C4 00 00 00     jbe skip                       (skip = +0x34 + rel32)
+        // 605.0: only the three jcc displacements moved (100->FF, F2->F1, D9->D8); wildcard them.
         auto match = scan("Pleione.dll",
             "80 BE EC 00 00 00 00 "
-            "0F 84 00 01 00 00 "
+            "0F 84 ? ? ? ? "
             "8B 8E E0 00 00 00 "
             "3B CF "
-            "0F 84 F2 00 00 00 "
+            "0F 84 ? ? ? ? "
             "8B 01 57 FF 50 60 8B C8 "
             "? ? ? ? ? ? "
-            "88 45 DF 3C 01 0F 86 D9 00 00 00");
+            "88 45 DF 3C 01 0F 86 ? ? ? ?");
 
         if (!match) {
             log("[HailstormCharges] Failed to find CSkillBalloon::Render stack counter pattern in Pleione.dll.");

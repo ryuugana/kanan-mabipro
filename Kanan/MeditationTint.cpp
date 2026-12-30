@@ -30,6 +30,14 @@ namespace kanan {
 
     static GetBool g_isMeditating{ nullptr };
 
+    // 605.0 dropped ?IsMeditating@IStateMgr@core@@QAE_NXZ (its code was just
+    // `mov eax,[ecx+4]; mov al,[eax+0x20]; ret`). IStateMgr::SetMeditating still writes that
+    // byte, and IsUsingWand still reads the neighbour at +0x21.
+    static bool isMeditatingDirect(uintptr_t stateMgr) {
+        auto block = *(uintptr_t*)(stateMgr + 4);
+        return block != 0 && *(uint8_t*)(block + 0x20) != 0;
+    }
+
     // The Meditation condition. The client knows 161 conditions (0-160); this is ID 161.
     constexpr uint32_t meditationCondition = 161;
     constexpr CustomConditionSpec meditationConditionSpec{
@@ -62,7 +70,8 @@ namespace kanan {
             auto getStateMgr = (GetPointer)(*(uintptr_t**)character)[offsets::getStateMgr / sizeof(uintptr_t)];
             auto stateMgr = getStateMgr(character);
 
-            out.isMeditating = stateMgr != 0 && g_isMeditating(stateMgr);
+            out.isMeditating = stateMgr != 0 && (g_isMeditating != nullptr ? g_isMeditating(stateMgr)
+                : isMeditatingDirect(stateMgr));
 
             return true;
         }
@@ -92,9 +101,7 @@ namespace kanan {
         }
 
         if (g_isMeditating == nullptr) {
-            log("[MeditationTint] Failed to find IStateMgr::IsMeditating");
-            log("[MeditationTint] Leaving constructor");
-            return;
+            log("[MeditationTint] IStateMgr::IsMeditating is not exported in this client; reading the state byte directly.");
         }
 
         m_isReady = addCharacterUpdateCallback([this](uintptr_t character) {

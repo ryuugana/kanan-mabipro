@@ -200,8 +200,8 @@ namespace kanan {
 
         // The Nao support check in the game's update, where AstralWorld hooked in:
         //   mov ecx, [esi+120h] / push 14h / call [IServiceMgr::IsUsableContents] /
-        //   mov edi, 1388h / test al, al / jne
-        auto address = scan("Pleione.dll", "8B 8E 20 01 00 00 6A 14 FF 15 ? ? ? ? BF 88 13 00 00 84 C0 75");
+        //   mov edi, [<const>] / test al, al / jne   (605.0: was mov edi, 1388h)
+        auto address = scan("Pleione.dll", "8B 8E 20 01 00 00 6A 14 FF 15 ? ? ? ? 8B 3D ? ? ? ? 84 C0 75");
 
         if (!address) {
             log("[TimeAlarm] Failed to find the game update.");

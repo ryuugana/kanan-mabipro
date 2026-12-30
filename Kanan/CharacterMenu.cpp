@@ -18,8 +18,9 @@ namespace kanan {
     namespace {
         // pleione::CCharacterPopUp window build -> the list item -> button builder: takes the
         // menu description list (arg 4) and turns it into the popup's buttons.
+        // 605.0: SEH frame 6A 38 -> 6A 40 and the lea ecx,[ebp-44h] + ordinal call after mov esi,ecx is gone.
         constexpr auto menuBuildPattern =
-            "6A 38 B8 ? ? ? ? E8 ? ? ? ? 8B F1 8D 4D BC FF 15 ? ? ? ? 8B 0D ? ? ? ? 68 10 00 00 80 "
+            "6A ? B8 ? ? ? ? E8 ? ? ? ? 8B F1 8B 0D ? ? ? ? 68 10 00 00 80 "
             "E8 ? ? ? ? 85 C0 74 07 8B 10 8B C8 FF 52 04 8B 55 14 8B 0A 33 C0";
         // pleione::CCharacterPopUp command dispatcher (this, item id): switch on the id.
         constexpr auto dispatchPattern =

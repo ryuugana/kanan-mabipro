@@ -28,6 +28,9 @@ namespace kanan {
         // Where a character's model stands (its feet, on the ground).
         bool feetPosition(void* character, float& x, float& y, float& z);
 
+        // The camera the main 3D view draws with (pleione::camera*), or 0.
+        void* mainCamera();
+
         // The main 3D scene camera's view-projection matrix (row-major 4x4 as Direct3D uses it).
         bool viewProjectionMatrix(float (&out)[16]);
         // Projects a 3D world point into screen pixels (width x height, or the active D3D9 viewport

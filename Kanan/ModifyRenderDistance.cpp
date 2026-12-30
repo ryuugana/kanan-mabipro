@@ -10,14 +10,14 @@ using namespace std;
 
 namespace kanan {
     // G13 client (Renderer2.dll), pleione::camera::SetProjectionDesc(near, far, ...) stores the
-    // far distance in the camera (+0x40) at +0x0D:
+    // far distance in the camera (+0x3C in 605.0, was +0x40) at +0x0D:
     //   fld dword ptr [ebp+0Ch]
     //   fstp dword ptr [esi+40h]
     // Those 6 bytes jump to our hook, which stores the distance the player chose instead.
     namespace {
         constexpr auto setProjectionDescName = "?SetProjectionDesc@camera@pleione@@QAEXMMM@Z";
         constexpr uintptr_t farStoreOffset = 0x0D;
-        constexpr uint8_t farStoreBytes[] = { 0xD9, 0x45, 0x0C, 0xD9, 0x5E, 0x40 };
+        constexpr uint8_t farStoreBytes[] = { 0xD9, 0x45, 0x0C, 0xD9, 0x5E, 0x3C };
         constexpr int defaultDistance = 15000;
         constexpr int minDistance = 5000;
         constexpr int maxDistance = 100000;
@@ -29,9 +29,9 @@ namespace kanan {
     static __declspec(naked) void hookSetFarDistance() {
         __asm {
             fld     dword ptr [ebp + 0x0C]
-            fstp    dword ptr [esi + 0x40]
+            fstp    dword ptr [esi + 0x3C]
             fld     dword ptr [g_renderDistance]
-            fstp    dword ptr [esi + 0x40]
+            fstp    dword ptr [esi + 0x3C]
             jmp     dword ptr [g_renderDistanceReturn]
         }
     }

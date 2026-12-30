@@ -16,7 +16,9 @@ namespace kanan {
     //   mov dword ptr [ebp-4], 4
     // The pushed format is swapped for the same format wrapped in the client's <large> tag.
     namespace {
-        constexpr auto clockPattern = "68 ? ? ? ? 8D 4D 50 C7 45 FC 04 00 00 00 FF D3 8D 4D 58 C6 45 FC 05 FF 15";
+        // 605.0 (CGameClockView::UpdateWindow recompiled: frame +0x50 -> +0x60, call ebx -> IAT calls):
+        //   push "{1}:{2} {0} " / call [esl ctor 0x63dae02c] / and [ebp-4], 0 / lea ecx,[ebp+0x60] / call [...]
+        constexpr auto clockPattern = "68 ? ? ? ? FF 15 ? ? ? ? 83 65 FC 00 8D 4D 60 FF 15 ? ? ? ?";
         constexpr auto originalFormat = L"{1}:{2} {0} ";
     }
 

@@ -387,11 +387,12 @@ namespace kanan {
         //   cmp [edi+48h], bl / jne ... / mov eax, [CWindowMgr instance] / cmp [eax+489h], bl
         auto showChatLine = scan("Pleione.dll", "6A 0C B8 ? ? ? ? E8 ? ? ? ? 8B F9 33 DB 38 5F 48 0F 85 ? ? ? ? A1 ? ? ? ? 38 98 89 04 00 00");
 
-        // The chat input function:
+        // The chat input function (605.0: the `mov esi,[CStringT::~CStringT]` load is gone; the
+        // dtor is called through its IAT slot at +0x28 instead of +29h):
         //   push 0Ch / mov eax, <handler> / call <prolog> / and [ebp-4], 0 / push 0 /
-        //   lea ecx, [ebp+8] / call [CStringT::GetAt] / mov esi, [CStringT::~CStringT] /
-        //   cmp ax, '/' / je
-        auto chatInput = scan("Pleione.dll", "6A 0C B8 ? ? ? ? E8 ? ? ? ? 83 65 FC 00 6A 00 8D 4D 08 FF 15 ? ? ? ? 8B 35 ? ? ? ? 66 83 F8 2F 74");
+        //   lea ecx, [ebp+8] / call [CStringT::GetAt] / cmp ax, '/' / je ... /
+        //   or [ebp-4], -1 / lea ecx,[ebp+8] / call [CStringT::~CStringT] <-- +0x28
+        auto chatInput = scan("Pleione.dll", "6A 0C B8 ? ? ? ? E8 ? ? ? ? 83 65 FC 00 6A 00 8D 4D 08 FF 15 ? ? ? ? 66 83 F8 2F 74");
 
         if (g_stringCtor == nullptr || g_stringDefaultCtor == nullptr || g_stringDtor == nullptr ||
             g_stringContent == nullptr || g_interfaceMgr == nullptr || !showChatLine || !chatInput) {
@@ -400,8 +401,9 @@ namespace kanan {
             return;
         }
 
-        // The chat input function must destroy its message with the CStringT destructor.
-        if (**(uintptr_t**)(*chatInput + 29) != (uintptr_t)g_stringDtor) {
+        // The chat input function must destroy its message with the CStringT destructor
+        // (605.0: call [dtor] at +0x28, 6 bytes FF 15 <addr>).
+        if (*(uint16_t*)(*chatInput + 0x28) != 0x15FF || **(uintptr_t**)(*chatInput + 0x2A) != (uintptr_t)g_stringDtor) {
             log("[UserCommands] Unexpected code at %p, not patching.", *chatInput);
             log("[UserCommands] Leaving constructor.");
             return;
