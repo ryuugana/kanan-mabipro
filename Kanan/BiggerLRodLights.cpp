@@ -119,13 +119,13 @@ namespace kanan {
         //   cmp edi, eax / ja +5 / fld dword ptr [esi+18h] / jmp +2 / fldz / pop edi / pop esi / ret
         // The "ja" and the "fldz" are the two ways out of the time check, so this only matches this
         // one getter, and the expired path's "fldz" is outside the bytes we replace.
-        auto valueSite = scan("Pleione.dll", "3B F8 77 05 D9 46 18 EB 02 D9 EE 5F 5E C3");
+        auto valueSite = scan("Pleione.dll", "3B F8 77 ? D9 46 18 EB ? D9 EE 5F 5E C3");
 
         // The L-Rod's vertex modifier, at the top of get_values:
         //   push ebp / mov ebp, esp / mov eax,[ebp+8] / test eax,eax / jz ... /
         //   push edi / mov edi,[ebp+0Ch] / test edi,edi / jz ... / push ebx ...
         auto meshSite = scan("Pleione.dll",
-            "55 8B EC 8B 45 08 85 C0 0F 84 80 00 00 00 57 8B 7D 0C 85 FF 74 77 53 8B 5D 10 85 DB 74 6E");
+            "55 8B EC 8B 45 08 85 C0 0F 84 ? ? ? ? 57 8B 7D 0C 85 FF 74 ? 53 8B 5D 10 85 DB 74 ?");
 
         bool ok = true;
 

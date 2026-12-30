@@ -18,7 +18,7 @@ namespace kanan {
     //   mov byte ptr [eax+5Dh], 1
     // The size is the immediate's low byte.
     namespace {
-        constexpr auto sizePattern = "C7 80 98 00 00 00 ? 00 00 00 89 88 9C 00 00 00 C6 40 59 01";
+        constexpr auto sizePattern = "C7 80 ? 00 00 00 ? 00 00 00 89 88 ? 00 00 00 C6 40 ? 01";
         constexpr uintptr_t sizeOffset = 6;
         constexpr int defaultSize = 11;
         constexpr int minSize = 1;

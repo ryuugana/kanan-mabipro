@@ -19,7 +19,8 @@ namespace kanan {
         m_limit{ 15000 },
         m_patch{}
     {
-        // pleione::CQuaterViewCamera::CQuaterViewCamera() (Renderer2.dll, ctor + 0x57):
+        // pleione::CQuaterViewCamera::CQuaterViewCamera() (Renderer2.dll, ctor + 0x69 in 605.0, was
+        // +0x57):
         //   FLD DWORD PTR [maxZoom]    <- we point this at g_zoomLimit (game default is 3000)
         //   PUSH ECX / PUSH ECX
         //   FSTP DWORD PTR [ESP+4]
@@ -27,7 +28,10 @@ namespace kanan {
         //   FSTP DWORD PTR [ESP]
         //   CALL pleione::CCamera::SetZoomLimit
         // The constant itself is shared with other code, so only this FLD is redirected.
-        auto address = scan("Renderer2.dll", "D9 05 ? ? ? ? 51 51 D9 5C 24 04 8B CE D9 05 ? ? ? ? D9 1C 24 E8 ? ? ? ? 8B C6 E8 ? ? ? ? C3");
+        // 605.0: at ctor +0x69. The stack slot of the first FSTP (D9 5C 24 04) is wildcarded: it is
+        // the space the ctor copies the two floats into for SetZoomLimit, not something the patch
+        // relies on (the 605.0 bytes there are unchanged, checked with the wildcard, still unique).
+        auto address = scan("Renderer2.dll", "D9 05 ? ? ? ? 51 51 D9 5C 24 ? 8B CE D9 05 ? ? ? ? D9 1C 24 E8 ? ? ? ? 8B C6 E8 ? ? ? ? C3");
 
         if (!address) {
             log("[ModifyZoomLimit] Failed to find the camera zoom limit.");

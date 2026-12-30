@@ -47,7 +47,7 @@ namespace kanan {
         if (!g_triedHook) {
             g_triedHook = true;
 
-            auto update = scan("Pleione.dll", "55 8B EC 83 EC 10 56 8B F1 8B 8E 98 01 00 00 85 C9 74 11 FF 75 14 FF 75 10 FF 75 0C FF 75 08");
+            auto update = scan("Pleione.dll", "55 8B EC 83 EC 10 56 8B F1 8B 8E ? 01 00 00 85 C9 74 ? FF 75 14 FF 75 10 FF 75 0C FF 75 08");
 
             if (update) {
                 log("[CharacterHook] Found character update %p", *update);
@@ -214,7 +214,7 @@ namespace kanan {
                 g_condApi.fileFree = (FileFreeFn)GetProcAddress(esl, "?FreeImmediate@CFileSystem@esl@@QAEXPBE@Z");
             }
 
-            if (auto showConditions = scan("Pleione.dll", "8B 41 0C 85 C0 74 08 8B 48 70")) {
+            if (auto showConditions = scan("Pleione.dll", "8B 41 ? 85 C0 74 ? 8B 48 70")) {
                 g_condApi.showConditions = (ShowConditionsFn)*showConditions;
             }
 
@@ -234,6 +234,27 @@ namespace kanan {
                 g_condApi.fileLoad != nullptr &&
                 g_condApi.fileFree != nullptr &&
                 g_condApi.loadXmlLimitByte != nullptr;
+
+            if (!g_condApi.ready) {
+                string missing;
+                auto need = [&](const char* name, bool ok) {
+                    if (!ok) {
+                        if (!missing.empty()) {
+                            missing += ", ";
+                        }
+                        missing += name;
+                    }
+                };
+                need("condition manager", g_condApi.conditionDescMgr != 0);
+                need("condition find", g_condApi.conditionFind != nullptr);
+                need("condition LoadXML", g_condApi.conditionLoadXml != nullptr);
+                need("condition GetFlag", g_condApi.conditionGetFlag != nullptr);
+                need("ShowConditions", g_condApi.showConditions != nullptr);
+                need("LoadXML limit byte", g_condApi.loadXmlLimitByte != nullptr);
+                need("ESL strings", g_condApi.stringConstruct != nullptr && g_condApi.stringDestruct != nullptr);
+                need("ESL files", g_condApi.fileSystem != 0 && g_condApi.fileLoad != nullptr && g_condApi.fileFree != nullptr);
+                log("[CustomCondition] Not available (can't resolve: %s)", missing.c_str());
+            }
 
             return g_condApi.ready;
         }

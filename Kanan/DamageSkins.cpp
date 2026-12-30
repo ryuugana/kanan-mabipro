@@ -68,9 +68,9 @@ namespace kanan {
         // Verified 1-of-1 unique byte patterns in MabiPro G13 Pleione.dll (non-ASLR, 0 Bexon conflicts, 0 90 E8 hazards).
         // 1) ShowCombatDamage @ 0x63a1180e: custom MSVC LTCG __usercall (ECX=ICombatant*, [esp+4]=CCharacter*,
         //    [esp+8]=bool forceShowZero, [esp+0xC]=int xOffset; returns via plain `ret` 0 bytes — caller cleans stack).
-        constexpr auto showCombatDamagePattern = "6A 2C B8 ? ? ? ? E8 ? ? ? ? 8B F1 33 C0";
+        constexpr auto showCombatDamagePattern = "6A ? B8 ? ? ? ? E8 ? ? ? ? 8B F1 33 C0 89 45 ? 39 45 08 0F 84 ? ? ? ? 3B F0";
         // 2) pleione::CCharacterSticker::ShowDamage @ 0x63aef588: standard __thiscall (5 args, tail-jumps to AddDamage).
-        constexpr auto stickerShowDamagePattern = "55 8B EC 8B 49 7C 5D E9 ? ? ? ?";
+        constexpr auto stickerShowDamagePattern = "55 8B EC 8B 49 ? 5D E9 ? ? ? ?";
 
         // Verified core::ICombatant offsets (Standard/core__ICombatant.cpp).
         namespace combatantOffsets {

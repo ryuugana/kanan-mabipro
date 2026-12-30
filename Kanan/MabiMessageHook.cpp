@@ -363,6 +363,11 @@ namespace kanan {
 				GetProcAddress(hMint, "?Post@CVirtualMachine@mint@@QAE_N_KVCMessage@2@@Z"));
 		}
 
+		if (mintMessageConstructor == nullptr || mintMessageDestructor == nullptr || mintGetReceiverId == nullptr ||
+			vmGetInstance == nullptr || mintPost == nullptr) {
+			log("[MabiMessageHook] Some Mint.dll CMessage exports are missing; queued replies can't be posted.");
+		}
+
 		if (auto sendAddr = kanan::scan("Pleione.dll",
 			"6A 04 B8 ? ? ? ? E8 ? ? ? ? 83 65 FC 00 83 EC 0C 8D 45 08 8B CC 89 65 F0 50 FF 15 ? ? ? ? B9 ? ? ? ? E8"))
 		{

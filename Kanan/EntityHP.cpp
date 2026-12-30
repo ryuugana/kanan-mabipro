@@ -499,7 +499,7 @@ namespace kanan {
         }
 
         // FLD [name range] inside pleione::CCharacterSticker's per-frame update.
-        auto rangeLoad = scan("Pleione.dll", "D9 05 ? ? ? ? D8 5B 54 DF E0 F6 C4 41 0F 85 ? ? ? ? D9 EE D8 5B 14");
+        auto rangeLoad = scan("Pleione.dll", "D9 05 ? ? ? ? D8 5B ? DF E0 F6 C4 41 0F 85 ? ? ? ? D9 EE D8 5B 14");
 
         if (rangeLoad) {
             m_nameRangeLoad = *rangeLoad;
@@ -522,8 +522,8 @@ namespace kanan {
 
         // pleione::CWindowMgr's text measuring and drawing, used by the name tags themselves.
         auto esl = GetModuleHandleA("ESL.dll");
-        auto measureString = scan("Pleione.dll", "68 34 01 00 00 B8 ? ? ? ? E8 ? ? ? ? 8B F1 8D 8D C0 FE FF FF FF 15 ? ? ? ? 8B 45 14");
-        auto renderString = scan("Pleione.dll", "68 44 01 00 00 B8 ? ? ? ? E8 ? ? ? ? 8B F9 8D 4D E4 FF 15 ? ? ? ? 83 65 FC 00 8D 8D B0 FE FF FF");
+        auto measureString = scan("Pleione.dll", "68 34 01 00 00 B8 ? ? ? ? E8 ? ? ? ? 8B F1 8D 8D ? ? ? ? FF 15 ? ? ? ? 8B 45 ?");
+        auto renderString = scan("Pleione.dll", "68 44 01 00 00 B8 ? ? ? ? E8 ? ? ? ? 8B F9 8D 4D ? FF 15 ? ? ? ? 83 65 ? 00 8D 8D ? ? ? ?");
 
         if (esl != nullptr && measureString && renderString) {
             g_stringConstruct = (StringConstruct)GetProcAddress(esl,

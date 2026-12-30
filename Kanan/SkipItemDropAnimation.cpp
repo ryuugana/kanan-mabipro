@@ -100,6 +100,7 @@ namespace kanan {
         }
 
         uintptr_t animationAdd{ 0 };
+        int candidateCount{ 0 };
         auto renderer2 = GetModuleHandleA("Renderer2.dll");
         auto animationRead = renderer2
             ? (uintptr_t)GetProcAddress(renderer2, "?Read@CAnimation@pleione@@QAE_NPAVCFileBase@esl@@@Z")
@@ -109,6 +110,8 @@ namespace kanan {
             auto candidate = scan("Renderer2.dll", addAnimationPattern);
 
             while (candidate) {
+                ++candidateCount;
+
                 auto readCall = *candidate + readCallOffset;
 
                 if (*(uint8_t*)readCall == 0xE8 &&
@@ -126,6 +129,13 @@ namespace kanan {
 
             log("[SkipItemDropAnimation] %s the animation add %p", m_hook->isValid() ? "Hooked" : "Failed to hook",
                 (void*)animationAdd);
+        }
+        else if (animationRead == 0) {
+            log("[SkipItemDropAnimation] Failed to find pleione::CAnimation::Read in Renderer2.dll");
+        }
+        else if (candidateCount != 0) {
+            log("[SkipItemDropAnimation] Failed to find the animation add (%d pattern hits, none calls CAnimation::Read)",
+                candidateCount);
         }
         else {
             log("[SkipItemDropAnimation] Failed to find the animation add");

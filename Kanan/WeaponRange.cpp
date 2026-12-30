@@ -12,11 +12,37 @@ namespace kanan {
         m_holdKey{},
         m_ring{ 1.0f, 0.95f, 0.8f, 0.8f, 0.1f, 10.0f },
         m_tick{ 0 },
-        m_isHooked{ false }
+        m_isHooked{ false },
+        m_isSettled{ false },
+        m_waitLogged{ false }
     {
+        // The game's libraries are loaded around when Kanan starts, so the ground drawing may not be
+        // there yet: onFrame looks again until it is.
+        resolve();
+    }
+
+    bool WeaponRange::resolve() {
+        if (m_isSettled) {
+            return m_isHooked;
+        }
+
+        if (GetModuleHandleA("Standard.dll") == nullptr) {
+            if (!m_waitLogged) {
+                m_waitLogged = true;
+                log("[WeaponRange] Standard.dll isn't loaded yet; waiting for it to set up");
+            }
+
+            return false;
+        }
+
+        // Loaded: from here on a miss is the game's code having moved.
+        m_isSettled = true;
+
         m_isHooked = ground::addDrawer(this);
 
         log("[WeaponRange] %s", m_isHooked ? "Ready" : "Failed to hook the ground drawing");
+
+        return m_isHooked;
     }
 
     WeaponRange::~WeaponRange() {
@@ -27,6 +53,10 @@ namespace kanan {
 
     void WeaponRange::onFrame() {
         ground::onFrame();
+
+        if (!m_isSettled) {
+            resolve();
+        }
 
         // Turned off: the ring's points are given back (they're made again when it's turned on).
         if (!m_isEnabled) {

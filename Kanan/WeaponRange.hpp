@@ -33,5 +33,12 @@ namespace kanan {
         RangeRing m_ring;
         uint32_t m_tick;
         bool m_isHooked;
+        // Whether the ground drawing was hooked (once Standard.dll is loaded), and whether the wait
+        // for it was logged.
+        bool m_isSettled;
+        bool m_waitLogged;
+
+        // Hooks the ground drawing; onFrame retries until Standard.dll is there.
+        bool resolve();
     };
 }

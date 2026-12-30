@@ -569,6 +569,10 @@ namespace kanan {
         }
     }
 
+    float SkillRange::levelValueAt(void* character, uint16_t skill, uintptr_t offset) {
+        return isReady() && character != nullptr ? levelValue(character, skill, offset) : 0.0f;
+    }
+
     // Whether you're using a wand of the kind (its tag), as the bolts' use checks ask: your state says
     // you're using a wand, and your current weapon has the tag.
     static bool isUsingWand(void* character, const wchar_t* tag) {
@@ -1028,6 +1032,33 @@ namespace kanan {
             "?_GetCurrentSkillId@CSkillUseItemManaForming@core@@ABEGAAUSSkillContext@2@@Z");
         g_manaFormingHandler = (uintptr_t)GetProcAddress(skillDll,
             "?_GetCurrentSkillHandler@CSkillUseItemManaForming@core@@ABEPBVISkillHandler@2@AAUSSkillContext@2@0@Z");
+
+        // Optional: what's missing here only turns part of the range working out off (the wand
+        // bonus, the class-specific bits, Charge's dash...); the log says which, so a dropped export
+        // is visible.
+        const struct {
+            uintptr_t value;
+            const char* name;
+        } optional[] = {
+            { (uintptr_t)g_skillDescReady, "IsInitialized@CSkillDescMgr" },
+            { (uintptr_t)g_raceType, "GetRaceType@IParameter" },
+            { (uintptr_t)g_isUsingWand, "IsUsingWand@IStateMgr" },
+            { (uintptr_t)g_validWeapon, "GetCurrentValidWeapon@ICharacter" },
+            { (uintptr_t)g_itemHasTag, "CheckFastStringID@IItem" },
+            { (uintptr_t)g_levelDesc, "GetCurLevelDesc@ISkillHandler" },
+            { g_manaFormingSpell, "_GetCurrentSkillId@CSkillUseItemManaForming" },
+            { g_manaFormingHandler, "_GetCurrentSkillHandler@CSkillUseItemManaForming" },
+        };
+
+        for (auto& entry : optional) {
+            if (entry.value == 0) {
+                log("[SkillRange] Optional export not found: %s", entry.name);
+            }
+        }
+
+        if (g_rangeExports.empty()) {
+            log("[SkillRange] Skill.dll has no range functions by these names; skill data ranges only");
+        }
 
         if (!isReady()) {
             log("[SkillRange] Missing: skill %d, ranges %d %d %d %d, skill data %d", g_getCurrentSkill != nullptr,

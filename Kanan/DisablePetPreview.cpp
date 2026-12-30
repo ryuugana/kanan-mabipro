@@ -19,8 +19,8 @@ namespace kanan {
     // The portrait renderer's two add entries (Pleione), both __thiscall with the character to
     // draw and the render target's name. The pet tab calls them every frame: the large preview
     // first, then the small per-pet one.
-    constexpr auto previewAdd = "6A 0C B8 ? ? ? ? E8 ? ? ? ? 8B F1 D9 45 10 51 51 D9 5C 24 04 8B CC";
-    constexpr auto previewAddSmall = "6A 10 B8 ? ? ? ? E8 ? ? ? ? 8B F1 D9 EE 51 51 D9 5C 24 04 8B CC";
+    constexpr auto previewAdd = "6A ? B8 ? ? ? ? E8 ? ? ? ? 8B F1 D9 45 10 51 51 D9 5C 24 04 8B CC";
+    constexpr auto previewAddSmall = "6A ? B8 ? ? ? ? E8 ? ? ? ? 8B F1 D9 EE 51 51 D9 5C 24 04 8B CC";
 
     // core::ICharacter::IsPet.
     using IsPet = bool(__thiscall*)(void* character);

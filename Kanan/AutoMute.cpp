@@ -76,6 +76,9 @@ namespace kanan {
 	/*
 			*/
 	void AutoMute::apply() {
+		if (!address) {
+			return;
+		}
 		if (m_choice) {
 			Hookjmp((void*)(*address), hookCMSSProcess, 9);
 		}

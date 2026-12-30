@@ -17,7 +17,7 @@ namespace kanan {
     //   call [core::ICharacter::IsNPC]
     // The call is pointed at our hook, which sets the colors and then calls IsNPC itself.
     namespace {
-        constexpr auto namePattern = "EB 0E C7 46 58 FF 66 33 FF C7 46 5C FF 66 33 30 8B CF FF 15";
+        constexpr auto namePattern = "EB ? C7 46 ? FF 66 33 FF C7 46 ? FF 66 33 30 8B CF FF 15";
         constexpr uintptr_t callOffset = 0x12;
         constexpr uintptr_t textColorOffset = 0x58;
         constexpr uintptr_t outlineColorOffset = 0x5C;

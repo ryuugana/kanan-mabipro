@@ -21,8 +21,9 @@ namespace kanan {
         //   +0xEC: uint8_t ready
         constexpr uintptr_t balloonOwnerOffset = 0xE0;
         constexpr uintptr_t balloonSkillIdOffset = 0xE8;
-        // CCharacter vtable slot +0x60 -> core::ISkillMgr*
-        constexpr uintptr_t characterSkillMgrSlot = 0x60;
+        // CCharacter vtable slot -> core::ISkillMgr* (605.0: +0x60). Read from the matched game code,
+        // which calls that same slot on the balloon's owner, so a slot that moves is followed.
+        uintptr_t g_characterSkillMgrSlot{ 0x60 };
 
         // core::SSkillContext layout (verified in Standard.dll & SkillRange.cpp).
         struct SkillContext {
@@ -80,7 +81,7 @@ namespace kanan {
                 return 0;
             }
 
-            auto skillMgr = ((GetSkillMgrFn)vtable[characterSkillMgrSlot / 4])(owner);
+            auto skillMgr = ((GetSkillMgrFn)vtable[g_characterSkillMgrSlot / 4])(owner);
             if (skillMgr == nullptr) {
                 return 0;
             }
@@ -218,14 +219,16 @@ namespace kanan {
         //   +0x29: 88 45 DF              mov [ebp-0x21], al             <-- patchSite
         //   +0x2C: 3C 01                 cmp al, 1
         //   +0x2E: 0F 86 C4 00 00 00     jbe skip                       (skip = +0x34 + rel32)
-        // 605.0: only the three jcc displacements moved (100->FF, F2->F1, D9->D8); wildcard them.
+        // 605.0: only the three jcc displacements moved (100->FF, F2->F1, D9->D8), and the SkillMgr
+        // vtable slot (FF 50 60) is wildcarded and read back from the match for our own call; the
+        // struct offsets (+0xEC ready, +0xE0 owner) stay fixed because the code below reads them.
         auto match = scan("Pleione.dll",
             "80 BE EC 00 00 00 00 "
             "0F 84 ? ? ? ? "
             "8B 8E E0 00 00 00 "
             "3B CF "
             "0F 84 ? ? ? ? "
-            "8B 01 57 FF 50 60 8B C8 "
+            "8B 01 57 FF 50 ? 8B C8 "
             "? ? ? ? ? ? "
             "88 45 DF 3C 01 0F 86 ? ? ? ?");
 
@@ -238,6 +241,24 @@ namespace kanan {
         auto patchSite = site + 0x29;
         g_drawAddr = site + 0x34;
         g_skipAddr = g_drawAddr + *(const int32_t*)(site + 0x30);
+
+        // The slot the game's own call uses (at +0x20 in the match), and the skip target has to be
+        // in this function, not somewhere random.
+        auto skillMgrSlot = *(const uint8_t*)(site + 0x20);
+
+        if (skillMgrSlot == 0 || (skillMgrSlot & 3) != 0 || skillMgrSlot >= 0x400) {
+            log("[HailstormCharges] The SkillMgr vtable slot in the matched code (+0x%X) doesn't look right; not patching.",
+                (uint32_t)skillMgrSlot);
+            return false;
+        }
+
+        if (g_skipAddr <= patchSite || g_skipAddr > site + 0x2000) {
+            log("[HailstormCharges] The skip jump at %p goes to %p, outside CSkillBalloon::Render; not patching.",
+                (void*)site, (void*)g_skipAddr);
+            return false;
+        }
+
+        g_characterSkillMgrSlot = skillMgrSlot;
 
         auto rel = (intptr_t)&hailstormBalloonStub - (intptr_t)(patchSite + 5);
 

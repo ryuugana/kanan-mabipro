@@ -28,12 +28,12 @@ namespace kanan {
             // 605.0 patterns (registers/frame slots/state bytes changed; the capture vtable slot moved
             // 0x148 -> 0x110).
             // Capture of part of the screen: PUSH 5Ah / PUSH [ESI+8] / PUSH EDI / CALL [EAX+110h]
-            { "6A 5A FF 76 08 57 FF 90 10 01 00 00", 1 },
+            { "6A 5A FF 76 08 57 FF 90 ? ? ? ?", 1 },
             // The three callers that pass quality 90 to the full-screen capture helper:
             // two in a network message handler, one elsewhere.
             { "8B 4E 24 6A 5A 50 8D 45 F0 50 C6 45 FC 02 E8", 4 },
             { "8B 4E 24 6A 5A 50 8D 45 E8 50 C6 45 FC 01 E8", 4 },
-            { "8B 4D F0 6A 5A 50 8D 45 E0 50 C7 45 FC 07 00 00 00 E8", 4 },
+            { "8B 4D ? 6A 5A 50 8D 45 ? 50 C7 45 ? 07 00 00 00 E8", 4 },
         };
 
         for (const auto& site : sites) {

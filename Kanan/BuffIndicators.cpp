@@ -98,11 +98,11 @@ namespace kanan {
 
         // Verified 1-of-1 unique byte patterns in MabiPro's Pleione.dll for food consumption hooks.
         constexpr auto useItemDefaultPattern =
-            "55 83 EC 60 8D 6C 24 FC A1 ? ? ? ? 33 C5 89 45 60 6A ? B8 ? ? ? ? E8 ? ? ? ? 8B F9 8B 4D 6C 89 4D 24";
+            "55 83 EC ? 8D 6C 24 ? A1 ? ? ? ? 33 C5 89 45 ? 6A ? B8 ? ? ? ? E8 ? ? ? ? 8B F9 8B 4D ? 89 4D ?";
         constexpr auto invPlayItemSoundPattern =
-            "6A 04 B8 ? ? ? ? E8 ? ? ? ? FF 75 08 FF 15 ? ? ? ? 8B F8 59 85 FF 0F 84 ? ? ? ? 8B 35 ? ? ? ? 68";
+            "6A ? B8 ? ? ? ? E8 ? ? ? ? FF 75 08 FF 15 ? ? ? ? 8B F8 59 85 FF 0F 84 ? ? ? ? 8B 35 ? ? ? ? 68";
         constexpr auto actionPlayItemSoundPattern =
-            "6A 04 B8 ? ? ? ? E8 ? ? ? ? 8B F9 FF 75 08 FF 15 ? ? ? ? 8B F0 59 85 F6 0F 84 ? ? ? ? 68 ? ? ? ? 56 FF 15";
+            "6A ? B8 ? ? ? ? E8 ? ? ? ? 8B F9 FF 75 08 FF 15 ? ? ? ? 8B F0 59 85 F6 0F 84 ? ? ? ? 68 ? ? ? ? 56 FF 15";
 
         // esl::CStringT<wchar_t>: a single pointer.
         struct EslString {
@@ -896,14 +896,23 @@ namespace kanan {
         }
 
         static bool readSkillDescSafe(uint16_t skillId, uint32_t race, RawSkillInfo& out) {
-            if (g_fns.skillDescMgr == nullptr || g_fns.skillDescReady == nullptr || g_fns.findSkillDesc == nullptr) {
+            if (g_fns.skillDescMgr == nullptr || g_fns.findSkillDesc == nullptr) {
                 return false;
             }
 
             __try {
                 auto mgr = g_fns.skillDescMgr();
 
-                if (mgr == nullptr || !g_fns.skillDescReady(mgr)) {
+                if (mgr == nullptr) {
+                    return false;
+                }
+
+                // 605.0 dropped the ?IsInitialized@CSkillDescMgr export (it was just `mov al,[ecx]; ret`);
+                // the flag is still byte 0 (StartUp sets it, CleanUp checks it).
+                const bool ready = g_fns.skillDescReady != nullptr ? g_fns.skillDescReady(mgr)
+                    : *(const uint8_t*)mgr != 0;
+
+                if (!ready) {
                     return false;
                 }
 
@@ -3103,6 +3112,10 @@ namespace kanan {
             m_healingProcessHook ? "yes" : "no",
             m_restorationCondLoaded ? "yes" : "no",
             m_musicBuffCondLoaded ? "yes" : "no");
+
+        if (g_fns.itemDescGetImageName == nullptr) {
+            log("[BuffIndicators] SItemDBDesc::GetImageName is not exported in this client; item buff icons fall back to their names.");
+        }
 
         return m_isReady;
     }

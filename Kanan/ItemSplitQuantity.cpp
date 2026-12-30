@@ -19,7 +19,7 @@ namespace kanan {
     //   mov word ptr [esi+140h], ax
     // The first 3 bytes become "push quantity / pop eax"; nothing after reads the flags.
     namespace {
-        constexpr auto splitPattern = "33 C0 40 8D 4D A0 51 66 89 86 40 01 00 00";
+        constexpr auto splitPattern = "33 C0 40 8D 4D ? 51 66 89 86 ? ? ? ?";
         constexpr int defaultQuantity = 1;
         constexpr int minQuantity = 1;
         constexpr int maxQuantity = 10;

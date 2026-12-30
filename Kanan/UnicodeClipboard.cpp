@@ -139,9 +139,9 @@ namespace kanan {
         }
 
         auto setAddr = scan("Pleione.dll",
-            "6A 04 B8 ? ? ? ? E8 ? ? ? ? 8B F1 8B 4D 08 FF 15 ? ? ? ? 85 C0 0F 84 ? ? ? ? FF 15 ? ? ? ? 50 FF 75 08 8D 4D F0 E8 ? ? ? ? FF B6 84 04 00 00");
+            "6A 04 B8 ? ? ? ? E8 ? ? ? ? 8B F1 8B 4D 08 FF 15 ? ? ? ? 85 C0 0F 84 ? ? ? ? FF 15 ? ? ? ? 50 FF 75 08 8D 4D ? E8 ? ? ? ? FF B6 84 04 00 00");
         auto getAddr = scan("Pleione.dll",
-            "6A 08 B8 ? ? ? ? E8 ? ? ? ? 8B F9 83 65 FC 00 83 65 EC 00 8B 4D 08 FF 15 ? ? ? ? FF B7 84 04 00 00 83 65 FC 00 33 F6 46 89 75 EC FF 15");
+            "6A 08 B8 ? ? ? ? E8 ? ? ? ? 8B F9 83 65 FC 00 83 65 ? 00 8B 4D 08 FF 15 ? ? ? ? FF B7 84 04 00 00 83 65 FC 00 33 F6 46 89 75 ? FF 15");
 
         if (!setAddr || !getAddr || g_stringDefaultCtor == nullptr || g_stringAssign == nullptr || g_stringContent == nullptr) {
             log("[UnicodeClipboard] Failed to locate clipboard functions or ESL string helpers.");
@@ -162,9 +162,12 @@ namespace kanan {
         g_origGetClipboard = reinterpret_cast<GetClipboardFn>(m_getHook->getOriginal());
 
         // Optional: also prevent over-length pastes in single-line edit boxes from falling back to ANSI truncation.
-        if (auto truncAddr = scan("Pleione.dll", "8B 46 14 2B CA C1 E8 16 51 A8 01 74 48 8B 4D 08 8D 45 E8 50 FF 15")) {
+        if (auto truncAddr = scan("Pleione.dll", "8B 46 14 2B CA C1 E8 16 51 A8 01 74 ? 8B 4D 08 8D 45 ? 50 FF 15")) {
             m_editTruncPatch.address = *truncAddr + 11;
             m_editTruncPatch.bytes = { 0x90, 0x90 };
+        }
+        else {
+            log("[UnicodeClipboard] Couldn't find the edit box paste code; long pastes may be truncated");
         }
 
         m_isAvailable = true;

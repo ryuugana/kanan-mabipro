@@ -50,6 +50,10 @@ namespace kanan {
 	}
 
 	void DisableFlashy::apply() {
+		if (!address) {
+			return;
+		}
+
 		if (m_choice) {
 			Hookjmp((void*)(*address), patchFlashyValue, 8);
 			if (m_patch.address != 0) {

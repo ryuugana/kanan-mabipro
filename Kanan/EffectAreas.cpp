@@ -136,6 +136,10 @@ namespace kanan {
     constexpr float spearLineOverlap = 50.0f;
     // How much longer than its timing an area stays once used, for the hit to arrive.
     constexpr uint32_t hitMargin = 300;
+    // Ice Spear's attack width in core::SSkillLevelDesc: CSkillIceSpear::GetAttackWidth returned this
+    // field (603.4's Skill.dll), and the *_GetAttackWidth functions of the other skills still read
+    // the same field in 605.0. That export is gone, so the width comes from here instead.
+    constexpr uintptr_t iceSpearWidthOffset = 0xEC;
 
     using ProgressFn = int(__thiscall*)(void* skillMgr, uint16_t skill);
 
@@ -281,6 +285,41 @@ namespace kanan {
         if (g_progress == nullptr) {
             log("[EffectAreas] Missing the skill progress function");
             return false;
+        }
+
+        // Optional: what's missing here only loses that skill's radius or timing; the log says which.
+        const struct {
+            uintptr_t value;
+            const char* name;
+        } optional[] = {
+            { g_iceSpearExplosion, "GetExplosionRadius@CSkillIceSpear" },
+            { g_hailstormSplash, "_GetSplashRadius@CSkillBlizzardStrike" },
+            { g_iceSpearFreeze, "GetFreezeDuration@CSkillIceSpear" },
+            { g_iceSpearWidth, "GetAttackWidth@CSkillIceSpear" },
+            { g_spearDelay, "_GetProcessDelay@CSkillDemigodSpearOfGod" },
+            { g_shockDuration, "_GetDuration@CSkillDischarge" },
+            { g_stormInterval, "GetAttackInterval@CSkillDarkStorm" },
+            { g_stormCount, "GetAttackCount@CSkillDarkStorm" },
+            { g_stormTime, "GetAttackTime@CSkillDarkStorm" },
+            { g_wingsSpeed, "_GetAttackSpeed@CSkillDemigodRavenAttack" },
+            { g_wingsWidth, "_GetDamageOfTimeWidth@CSkillDemigodRavenAttack" },
+            { g_rainCloudRange, "_GetRange@CSkillCloudMaking" },
+        };
+
+        for (auto& entry : optional) {
+            if (entry.value == 0) {
+                log("[EffectAreas] Optional export not found: %s", entry.name);
+            }
+        }
+
+        if (g_iceSpearWidth == 0) {
+            log("[EffectAreas] Ice Spear's path width comes from its rank's skill data instead");
+        }
+
+        for (int i = 0; i < targetSkillCount; ++i) {
+            if (targetSkills[i].radiusExport != nullptr && g_radiusFunctions[i] == 0) {
+                log("[EffectAreas] Optional export not found: %s", targetSkills[i].radiusExport);
+            }
         }
 
         m_isHooked = ground::addDrawer(this);
@@ -530,7 +569,10 @@ namespace kanan {
         case Timing::Freeze: {
             // Ice Spear: it also freezes everyone along its path from you to the target as it flies (a
             // crystal's too: it hands finding its targets to its spell). The spear sticks in the target.
-            auto width = spellValue(g_iceSpearWidth, true);
+            // Its own GetAttackWidth export is gone from 604.0 on; the rank's attack width (what it
+            // returned) is still there. A crystal's spell is left without one, as before.
+            auto width = g_iceSpearWidth != 0 ? spellValue(g_iceSpearWidth, true) :
+                (isCrystal ? 0.0f : SkillRange::levelValueAt(me, m_aim.skill, iceSpearWidthOffset));
 
             m_delay = (uint32_t)spellValue(g_iceSpearFreeze, false);
             m_aim.isLine = width > 0.0f;

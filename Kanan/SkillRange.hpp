@@ -128,6 +128,10 @@ namespace kanan {
         // A function of that spell's class called at the crystal's level (address 0: the spell's splash
         // radius), as the crystal's own functions call it; 0 if it can't be.
         static float crystalSpellValue(void* character, uint16_t skill, uintptr_t address, bool isFloat);
+        // A number from the skill's data for your rank (core::SSkillLevelDesc), at the offset; 0 if
+        // none. For a Skill.dll export that was dropped but only read such a field (Ice Spear's
+        // attack width).
+        static float levelValueAt(void* character, uint16_t skill, uintptr_t offset);
 
     private:
         // Works out the ring for the loaded skill.

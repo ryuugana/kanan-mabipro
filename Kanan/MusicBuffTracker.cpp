@@ -566,7 +566,8 @@ namespace kanan {
         string decompName = string("?stdapi_DecompressString@core@@YA?AV") + eslStrTmpl + "@esl@@ABV23@@Z";
         string psgStrName = string("?stdapi_GetPSGLength@core@@YAKV") + eslStrTmpl + "@esl@@@Z";
         string dispName = string("?GetDisplayName@ICharacter@core@@QBE?AV") + eslStrTmpl + "@esl@@_N0@Z";
-        string condMetaName = string("?GetMetaString@IConditionMgr@core@@QBE_NW4ECharacterCondition@@AAV") + eslStrTmpl + "@esl@@@Z";
+        string condMetaName = string("?GetMeta@IConditionMgr@core@@UBE_NW4ECharacterCondition@@AAV") + eslStrTmpl + "@esl@@@Z";
+        string condMetaLegacyName = string("?GetMetaString@IConditionMgr@core@@QBE_NW4ECharacterCondition@@AAV") + eslStrTmpl + "@esl@@@Z";
 
         g_apis.stringFromText = reinterpret_cast<StringFromTextFn>(GetProcAddress(esl, fromTextName.c_str()));
         g_apis.stringFree = reinterpret_cast<StringFreeFn>(GetProcAddress(esl, freeName.c_str()));
@@ -576,12 +577,32 @@ namespace kanan {
         g_apis.getPsgLenId = reinterpret_cast<GetPsgLenIdFn>(GetProcAddress(stdMod, "?stdapi_GetPSGLength@core@@YAKK@Z"));
         g_apis.getPsgLenStr = reinterpret_cast<GetPsgLenStrFn>(GetProcAddress(stdMod, psgStrName.c_str()));
         g_apis.getDisplayName = reinterpret_cast<GetDisplayNameFn>(GetProcAddress(stdMod, dispName.c_str()));
+        // 605.0 changed GetFlag's parameter from long to unsigned long (_KJ -> _KK) and renamed
+        // GetMetaString to the virtual GetMeta (?...QBE_N... -> ?...UBE_N...).
         g_apis.conditionGetFlag = reinterpret_cast<ConditionGetFlagFn>(
-            GetProcAddress(stdMod, "?GetFlag@IConditionMgr@core@@QBE_KJ@Z"));
+            GetProcAddress(stdMod, "?GetFlag@IConditionMgr@core@@QBE_KK@Z"));
+        if (g_apis.conditionGetFlag == nullptr) {
+            g_apis.conditionGetFlag = reinterpret_cast<ConditionGetFlagFn>(
+                GetProcAddress(stdMod, "?GetFlag@IConditionMgr@core@@QBE_KJ@Z"));
+        }
         g_apis.conditionGetMeta = reinterpret_cast<ConditionGetMetaFn>(
             GetProcAddress(stdMod, condMetaName.c_str()));
+        if (g_apis.conditionGetMeta == nullptr) {
+            g_apis.conditionGetMeta = reinterpret_cast<ConditionGetMetaFn>(
+                GetProcAddress(stdMod, condMetaLegacyName.c_str()));
+        }
 
         g_apis.loaded = true;
+
+        if (g_apis.stringFromText == nullptr || g_apis.stringFree == nullptr || g_apis.stringContent == nullptr ||
+            g_apis.decompressString == nullptr || g_apis.getPsgLenId == nullptr || g_apis.getPsgLenStr == nullptr ||
+            g_apis.getDisplayName == nullptr || g_apis.conditionGetFlag == nullptr || g_apis.conditionGetMeta == nullptr)
+        {
+            log("[MusicBuffTracker] Some game functions weren't found (name %d/%d/%d, mml %d/%d, display %d, condition flag %d, condition meta %d)",
+                g_apis.stringFromText != nullptr, g_apis.stringFree != nullptr, g_apis.stringContent != nullptr,
+                g_apis.decompressString != nullptr, g_apis.getPsgLenId != nullptr && g_apis.getPsgLenStr != nullptr,
+                g_apis.getDisplayName != nullptr, g_apis.conditionGetFlag != nullptr, g_apis.conditionGetMeta != nullptr);
+        }
     }
 
     uint32_t MusicBuffTracker::queryPsgLengthByIdSafe(uint32_t scoreId) {

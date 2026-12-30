@@ -69,19 +69,21 @@ namespace kanan {
         m_entryPatch{},
         m_textPatch{}
     {
-        // RET 0Ch (end of previous function) / PUSH EBP / SUB ESP, 64h / PUSH 20h / MOV EAX, ... / CALL ... /
+        // PUSH EBP / SUB ESP, 64h / PUSH 20h / MOV EAX, ... / CALL ... /
         // MOV ESI, ECX / MOV [EBP+64h], ESI / AND [EBP+58h], 0 / PUSH [EBP+78h]
-        auto entry = scan("Pleione.dll", "C2 0C 00 55 83 EC 64 6A 20 B8 ? ? ? ? E8 ? ? ? ? 8B F1 89 75 64 83 65 58 00 FF 75 78");
+        // (No anchor on the previous function's RET 0Ch: that belongs to whatever function
+        // is laid out before this one, so it moves whenever the code is reordered.)
+        auto entry = scan("Pleione.dll", "55 83 EC 64 6A 20 B8 ? ? ? ? E8 ? ? ? ? 8B F1 89 75 ? 83 65 ? 00 FF 75 ?");
 
         // CALL ESI / MOV ECX, [EBP+70h] / PUSH L"<color=1>" / CALL [CStringT::operator+=] / PUSH [EBP+70h]
-        auto text = scan("Pleione.dll", "FF D6 8B 4D 70 68 ? ? ? ? FF 15 ? ? ? ? FF 75 70");
+        auto text = scan("Pleione.dll", "FF D6 8B 4D 70 68 ? ? ? ? FF 15 ? ? ? ? FF 75 ?");
 
         if (!entry || !text) {
             log("[ShowItemID] Failed to find the item description code (%p %p).", entry.value_or(0), text.value_or(0));
             return;
         }
 
-        auto entryAddress = *entry + 3;
+        auto entryAddress = *entry;
         auto textAddress = *text + 5;
 
         g_originalText = *(const wchar_t**)(textAddress + 1);

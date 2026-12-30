@@ -54,23 +54,23 @@ namespace kanan {
         // function below it (6386e604) is detoured by the game itself at runtime, so this is the
         // one to hook.
         constexpr auto clickHandlerPattern =
-            "53 56 8B F1 33 DB 57 C6 86 B5 00 00 00 00 C6 86 B6 00 00 00 00 89 9E C0 00 00 00 E8 ? ? ? ? "
-            "8B F8 3B FB 74 34 8B 8F A4 00 00 00 6A 53 FF 15 ? ? ? ? 84 C0 0F 85 ? ? ? ? 8B 8F 90 00 00 00 "
-            "68 03 5A 00 00 FF 15 ? ? ? ? 84 C0 74 09 53 53 8B CF E8 ? ? ? ? 6A 01 8B CE E8 ? ? ? ?";
+            "53 56 8B F1 33 DB 57 C6 86 ? 00 00 00 00 C6 86 ? 00 00 00 00 89 9E ? 00 00 00 E8 ? ? ? ? "
+            "8B F8 3B FB 74 ? 8B 8F ? 00 00 00 6A 53 FF 15 ? ? ? ? 84 C0 0F 85 ? ? ? ? 8B 8F ? 00 00 00 "
+            "68 03 5A 00 00 FF 15 ? ? ? ? 84 C0 74 ? 53 53 8B CF E8 ? ? ? ? 6A 01 8B CE E8 ? ? ? ?";
         // The body (from +0xC) of the walk-to-click function 6386e604: its first 5 bytes are a jmp
         // installed by the game, so anchor to the body and step back 0xC.
         constexpr auto clickBodyPattern =
-            "89 4D E8 E8 ? ? ? ? 8B F8 89 7D E4 85 FF 0F 84 ? ? ? ? 8B 8F 8C 00 00 00 FF 15 ? ? ? ? "
-            "84 C0 74 22";
+            "89 4D E8 E8 ? ? ? ? 8B F8 89 7D E4 85 FF 0F 84 ? ? ? ? 8B 8F ? 00 00 00 FF 15 ? ? ? ? "
+            "84 C0 74 ?";
         // Within that function, the call to the walk command (CCharacter -> move to x, z).
         constexpr uintptr_t clickBodyMoveCallOffset = 0x49 - 0xC;
         // Object id (lo, hi) -> CCharacter* (this = CWorld singleton).
         constexpr auto resolvePattern =
-            "55 8B EC 51 8D 45 08 50 8D 45 FC 50 83 C1 24 E8 ? ? ? ? 8B 45 FC 85 C0 74 05 8B 40 10 EB "
-            "02 33 C0 C9 C2 08 00";
+            "55 8B EC 51 8D 45 ? 50 8D 45 ? 50 83 C1 24 E8 ? ? ? ? 8B 45 ? 85 C0 74 05 8B 40 10 EB "
+            "? 33 C0 C9 C2 08 00";
         // Local player getter; it loads the world singleton from a global at +8 (relocated imm32).
         constexpr auto localCharPattern =
-            "FF 71 14 8B 41 10 8B 0D ? ? ? ? 50 E8 ? ? ? ? C3";
+            "FF 71 ? 8B 41 10 8B 0D ? ? ? ? 50 E8 ? ? ? ? C3";
 
         using ResolveFn = void* (__thiscall*)(void* world, uint32_t lo, uint32_t hi);
         using MoveFn = void (__thiscall*)(void* character, float x, float z, int run, int a5, int a6);
