@@ -2452,6 +2452,17 @@ namespace kanan {
                 ImGui::Spacing();
                 ImGui::Separator();
                 ImGui::Spacing();
+
+                if (drawSidebarRow("##NavSettings", trUI("Kanan Settings"),
+                        m_sidebarView == SidebarView::Settings, 0, pal, 0))
+                {
+                    m_sidebarView = SidebarView::Settings;
+                    m_selectedMod = nullptr;
+                }
+
+                ImGui::Spacing();
+                ImGui::Separator();
+                ImGui::Spacing();
                 ImGui::PushStyleColor(ImGuiCol_Text, pal.textMuted);
                 ImGui::TextUnformatted(trUI("  CATEGORIES"));
                 ImGui::PopStyleColor();
@@ -2472,16 +2483,6 @@ namespace kanan {
                     ImGui::PopID();
                 }
 
-                ImGui::Spacing();
-                ImGui::Separator();
-                ImGui::Spacing();
-
-                if (drawSidebarRow("##NavSettings", trUI("Kanan Settings"),
-                        m_sidebarView == SidebarView::Settings, 0, pal, 0))
-                {
-                    m_sidebarView = SidebarView::Settings;
-                    m_selectedMod = nullptr;
-                }
             }
             ImGui::EndChild();
 
