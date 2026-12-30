@@ -257,12 +257,11 @@
       {
         "location": "Pleione.dll",
         "pushString": "code.client.PLW_AviationComponent.9",
-        "offset": -6,
+        "offset": -5,
         "jumpTo": {
           "pattern": "FF 15 ? ? ? ? 03 47 50 8B CF 50 E8 ? ? ? ? 8B 4F 2C",
           "range": 512
-        },
-        "patch": "90"
+        }
       }
     ]
   },
