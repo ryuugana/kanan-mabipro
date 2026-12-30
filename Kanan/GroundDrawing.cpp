@@ -43,7 +43,8 @@ namespace ground {
         0x83, 0xC1, 0x24 };
 
     // pleione::CWorld::GetScene (Pleione, __thiscall on the world).
-    constexpr auto getScenePattern = "80 79 09 00 74 ? A1 ? ? ? ? 8B 08 8B 01 FF 60 58 33 C0 C3 80 79 09 00";
+    // 605.0: CWorld::GetScene tail-jumps through vtable slot +0x50 (was +0x58).
+    constexpr auto getScenePattern = "80 79 09 00 74 ? A1 ? ? ? ? 8B 08 8B 01 FF 60 50 33 C0 C3 80 79 09 00";
 
     // How far above the ground discs are drawn.
     constexpr float lift = 4.0f;
@@ -830,6 +831,22 @@ namespace ground {
         }
 
         return viewProjection(out);
+    }
+
+    void* mainCamera() {
+        if (!g_isReady && !init()) {
+            return nullptr;
+        }
+
+        __try {
+            auto world = *g_world;
+            auto scene = world != nullptr ? g_getScene(world) : nullptr;
+
+            return scene != nullptr ? g_sceneCamera(scene) : nullptr;
+        }
+        __except (EXCEPTION_EXECUTE_HANDLER) {
+            return nullptr;
+        }
     }
 
     bool worldToScreen(float wx, float wy, float wz, float& sx, float& sy,

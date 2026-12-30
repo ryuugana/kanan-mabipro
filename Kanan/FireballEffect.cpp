@@ -71,6 +71,7 @@ namespace kanan {
         using TexMgrLoadImmMemFn      = bool (__thiscall*)(void* texMgr, const EslStringW* name, const uint8_t* bytes, uint32_t len);
         using TexMgrInvOrderFn        = void (__thiscall*)(void* texMgr);
         using MatMgrGetMatIdFn        = uint32_t (__thiscall*)(void* matMgr, const EslStringW* matName);
+        using MatMgrFindFn            = const void* (__thiscall*)(void* matMgr, const EslStringW* matName);
         using MatMgrGetMatIdFromTexFn = uint32_t (__thiscall*)(void* matMgr, const EslStringW* texName);
         using MatMgrRegisterTexFn     = bool (__thiscall*)(void* matMgr, const EslStringW* texName, uint32_t matId);
         using EffPlayerAddEffectFn    = bool (__thiscall*)(void* ep, const EslStringW* emitterName, const EslStringW* instName, uint32_t* outIdx, bool flag);
@@ -107,6 +108,27 @@ namespace kanan {
         TexMgrLoadImmMemFn      g_texMgrLoadImmMem = nullptr;
         TexMgrInvOrderFn        g_texMgrInvOrder = nullptr;
         MatMgrGetMatIdFn        g_matMgrGetMatId = nullptr;
+        MatMgrFindFn            g_matMgrFind = nullptr;
+
+        // 605.0 dropped the ?GetMaterialId@CMaterialMgr export (it had no internal callers).
+        // ?Find is still exported; GetMaterialId was Find + reading the id out of the material.
+        uint32_t materialIdForName(void* matMgr, const EslStringW* matName) {
+            if (g_matMgrGetMatId != nullptr) {
+                return g_matMgrGetMatId(matMgr, matName);
+            }
+
+            if (g_matMgrFind == nullptr || matName == nullptr) {
+                return 0;
+            }
+
+            const uint8_t* material = static_cast<const uint8_t*>(g_matMgrFind(matMgr, matName));
+            if (material == nullptr) {
+                return 0;
+            }
+
+            const uint8_t* holder = *reinterpret_cast<const uint8_t* const*>(material + 0x30);
+            return holder != nullptr ? *reinterpret_cast<const uint32_t*>(holder) : 0u;
+        }
         MatMgrGetMatIdFromTexFn g_matMgrGetMatIdFromTex = nullptr;
         MatMgrRegisterTexFn     g_matMgrRegisterTex = nullptr;
         void*                   g_addEffectAddr = nullptr;
@@ -297,10 +319,9 @@ namespace kanan {
 
             // Verified from Renderer2.dll machine code:
             //   mov ecx, dword ptr [g_cRendererBlock]
-            //   call [vtable + 0x0C]  (IsInitialized)
-            //   call [vtable + 0x20]  (GetContext)
-            //   ctx->[vtable + 0xD4]  (CTextureMgrContext*)
-            //   ctx->[vtable + 0xD8]  (CMaterialMgr*)
+            //   605.0: call [vtable + 0x0C] (IsInitialized); call [vtable + 0x1C] (Device/GetContext,
+            //   was 0x20); ctx->[vtable + 0xC0] (TextureMgr, was 0xD4); ctx->[vtable + 0xC4]
+            //   (MaterialMgr, was 0xD8). The old slots are now PreRender / TextRenderer / ImageRenderer.
             void* rendererObj = *reinterpret_cast<void**>(g_rendererBlockPtr);
             if (rendererObj == nullptr) {
                 return false;
@@ -316,7 +337,7 @@ namespace kanan {
                 return false;
             }
 
-            auto getCtx = reinterpret_cast<RendererGetCtxFn>(rVtbl[0x20 / 4]);
+            auto getCtx = reinterpret_cast<RendererGetCtxFn>(rVtbl[0x1C / 4]);
             if (getCtx == nullptr) {
                 return false;
             }
@@ -331,8 +352,8 @@ namespace kanan {
                 return false;
             }
 
-            auto getTexMgr = reinterpret_cast<CtxGetSubMgrFn>(ctxVtbl[0xD4 / 4]);
-            auto getMatMgr = reinterpret_cast<CtxGetSubMgrFn>(ctxVtbl[0xD8 / 4]);
+            auto getTexMgr = reinterpret_cast<CtxGetSubMgrFn>(ctxVtbl[0xC0 / 4]);
+            auto getMatMgr = reinterpret_cast<CtxGetSubMgrFn>(ctxVtbl[0xC4 / 4]);
             if (getTexMgr == nullptr || getMatMgr == nullptr) {
                 return false;
             }
@@ -445,6 +466,8 @@ namespace kanan {
         g_texMgrLoadImmMem      = reinterpret_cast<TexMgrLoadImmMemFn>(GetProcAddress(r2, "?_LoadImmediateFromMemory@CTextureMgrContext@pleione@@AAE_NABV?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@PBEK@Z"));
         g_texMgrInvOrder        = reinterpret_cast<TexMgrInvOrderFn>(GetProcAddress(r2, "?InvalidateRenderingOrder@CTextureMgrContext@pleione@@QAEXXZ"));
         g_matMgrGetMatId        = reinterpret_cast<MatMgrGetMatIdFn>(GetProcAddress(r2, "?GetMaterialId@CMaterialMgr@pleione@@QAEKABV?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@@Z"));
+        // 605.0 no longer exports GetMaterialId; ?Find is the same lookup without the id read.
+        g_matMgrFind            = reinterpret_cast<MatMgrFindFn>(GetProcAddress(r2, "?Find@CMaterialMgr@pleione@@QAEPBUmaterial@2@ABV?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@@Z"));
         g_matMgrGetMatIdFromTex = reinterpret_cast<MatMgrGetMatIdFromTexFn>(GetProcAddress(r2, "?GetMaterialIdFromTextureName@CMaterialMgr@pleione@@QAEKABV?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@@Z"));
         g_matMgrRegisterTex     = reinterpret_cast<MatMgrRegisterTexFn>(GetProcAddress(r2, "?RegisterTexture@CMaterialMgr@pleione@@QAE_NABV?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@K@Z"));
         g_addEffectAddr         = reinterpret_cast<void*>(GetProcAddress(r2, "?AddEffect@effectplayer@pleione@@QAE_NABV?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@0AAK_N@Z"));
@@ -459,7 +482,7 @@ namespace kanan {
             g_effMgrLoadXmlStr && g_effMgrGetEmitterType &&
             g_effBaseMakeRef && g_effBaseDestroy &&
             g_texMgrFindTex && g_texMgrLoadImm && g_texMgrLoadImmMem && g_texMgrInvOrder &&
-            g_matMgrGetMatId && g_matMgrGetMatIdFromTex && g_matMgrRegisterTex &&
+            (g_matMgrGetMatId || g_matMgrFind) && g_matMgrGetMatIdFromTex && g_matMgrRegisterTex &&
             g_addEffectAddr && g_playAddr && g_epSetSizeRate;
 
         return m_exportsReady;
@@ -1268,7 +1291,7 @@ namespace kanan {
                 //    (CMaterialMgr::RegisterTexture does NOT lowercase internally, while lookup does.)
                 if (g_matMgrGetMatIdFromTex(matMgr, texName.ptr()) == 0) {
                     ScopedEslStringW matName(t.materialName.c_str());
-                    uint32_t matId = g_matMgrGetMatId(matMgr, matName.ptr());
+                    uint32_t matId = materialIdForName(matMgr, matName.ptr());
                     if (matId != 0) {
                         if (g_matMgrRegisterTex(matMgr, texName.ptr(), matId)) {
                             changedAny = true;

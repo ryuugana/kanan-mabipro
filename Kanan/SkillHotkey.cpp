@@ -94,7 +94,9 @@ namespace kanan {
         __try {
             auto mgr = g_skillDescMgr();
 
-            if (mgr == nullptr || !g_skillDescReady(mgr, nullptr)) {
+            // 605.0 dropped the ?IsInitialized@CSkillDescMgr@@QBE_NXZ export (it was just
+            // `mov al,[ecx]; ret`); the flag is still byte 0 (StartUp sets it, CleanUp checks it).
+            if (mgr == nullptr || !(g_skillDescReady ? g_skillDescReady(mgr, nullptr) : *(uint8_t*)mgr != 0)) {
                 return false;
             }
 
@@ -758,9 +760,10 @@ namespace kanan {
                 "?GetSafeContent@?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@QBEPB_WXZ");
         }
 
-        // CUISkillMgr::UseSkill: push 70h; mov eax, <handler>; call _EH_prolog3; mov eax, [ebp+10h];
-        // xor ebx, ebx; mov [ebp-50h], ecx; mov [ebp-60h], eax; cmp [ebp+8], bx
-        auto useSkill = scan("Pleione.dll", "6A 70 B8 ? ? ? ? E8 ? ? ? ? 89 4D B0 8B 45 10 33 DB 89 45 A0 66 39 5D 08");
+        // CUISkillMgr::UseSkill (605.0: plain frame + /GS cookie, no _EH_prolog3):
+        // push ebp; mov ebp,esp; sub esp,44h; mov eax,[cookie]; xor eax,ebp; mov [ebp-4],eax;
+        // cmp word [ebp+8],0; ... ; mov [ebp-44h],ecx; mov [ebp-40h],eax; jne; ...
+        auto useSkill = scan("Pleione.dll", "55 8B EC 83 EC 44 A1 ? ? ? ? 33 C5 89 45 FC 66 83 7D 08 00 8B 45 10 89 4D BC 89 45 C0 75 07 32 C0 E9 ? ? ? ? 8B 0D ? ? ? ? 8B 81 C0 00 00 00 56 FF B1 C4 00 00 00 50 E8");
 
         // CCharacter::CommandProcessSkill: push 10h; mov eax, <handler>; call _EH_prolog3; mov edi, ecx;
         // mov eax, [edi]; and [ebp-4], 0; call [eax+208h]; test al, al; jz ...
@@ -772,7 +775,7 @@ namespace kanan {
         }
 
         auto messages = g_ctor && g_ctorOp && g_writeU16 && g_writeU64 && g_copy && g_dtor && g_send && g_instance;
-        auto skillData = g_skillDescMgr && g_skillDescReady && g_findSkillDesc && g_targetPreference && g_skillType &&
+        auto skillData = g_skillDescMgr && g_findSkillDesc && g_targetPreference && g_skillType &&
             g_useType && g_waitLock && g_processLock && g_isHidden && g_stringContent;
 
         if (!messages || !skillData || !g_getProgress || !g_interfaceMgr || !useSkill || !g_commandProcessSkill) {
@@ -783,8 +786,8 @@ namespace kanan {
             return;
         }
 
-        // UseSkill +34h: call <find object> (E8 rel32), right after pushing your character's id.
-        auto findCall = *useSkill + 0x34;
+        // UseSkill +3Bh (605.0: was +34h): call <find object> (E8 rel32), right after pushing your character's id.
+        auto findCall = *useSkill + 0x3B;
 
         if (*(uint8_t*)findCall != 0xE8) {
             log("[SkillHotkey] UseSkill doesn't look as expected");

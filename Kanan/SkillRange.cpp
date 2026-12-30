@@ -212,7 +212,7 @@ namespace kanan {
     static bool isReady() {
         return g_getCurrentSkill != nullptr && g_findHandler != nullptr && g_findSkill != nullptr &&
             g_splashRadius != nullptr && g_attackType != nullptr && g_meleeRange != nullptr &&
-            g_rangedBonus != nullptr && g_skillDescMgr != nullptr && g_skillDescReady != nullptr &&
+            g_rangedBonus != nullptr && g_skillDescMgr != nullptr &&
             g_findSkillDesc != nullptr && g_targetRange != nullptr && g_skillType != nullptr;
     }
 
@@ -241,7 +241,9 @@ namespace kanan {
         __try {
             auto mgr = g_skillDescMgr();
 
-            if (mgr == nullptr || !g_skillDescReady(mgr)) {
+            // 605.0 dropped the ?IsInitialized@CSkillDescMgr@@QBE_NXZ export (it was just
+            // `mov al,[ecx]; ret`); the flag is still byte 0 (StartUp sets it, CleanUp checks it).
+            if (mgr == nullptr || !(g_skillDescReady ? g_skillDescReady(mgr) : *(uint8_t*)mgr != 0)) {
                 return false;
             }
 
@@ -1030,7 +1032,7 @@ namespace kanan {
         if (!isReady()) {
             log("[SkillRange] Missing: skill %d, ranges %d %d %d %d, skill data %d", g_getCurrentSkill != nullptr,
                 g_splashRadius != nullptr, g_attackType != nullptr, g_meleeRange != nullptr, g_rangedBonus != nullptr,
-                g_skillDescMgr != nullptr && g_skillDescReady != nullptr && g_findSkillDesc != nullptr &&
+                g_skillDescMgr != nullptr && g_findSkillDesc != nullptr &&
                 g_targetRange != nullptr && g_skillType != nullptr);
             return false;
         }
