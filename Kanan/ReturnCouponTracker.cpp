@@ -37,7 +37,7 @@ namespace kanan {
         constexpr unsigned long kOpViewFlyerReply      = 0xA866;
 
         // Verified ICharacter::GetInventory() vtable byte offset (Standard/Pleione).
-        constexpr uintptr_t kCharGetInvSlot = 0x54;
+        constexpr uintptr_t kCharGetInvSlot = 0x3C;  // 606.1: was 0x54
 
         // Silent background flyer prober pacing & timeout constants (ms).
         constexpr uint32_t kScanIntervalMs      = 1500;

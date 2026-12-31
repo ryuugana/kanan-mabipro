@@ -27,9 +27,9 @@ using namespace std;
 namespace kanan {
     namespace {
         // Offsets on pleione::CCharacter, pleione::CInventory, and pleione::CAction (MabiPro G13 client).
-        constexpr uintptr_t characterParameterSlot = 0x50;
+        constexpr uintptr_t characterParameterSlot = 0x38;  // 606.1: was 0x50
         constexpr uintptr_t characterSkillMgr = 0x90;
-        constexpr uintptr_t characterConditionMgrSlot = 0xA8;
+        constexpr uintptr_t characterConditionMgrSlot = 0x90;  // 606.1: was 0xA8
         constexpr uintptr_t characterRenderEntryOffset = 0x198;
         constexpr uintptr_t inventoryOwnerOffset = 0x28;
         constexpr uintptr_t actionOwnerOffset = 0x40;

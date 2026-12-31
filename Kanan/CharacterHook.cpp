@@ -87,7 +87,7 @@ namespace kanan {
     // ======================================================================================
     namespace {
         namespace cond_offsets {
-            constexpr uintptr_t getConditionMgr = 0xA8;
+            constexpr uintptr_t getConditionMgr = 0x90;  // 606.1: was 0xA8
             constexpr uintptr_t sticker = 0x0C;
             constexpr uintptr_t conditionBalloon = 0x70;
             constexpr uintptr_t balloonRenderSlot = 0x18; // CConditionBalloon::Render (vtable[6])

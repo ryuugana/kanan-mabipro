@@ -33,7 +33,7 @@ namespace kanan {
         using ConditionGetFlagFn = uint64_t(__thiscall*)(void* condMgr, uint32_t wordIndex);
         using ConditionGetMetaFn = bool(__thiscall*)(void* condMgr, uint32_t condId, EslString* out);
 
-        constexpr uintptr_t characterConditionMgrSlot = 0xA8;
+        constexpr uintptr_t characterConditionMgrSlot = 0x90;  // 606.1: was 0xA8
 
         struct MusicApis {
             bool loaded{ false };

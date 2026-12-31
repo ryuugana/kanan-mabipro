@@ -66,7 +66,7 @@ namespace kanan {
         "CSkillWandEgoSpecialAttack",
     };
     // Where the character's state manager comes from (a virtual), and the weapon kind asked for.
-    constexpr uintptr_t characterStateMgrSlot = 0x80;
+    constexpr uintptr_t characterStateMgrSlot = 0x68;  // 606.1: was 0x80
     constexpr uint32_t mainWeapon = 1;
     // Range functions a skill class can have (Skill.dll exports), in the order they're tried. The
     // warp range is how far Final Hit and Final Shot teleport you; the others are per-rank ranges
@@ -120,7 +120,7 @@ namespace kanan {
     // Where the character keeps its skill manager, and the virtual giving its parameters
     // (core::IParameter).
     constexpr uintptr_t characterSkillMgr = 0x90;
-    constexpr uintptr_t characterParameterSlot = 0x50;
+    constexpr uintptr_t characterParameterSlot = 0x38;  // 606.1: was 0x50
 
     // The ring: how many steps around, and how far you move before the ground under it is looked
     // at again (it moves with you in between).

@@ -33,9 +33,9 @@ namespace kanan {
         constexpr uintptr_t popupTargetHigh = 0x15C;
 
         // CCharacter vtable slots.
-        constexpr size_t vtblGetPosition = 0x1FC / 4;
-        constexpr size_t vtblIsLocalCharacter = 0x208 / 4;
-        constexpr size_t vtblGetRegion = 500 / 4;
+        constexpr size_t vtblGetPosition = 0x1D4 / 4;      // 606.1: was 0x1FC
+        constexpr size_t vtblIsLocalCharacter = 0x1E0 / 4;  // 606.1: was 0x208
+        constexpr size_t vtblGetRegion = 0x1CC / 4;          // 606.1: was 500
 
         // How close to the target to stop, and how often to re-check the follow (the game's own
         // Exchange approach loop ticks every ~200 ms).

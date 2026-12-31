@@ -71,7 +71,7 @@ namespace kanan {
     __declspec(naked) static void combatPowerTextCommon() {
         __asm {
             mov     eax, [ecx]
-            call    dword ptr [eax + 4Ch]       // character's parameters (same call AstralWorld uses)
+            call    dword ptr [eax + 34h]       // character's parameters (606.1: slot moved 0x4C -> 0x34)
             push    eax                         // parameters, kept for GetLifeMax
             mov     ecx, eax
             call    g_getCombatPower

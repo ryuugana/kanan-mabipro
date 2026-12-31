@@ -19,7 +19,7 @@ namespace ground {
     // CCharacter::Actor returns), and the virtual giving its parameters (core::IParameter).
     constexpr uintptr_t characterAppearance = 0x198;
     constexpr uintptr_t appearanceFramework = 8;
-    constexpr uintptr_t characterParameterSlot = 0x50;
+    constexpr uintptr_t characterParameterSlot = 0x38;  // 606.1: was 0x50
     // core::stdapi_FindCharacter (Standard.dll, exported by ordinal only), and your character's id
     // at CInterfaceMgr +0xC0.
     constexpr WORD findCharacterOrdinal = 12859;

@@ -43,8 +43,8 @@ namespace kanan {
         constexpr uint16_t SIM_PORT = 47391;
 
         // Verified MabiPro G13 client offsets (from g13decomp/mabipro Pleione & Standard):
-        constexpr uintptr_t kCharGetParamSlot   = 0x50;  // ICharacter::GetParameter()
-        constexpr uintptr_t kCharGetInvSlot     = 0x54;  // ICharacter::GetInventory()
+        constexpr uintptr_t kCharGetParamSlot   = 0x38;  // 606.1: was 0x50; ICharacter::GetParameter()
+        constexpr uintptr_t kCharGetInvSlot     = 0x3C;  // 606.1: was 0x54; ICharacter::GetInventory()
         constexpr uintptr_t kCharParamOff       = 0x88;  // pleione::CCharacter::parameter (IParameter*)
         constexpr uintptr_t kCharActionOff      = 0x8C;  // pleione::CCharacter::action (CAction*)
         constexpr uintptr_t kCharRenderEntryOff = 0x198; // pleione::CCharacter::renderEntry
