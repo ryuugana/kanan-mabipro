@@ -38,8 +38,9 @@
       },
       {
         "location": "Pleione.dll",
-        "pattern": "75 ? 80 7E ? ? 75 12",
-        "patch": "90 90 90 90 90 90 90 90"
+        "pattern": "84 C0 75 ? 39 5E 04 75 12",
+        "offset": 2,
+        "patch": "90 90 90 90 90 90 90"
       }
     ]
   },
