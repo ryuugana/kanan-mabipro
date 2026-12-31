@@ -521,9 +521,11 @@ namespace kanan {
         }
 
         // pleione::CWindowMgr's text measuring and drawing, used by the name tags themselves.
+        // 605.0: EH frame size 0x134 (measure) / 0x144 (render); 606.1: 0xEC / 0xFC, so the
+        // frame immediate (first push of the _EH_prolog3 stub) is wildcarded.
         auto esl = GetModuleHandleA("ESL.dll");
-        auto measureString = scan("Pleione.dll", "68 34 01 00 00 B8 ? ? ? ? E8 ? ? ? ? 8B F1 8D 8D ? ? ? ? FF 15 ? ? ? ? 8B 45 ?");
-        auto renderString = scan("Pleione.dll", "68 44 01 00 00 B8 ? ? ? ? E8 ? ? ? ? 8B F9 8D 4D ? FF 15 ? ? ? ? 83 65 ? 00 8D 8D ? ? ? ?");
+        auto measureString = scan("Pleione.dll", "68 ? ? 00 00 B8 ? ? ? ? E8 ? ? ? ? 8B F1 8D 8D ? ? ? ? FF 15 ? ? ? ? 8B 45 ? 83 65 ? 00");
+        auto renderString = scan("Pleione.dll", "68 ? ? 00 00 B8 ? ? ? ? E8 ? ? ? ? 8B F9 8D 4D ? FF 15 ? ? ? ? 83 65 ? 00 8D 8D ? ? ? ?");
 
         if (esl != nullptr && measureString && renderString) {
             g_stringConstruct = (StringConstruct)GetProcAddress(esl,

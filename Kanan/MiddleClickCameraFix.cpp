@@ -55,8 +55,11 @@ namespace kanan {
         //    instead of the RButton target, while keeping RButton's normal LoseFocus() intact
         //    so right-click dragging still unfocuses the chat input box as expected.
         //    605.0: MButton target 0x5AC -> 0x584, RButton target 0x5A0 -> 0x578.
+        //    606.1: Pleione reads [esi+0x578] (the RButton target) itself, so the 0x78 write is a
+        //    no-op there; the scan wildcards the moved target offset low byte (0x84 / 0x78, same
+        //    0x05 page) and the cursor push offsets.
         if (auto addr = scan("Pleione.dll",
-            "56 8B F1 8B 86 84 05 00 00 48 74 ? FF B6 A4 05 00 00"))
+            "56 8B F1 8B 86 ? 05 00 00 48 74 ? FF B6 ? 05 00 00 8B 0D ? ? ? ? FF B6 ? 05 00 00 E8 ? ? ? ? 85 C0 74 ? 8B 10 81 C6 98 01 00 00 56 8B C8 FF 52 70"))
         {
             Patch p{};
             p.address = *addr + 5;
@@ -70,7 +73,7 @@ namespace kanan {
         // 4. CGlobalConsole::CheckPickingChange: keep UI/world hover active while middle-click
         //    is held so right-click can still target menus/NPCs/UI (RButton/LButton untouched).
         //    605.0: fields moved (5A8/5AC -> 580/584, 59C/5A0 -> 574/578) and the compare is now
-        //    cmp dword [esi+..], 1, so the jne that gets NOP'd sits at +16.
+        //    cmp dword [esi+..], 1, so the jne that gets NOP'd sits at +16. Unchanged in 606.1.
         if (auto addr = scan("Pleione.dll",
             "80 BE ? ? 00 00 00 74 ? 83 BE ? ? 00 00 01 75 ? 80 BE ? ? 00 00 00 74 ? 83 BE ? ? 00 00 01 74 ?"))
         {
@@ -85,7 +88,7 @@ namespace kanan {
 
         // 5. CGlobalConsole::ControlCursor: don't freeze cursor updates while middle-click
         //    is held (RButton/LButton untouched).
-        //    605.0: fields moved (5A8 -> 580, 59C -> 574).
+        //    605.0: fields moved (5A8 -> 580, 59C -> 574). Unchanged in 606.1.
         if (auto addr = scan("Pleione.dll",
             "38 9E ? ? 00 00 0F 85 ? ? ? ? 38 9E ? ? 00 00 0F 85 ? ? ? ? 83 BE ? ? 00 00 01"))
         {

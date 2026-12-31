@@ -88,9 +88,11 @@ namespace kanan {
 
         // The item description adds "</color>" right after the poison line. There are two copies of
         // this code (AstralWorld patched only the second one); patch both.
-        //   test al, al / je +2B / mov ecx, [ebp+70h] / push "<color=6>" / call += /
-        //   mov ecx, [ebp+70h] / lea eax, [ebp+54h] / push eax / call += / mov ecx, [ebp+70h] / push "</color>"
-        const char* pattern = "84 C0 74 2B 8B 4D 70 68 ? ? ? ? FF 15 ? ? ? ? 8B 4D 70 8D 45 54 50 FF 15 ? ? ? ? 8B 4D 70 68";
+        //   test al, al / je +2B / mov ecx, [ebp+68h] / push "<color=6>" / call += /
+        //   mov ecx, [ebp+68h] / lea eax, [ebp+50h] / push eax / call += / mov ecx, [ebp+68h] / push "</color>"
+        // (606.1 moved the stack slots from 70h/54h to 68h/50h; the pattern wildcards them.
+        // The "</color>" push is still 34 bytes in.)
+        const char* pattern = "84 C0 74 ? 8B 4D ? 68 ? ? ? ? FF 15 ? ? ? ? 8B 4D ? 8D 45 ? 50 FF 15 ? ? ? ? 8B 4D ? 68";
         auto address = scan("Pleione.dll", pattern);
 
         while (address) {

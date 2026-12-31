@@ -2333,7 +2333,7 @@ namespace kanan {
             }
         }
 
-        // Hook on core::CSkillHealing::OnProcessing (Skill.dll, skill 30001 = Restoration).
+        // Hook on core::CSkillHealing::OnProcessing (core::CSkillRestoration in 606.1+; Skill.dll, skill 30001 = Restoration).
         // Only tracks casts initiated by the local player (caster == localCharacter) on self or another player.
         static void __fastcall hookedHealingOnProcessing(void* handler, void* /*edx*/, SkillContext* ctx, MintMessage msg) {
             void* caster = nullptr;
@@ -2945,8 +2945,14 @@ namespace kanan {
     void BuffIndicators::installSkillHooks() {
         if (!m_healingProcessHook) {
             if (auto skill = GetModuleHandleA("Skill.dll")) {
+                // 606.1 renamed core::CSkillHealing to core::CSkillRestoration (same skill 30001);
+                // try the current export first and fall back to the 605.0 name.
                 auto addr = (uintptr_t)GetProcAddress(skill,
-                    "?OnProcessing@CSkillHealing@core@@UBEXAAUSSkillContext@2@VCMessage@mint@@@Z");
+                    "?OnProcessing@CSkillRestoration@core@@UBEXAAUSSkillContext@2@VCMessage@mint@@@Z");
+                if (addr == 0) {
+                    addr = (uintptr_t)GetProcAddress(skill,
+                        "?OnProcessing@CSkillHealing@core@@UBEXAAUSSkillContext@2@VCMessage@mint@@@Z");
+                }
                 if (addr != 0) {
                     auto hook = make_unique<FunctionHook>(addr, (uintptr_t)&hookedHealingOnProcessing);
                     if (hook->isValid()) {

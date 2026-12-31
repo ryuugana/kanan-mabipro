@@ -115,7 +115,8 @@ namespace kanan {
             g_pleioneFns.getStandingMotion      = opt(scan("Pleione.dll", "6A ? B8 ? ? ? ? E8 ? ? ? ? 8B F9 33 DB 8D 4D E8 89 5D EC FF 15 ? ? ? ? 8B 47 40 8B 88 88 00 00 00"));
             if (!g_pleioneFns.getStandingMotion)
                 g_pleioneFns.getStandingMotion  = opt(scan("Pleione.dll", "6A 10 B8 ? ? ? ? E8 ? ? ? ? 8B F1 33 FF 89 7D EC 8B 4E 40 FF 15"));
-            g_pleioneFns.prepareDefaultMotion   = opt(scan("Pleione.dll", "6A ? B8 ? ? ? ? E8 ? ? ? ? 8B F1 E8 ? ? ? ? 84 C0 0F 84 ? ? ? ? 8B 06 8B CE FF 90 94 00 00 00 83 F8 15"));
+            // The vtable slot after FF 90 moved between builds (0x94 in 605.0, 0x80 in 606.1): wildcarded.
+            g_pleioneFns.prepareDefaultMotion   = opt(scan("Pleione.dll", "6A ? B8 ? ? ? ? E8 ? ? ? ? 8B F1 E8 ? ? ? ? 84 C0 0F 84 ? ? ? ? 8B 06 8B CE FF 90 ? ? ? ? 83 F8 15"));
             g_pleioneFns.getItemMeshName        = opt(scan("Pleione.dll", "6A 1C B8 ? ? ? ? E8 ? ? ? ? 83 65 F0 00 8B 35"));
             g_pleioneFns.detachAllPockets       = opt(scan("Pleione.dll", "56 57 8B F9 33 F6 56 8B CF E8 ? ? ? ? 46 83 FE 11 72 F2"));
             g_pleioneFns.updateWeaponSlots      = opt(scan("Pleione.dll", "6A ? B8 ? ? ? ? E8 ? ? ? ? 8B F1 89 75 E4 8B 46 04"));

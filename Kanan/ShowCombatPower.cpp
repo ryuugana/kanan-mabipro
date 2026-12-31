@@ -176,11 +176,12 @@ namespace kanan {
         // DEC EAX / JNZ (no rank) / PUSH L"<mini>BOSS </mini>" / JMP / PUSH L"<mini>AWFUL </mini>" / JMP / ... x5 ranks
         auto rank = scan("Pleione.dll", "48 75 ? 68 ? ? ? ? EB ? 68 ? ? ? ? EB ? 68 ? ? ? ? EB ? 68 ? ? ? ? EB ? 68 ? ? ? ? 8D 4D ? FF 15");
 
-        // Rebuilt client layout (target in ESI): 3 checks (!IsNPC, IsNamedNPC, vtable[+0x208] self/own pet)
+        // Rebuilt client layout (target in ESI): 3 checks (!IsNPC, IsNamedNPC, vtable self/own pet slot -
+        // FF 90 imm32, +0x208 on 605.0 and +0x1E0 on 606.1, so the slot is wildcarded)
         // followed by LEA ECX, [EBP-10h] / CALL [CStringT::CStringT()].
         auto checksEsi = scan("Pleione.dll",
             "0F 84 ? ? ? ? 8B CE FF 15 ? ? ? ? 84 C0 0F 85 ? ? ? ? "
-            "8B 06 8B CE FF 90 08 02 00 00 84 C0 0F 85 ? ? ? ? "
+            "8B 06 8B CE FF 90 ? ? ? ? 84 C0 0F 85 ? ? ? ? "
             "8D 4D ? FF 15");
         auto textEsi = scan("Pleione.dll", "68 ? ? ? ? 8D 4D F0 FF 15 ? ? ? ? 6A 01 6A 01 8D 45 EC 50 8B CE");
 

@@ -760,15 +760,15 @@ namespace kanan {
                 "?GetSafeContent@?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@QBEPB_WXZ");
         }
 
-        // CUISkillMgr::UseSkill (605.0: plain frame + /GS cookie, no _EH_prolog3):
+        // CUISkillMgr::UseSkill (605.0/606.1: plain frame + /GS cookie, no _EH_prolog3):
         // push ebp; mov ebp,esp; sub esp,44h; mov eax,[cookie]; xor eax,ebp; mov [ebp-4],eax;
         // cmp word [ebp+8],0; ... ; mov [ebp-44h],ecx; mov [ebp-40h],eax; jne; ...
         auto useSkill = scan("Pleione.dll", "55 8B EC 83 EC ? A1 ? ? ? ? 33 C5 89 45 ? 66 83 7D ? 00 8B 45 10 89 4D ? 89 45 ? 75 ? 32 C0 E9 ? ? ? ? 8B 0D ? ? ? ? 8B 81 C0 00 00 00 56 FF B1 C4 00 00 00 50 E8");
 
         // CCharacter::CommandProcessSkill: push 10h; mov eax, <handler>; call _EH_prolog3; mov edi, ecx;
-        // mov eax, [edi]; and [ebp-4], 0; call [eax+208h]; test al, al; jz ...
+        // mov eax, [edi]; and [ebp-4], 0; call [eax+208h] (606.1: 1E0h); test al, al; jz ...
         auto processSkill = scan("Pleione.dll",
-            "6A ? B8 ? ? ? ? E8 ? ? ? ? 8B F9 8B 07 83 65 ? 00 FF 90 08 02 00 00 84 C0 0F 84 ? ? ? ?");
+            "6A ? B8 ? ? ? ? E8 ? ? ? ? 8B F9 8B 07 83 65 ? 00 FF 90 ? ? 00 00 84 C0 0F 84 ? ? ? ?");
 
         if (processSkill) {
             g_commandProcessSkill = (CommandProcessSkillFn)*processSkill;
@@ -786,7 +786,7 @@ namespace kanan {
             return;
         }
 
-        // UseSkill +3Bh (605.0: was +34h): call <find object> (E8 rel32), right after pushing your character's id.
+        // UseSkill +3Bh (605.0: was +34h; 606.1: unchanged): call <find object> (E8 rel32), right after pushing your character's id.
         auto findCall = *useSkill + 0x3B;
 
         if (*(uint8_t*)findCall != 0xE8) {
@@ -812,10 +812,10 @@ namespace kanan {
 
         // ISkillMgr::QueryMessage(u16 skill, CMessage&) (its name isn't exported in MabiPro's
         // Standard.dll): push ebp; mov ebp, esp; sub esp, 0Ch; push esi; mov esi, ecx; lea ecx, [ebp-0Ch];
-        // call SSkillContext::SSkillContext; ... call [eax+0C0h] (the skill's handler); ... call [edx+2Ch]
+        // call SSkillContext::SSkillContext; ... call [eax+0C0h] (606.1: 0B4h; the skill's handler); ... call [edx+2Ch]
         // (the handler's QueryMessage)
         auto queryMessage = scan("Standard.dll", "55 8B EC 83 EC ? 56 8B F1 8D 4D ? E8 ? ? ? ? 8B 06 8D 4D ? 51 "
-            "FF 75 08 8B CE FF 90 C0 00 00 00 5E 85 C0 74 ? FF 75 0C 8B 10 8D 4D ? 51 8B C8 FF 52 2C");
+            "FF 75 08 8B CE FF 90 ? 00 00 00 5E 85 C0 74 ? FF 75 0C 8B 10 8D 4D ? 51 8B C8 FF 52 2C");
 
         if (queryMessage) {
             g_queryMessage = (QueryMessageFn)*queryMessage;
