@@ -24,22 +24,52 @@ static string gameFolder() {
     return path.substr(0, path.find_last_of("\\/"));
 }
 
-// On x64 the DLL is the version.dll proxy in the game folder (the game's ESL.dll imports
-// GetFileVersionInfoSizeW/GetFileVersionInfoW/VerQueryValueW from it). Like the old dsound
-// proxy build, the real system DLL is loaded by full path from %WINDIR%\System32 and our
-// exports call through it — nothing has to be copied or renamed next to the game.
+// On x64 the DLL is the version.dll proxy in the game folder. Every process module that imports
+// VERSION.dll gets our export table: the game's ESL.dll imports the three W functions,
+// MabiProLauncher.exe the same, and other DLLs in the process (e.g. NVIDIA's nvldumdx.dll) import
+// the A functions (VerQueryValueA). So we export the full System32 version.dll export list and
+// call through to the real DLL loaded by full path from %WINDIR%\System32 (like the old dsound
+// proxy build) - nothing has to be copied or renamed next to the game.
 #ifdef _WIN64
 namespace {
+    using GetFileVersionInfoSizeAFn = DWORD(WINAPI*)(LPCSTR, LPDWORD);
     using GetFileVersionInfoSizeWFn = DWORD(WINAPI*)(LPCWSTR, LPDWORD);
+    using GetFileVersionInfoSizeExAFn = DWORD(WINAPI*)(DWORD, LPCSTR, LPDWORD);
+    using GetFileVersionInfoSizeExWFn = DWORD(WINAPI*)(DWORD, LPCWSTR, LPDWORD);
+    using GetFileVersionInfoAFn = BOOL(WINAPI*)(LPCSTR, DWORD, DWORD, LPVOID);
     using GetFileVersionInfoWFn = BOOL(WINAPI*)(LPCWSTR, DWORD, DWORD, LPVOID);
+    using GetFileVersionInfoExAFn = BOOL(WINAPI*)(DWORD, LPCSTR, DWORD, DWORD, LPVOID);
+    using GetFileVersionInfoExWFn = BOOL(WINAPI*)(DWORD, LPCWSTR, DWORD, DWORD, LPVOID);
+    using GetFileVersionInfoByHandleFn = BOOL(WINAPI*)(DWORD, HANDLE, uintptr_t, uintptr_t);
+    using VerFindFileAFn = DWORD(WINAPI*)(DWORD, LPCSTR, LPCSTR, LPCSTR, LPSTR, PUINT, LPSTR, PUINT);
+    using VerFindFileWFn = DWORD(WINAPI*)(DWORD, LPCWSTR, LPCWSTR, LPCWSTR, LPWSTR, PUINT, LPWSTR, PUINT);
+    using VerInstallFileAFn = DWORD(WINAPI*)(DWORD, LPCSTR, LPCSTR, LPCSTR, LPCSTR, LPSTR, PUINT, LPSTR, PUINT);
+    using VerInstallFileWFn = DWORD(WINAPI*)(DWORD, LPCWSTR, LPCWSTR, LPCWSTR, LPCWSTR, LPWSTR, PUINT, LPWSTR, PUINT);
+    using VerLanguageNameAFn = DWORD(WINAPI*)(DWORD, LPSTR, DWORD);
+    using VerLanguageNameWFn = DWORD(WINAPI*)(DWORD, LPWSTR, DWORD);
+    using VerQueryValueAFn = BOOL(WINAPI*)(LPCVOID, LPCSTR, LPVOID*, PUINT);
     using VerQueryValueWFn = BOOL(WINAPI*)(LPCVOID, LPCWSTR, LPVOID*, PUINT);
 
-    GetFileVersionInfoSizeWFn g_sysGetFileVersionInfoSizeW{ nullptr };
-    GetFileVersionInfoWFn g_sysGetFileVersionInfoW{ nullptr };
-    VerQueryValueWFn g_sysVerQueryValueW{ nullptr };
+    GetFileVersionInfoSizeAFn g_GetFileVersionInfoSizeA{ nullptr };
+    GetFileVersionInfoSizeWFn g_GetFileVersionInfoSizeW{ nullptr };
+    GetFileVersionInfoSizeExAFn g_GetFileVersionInfoSizeExA{ nullptr };
+    GetFileVersionInfoSizeExWFn g_GetFileVersionInfoSizeExW{ nullptr };
+    GetFileVersionInfoAFn g_GetFileVersionInfoA{ nullptr };
+    GetFileVersionInfoWFn g_GetFileVersionInfoW{ nullptr };
+    GetFileVersionInfoExAFn g_GetFileVersionInfoExA{ nullptr };
+    GetFileVersionInfoExWFn g_GetFileVersionInfoExW{ nullptr };
+    GetFileVersionInfoByHandleFn g_GetFileVersionInfoByHandle{ nullptr };
+    VerFindFileAFn g_VerFindFileA{ nullptr };
+    VerFindFileWFn g_VerFindFileW{ nullptr };
+    VerInstallFileAFn g_VerInstallFileA{ nullptr };
+    VerInstallFileWFn g_VerInstallFileW{ nullptr };
+    VerLanguageNameAFn g_VerLanguageNameA{ nullptr };
+    VerLanguageNameWFn g_VerLanguageNameW{ nullptr };
+    VerQueryValueAFn g_VerQueryValueA{ nullptr };
+    VerQueryValueWFn g_VerQueryValueW{ nullptr };
 
     void loadSystemVersionDll() {
-        if (g_sysGetFileVersionInfoSizeW != nullptr) {
+        if (g_GetFileVersionInfoSizeW != nullptr) {
             return;
         }
         wchar_t path[MAX_PATH]{};
@@ -52,26 +82,94 @@ namespace {
         if (mod == nullptr) {
             return;
         }
-        g_sysGetFileVersionInfoSizeW = (GetFileVersionInfoSizeWFn)GetProcAddress(mod, "GetFileVersionInfoSizeW");
-        g_sysGetFileVersionInfoW = (GetFileVersionInfoWFn)GetProcAddress(mod, "GetFileVersionInfoW");
-        g_sysVerQueryValueW = (VerQueryValueWFn)GetProcAddress(mod, "VerQueryValueW");
+        g_GetFileVersionInfoSizeA = (GetFileVersionInfoSizeAFn)GetProcAddress(mod, "GetFileVersionInfoSizeA");
+        g_GetFileVersionInfoSizeW = (GetFileVersionInfoSizeWFn)GetProcAddress(mod, "GetFileVersionInfoSizeW");
+        g_GetFileVersionInfoSizeExA = (GetFileVersionInfoSizeExAFn)GetProcAddress(mod, "GetFileVersionInfoSizeExA");
+        g_GetFileVersionInfoSizeExW = (GetFileVersionInfoSizeExWFn)GetProcAddress(mod, "GetFileVersionInfoSizeExW");
+        g_GetFileVersionInfoA = (GetFileVersionInfoAFn)GetProcAddress(mod, "GetFileVersionInfoA");
+        g_GetFileVersionInfoW = (GetFileVersionInfoWFn)GetProcAddress(mod, "GetFileVersionInfoW");
+        g_GetFileVersionInfoExA = (GetFileVersionInfoExAFn)GetProcAddress(mod, "GetFileVersionInfoExA");
+        g_GetFileVersionInfoExW = (GetFileVersionInfoExWFn)GetProcAddress(mod, "GetFileVersionInfoExW");
+        g_GetFileVersionInfoByHandle = (GetFileVersionInfoByHandleFn)GetProcAddress(mod, "GetFileVersionInfoByHandle");
+        g_VerFindFileA = (VerFindFileAFn)GetProcAddress(mod, "VerFindFileA");
+        g_VerFindFileW = (VerFindFileWFn)GetProcAddress(mod, "VerFindFileW");
+        g_VerInstallFileA = (VerInstallFileAFn)GetProcAddress(mod, "VerInstallFileA");
+        g_VerInstallFileW = (VerInstallFileWFn)GetProcAddress(mod, "VerInstallFileW");
+        g_VerLanguageNameA = (VerLanguageNameAFn)GetProcAddress(mod, "VerLanguageNameA");
+        g_VerLanguageNameW = (VerLanguageNameWFn)GetProcAddress(mod, "VerLanguageNameW");
+        g_VerQueryValueA = (VerQueryValueAFn)GetProcAddress(mod, "VerQueryValueA");
+        g_VerQueryValueW = (VerQueryValueWFn)GetProcAddress(mod, "VerQueryValueW");
     }
 }
 
+extern "C" DWORD WINAPI versionProxy_GetFileVersionInfoSizeA(LPCSTR name, LPDWORD handle) {
+    return g_GetFileVersionInfoSizeA != nullptr ? g_GetFileVersionInfoSizeA(name, handle) : 0;
+}
 extern "C" DWORD WINAPI versionProxy_GetFileVersionInfoSizeW(LPCWSTR name, LPDWORD handle) {
-    return g_sysGetFileVersionInfoSizeW != nullptr ? g_sysGetFileVersionInfoSizeW(name, handle) : 0;
+    return g_GetFileVersionInfoSizeW != nullptr ? g_GetFileVersionInfoSizeW(name, handle) : 0;
 }
-
+extern "C" DWORD WINAPI versionProxy_GetFileVersionInfoSizeExA(DWORD flags, LPCSTR name, LPDWORD handle) {
+    return g_GetFileVersionInfoSizeExA != nullptr ? g_GetFileVersionInfoSizeExA(flags, name, handle) : 0;
+}
+extern "C" DWORD WINAPI versionProxy_GetFileVersionInfoSizeExW(DWORD flags, LPCWSTR name, LPDWORD handle) {
+    return g_GetFileVersionInfoSizeExW != nullptr ? g_GetFileVersionInfoSizeExW(flags, name, handle) : 0;
+}
+extern "C" BOOL WINAPI versionProxy_GetFileVersionInfoA(LPCSTR name, DWORD handle, DWORD len, LPVOID data) {
+    return g_GetFileVersionInfoA != nullptr ? g_GetFileVersionInfoA(name, handle, len, data) : FALSE;
+}
 extern "C" BOOL WINAPI versionProxy_GetFileVersionInfoW(LPCWSTR name, DWORD handle, DWORD len, LPVOID data) {
-    return g_sysGetFileVersionInfoW != nullptr ? g_sysGetFileVersionInfoW(name, handle, len, data) : FALSE;
+    return g_GetFileVersionInfoW != nullptr ? g_GetFileVersionInfoW(name, handle, len, data) : FALSE;
 }
-
+extern "C" BOOL WINAPI versionProxy_GetFileVersionInfoExA(DWORD flags, LPCSTR name, DWORD handle, DWORD len, LPVOID data) {
+    return g_GetFileVersionInfoExA != nullptr ? g_GetFileVersionInfoExA(flags, name, handle, len, data) : FALSE;
+}
+extern "C" BOOL WINAPI versionProxy_GetFileVersionInfoExW(DWORD flags, LPCWSTR name, DWORD handle, DWORD len, LPVOID data) {
+    return g_GetFileVersionInfoExW != nullptr ? g_GetFileVersionInfoExW(flags, name, handle, len, data) : FALSE;
+}
+extern "C" BOOL WINAPI versionProxy_GetFileVersionInfoByHandle(DWORD flags, HANDLE file, uintptr_t a, uintptr_t b) {
+    return g_GetFileVersionInfoByHandle != nullptr ? g_GetFileVersionInfoByHandle(flags, file, a, b) : FALSE;
+}
+extern "C" DWORD WINAPI versionProxy_VerFindFileA(DWORD flags, LPCSTR file, LPCSTR winDir, LPCSTR appDir, LPSTR curDir, PUINT curLen, LPSTR destDir, PUINT destLen) {
+    return g_VerFindFileA != nullptr ? g_VerFindFileA(flags, file, winDir, appDir, curDir, curLen, destDir, destLen) : 0;
+}
+extern "C" DWORD WINAPI versionProxy_VerFindFileW(DWORD flags, LPCWSTR file, LPCWSTR winDir, LPCWSTR appDir, LPWSTR curDir, PUINT curLen, LPWSTR destDir, PUINT destLen) {
+    return g_VerFindFileW != nullptr ? g_VerFindFileW(flags, file, winDir, appDir, curDir, curLen, destDir, destLen) : 0;
+}
+extern "C" DWORD WINAPI versionProxy_VerInstallFileA(DWORD flags, LPCSTR srcFile, LPCSTR destFile, LPCSTR srcDir, LPCSTR destDir, LPSTR tmpFile, PUINT tmpLen, LPSTR curDir, PUINT curLen) {
+    return g_VerInstallFileA != nullptr ? g_VerInstallFileA(flags, srcFile, destFile, srcDir, destDir, tmpFile, tmpLen, curDir, curLen) : 0;
+}
+extern "C" DWORD WINAPI versionProxy_VerInstallFileW(DWORD flags, LPCWSTR srcFile, LPCWSTR destFile, LPCWSTR srcDir, LPCWSTR destDir, LPWSTR tmpFile, PUINT tmpLen, LPWSTR curDir, PUINT curLen) {
+    return g_VerInstallFileW != nullptr ? g_VerInstallFileW(flags, srcFile, destFile, srcDir, destDir, tmpFile, tmpLen, curDir, curLen) : 0;
+}
+extern "C" DWORD WINAPI versionProxy_VerLanguageNameA(DWORD lang, LPSTR out, DWORD cch) {
+    return g_VerLanguageNameA != nullptr ? g_VerLanguageNameA(lang, out, cch) : 0;
+}
+extern "C" DWORD WINAPI versionProxy_VerLanguageNameW(DWORD lang, LPWSTR out, DWORD cch) {
+    return g_VerLanguageNameW != nullptr ? g_VerLanguageNameW(lang, out, cch) : 0;
+}
+extern "C" BOOL WINAPI versionProxy_VerQueryValueA(LPCVOID block, LPCSTR subBlock, LPVOID* buffer, PUINT len) {
+    return g_VerQueryValueA != nullptr ? g_VerQueryValueA(block, subBlock, buffer, len) : FALSE;
+}
 extern "C" BOOL WINAPI versionProxy_VerQueryValueW(LPCVOID block, LPCWSTR subBlock, LPVOID* buffer, PUINT len) {
-    return g_sysVerQueryValueW != nullptr ? g_sysVerQueryValueW(block, subBlock, buffer, len) : FALSE;
+    return g_VerQueryValueW != nullptr ? g_VerQueryValueW(block, subBlock, buffer, len) : FALSE;
 }
 
+#pragma comment(linker, "/export:GetFileVersionInfoSizeA=versionProxy_GetFileVersionInfoSizeA")
 #pragma comment(linker, "/export:GetFileVersionInfoSizeW=versionProxy_GetFileVersionInfoSizeW")
+#pragma comment(linker, "/export:GetFileVersionInfoSizeExA=versionProxy_GetFileVersionInfoSizeExA")
+#pragma comment(linker, "/export:GetFileVersionInfoSizeExW=versionProxy_GetFileVersionInfoSizeExW")
+#pragma comment(linker, "/export:GetFileVersionInfoA=versionProxy_GetFileVersionInfoA")
 #pragma comment(linker, "/export:GetFileVersionInfoW=versionProxy_GetFileVersionInfoW")
+#pragma comment(linker, "/export:GetFileVersionInfoExA=versionProxy_GetFileVersionInfoExA")
+#pragma comment(linker, "/export:GetFileVersionInfoExW=versionProxy_GetFileVersionInfoExW")
+#pragma comment(linker, "/export:GetFileVersionInfoByHandle=versionProxy_GetFileVersionInfoByHandle")
+#pragma comment(linker, "/export:VerFindFileA=versionProxy_VerFindFileA")
+#pragma comment(linker, "/export:VerFindFileW=versionProxy_VerFindFileW")
+#pragma comment(linker, "/export:VerInstallFileA=versionProxy_VerInstallFileA")
+#pragma comment(linker, "/export:VerInstallFileW=versionProxy_VerInstallFileW")
+#pragma comment(linker, "/export:VerLanguageNameA=versionProxy_VerLanguageNameA")
+#pragma comment(linker, "/export:VerLanguageNameW=versionProxy_VerLanguageNameW")
+#pragma comment(linker, "/export:VerQueryValueA=versionProxy_VerQueryValueA")
 #pragma comment(linker, "/export:VerQueryValueW=versionProxy_VerQueryValueW")
 #endif
 
