@@ -575,6 +575,9 @@
     <ClInclude Include="MabiProVersion.hpp">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="MabiProRelease.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="GoldFormat.hpp">
       <Filter>Header Files\Mods</Filter>
     </ClInclude>
