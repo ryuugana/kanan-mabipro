@@ -440,6 +440,7 @@
     <ClInclude Include="ThreadPriority.hpp" />
     <ClInclude Include="OverlayDetection.hpp" />
     <ClInclude Include="MabiProVersion.hpp" />
+    <ClInclude Include="MabiProRelease.h" />
     <ClInclude Include="DisplayScaling.hpp" />
     <ClInclude Include="GoldFormat.hpp" />
     <ClInclude Include="ScreenshotFix.hpp" />

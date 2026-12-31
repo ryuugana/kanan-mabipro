@@ -13,7 +13,7 @@
 
 #include "Log.hpp"
 #include "MabiProVersion.hpp"
-#include "Version.h"
+#include "MabiProRelease.h"
 
 using namespace std;
 using nlohmann::json;
