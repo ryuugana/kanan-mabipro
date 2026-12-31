@@ -139,9 +139,9 @@ namespace kanan {
         }
 
         auto setAddr = scan("Pleione.dll",
-            "6A 04 B8 ? ? ? ? E8 ? ? ? ? 8B F1 8B 4D 08 FF 15 ? ? ? ? 85 C0 0F 84 ? ? ? ? FF 15 ? ? ? ? 50 FF 75 08 8D 4D ? E8 ? ? ? ? FF B6 84 04 00 00");
+            "6A ? B8 ? ? ? ? E8 ? ? ? ? 8B F1 8B 4D 08 FF 15 ? ? ? ? 85 C0 0F 84 ? ? ? ? FF 15 ? ? ? ? 50 FF 75 08 8D 4D ? E8 ? ? ? ? FF B6 ? ? ? ?");
         auto getAddr = scan("Pleione.dll",
-            "6A 08 B8 ? ? ? ? E8 ? ? ? ? 8B F9 83 65 FC 00 83 65 ? 00 8B 4D 08 FF 15 ? ? ? ? FF B7 84 04 00 00 83 65 FC 00 33 F6 46 89 75 ? FF 15");
+            "6A ? B8 ? ? ? ? E8 ? ? ? ? 8B F9 83 65 ? 00 83 65 ? 00 8B 4D 08 FF 15 ? ? ? ? FF B7 ? ? ? ? 83 65 ? 00 33 F6 46 89 75 ? FF 15");
 
         if (!setAddr || !getAddr || g_stringDefaultCtor == nullptr || g_stringAssign == nullptr || g_stringContent == nullptr) {
             log("[UnicodeClipboard] Failed to locate clipboard functions or ESL string helpers.");

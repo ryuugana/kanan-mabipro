@@ -183,7 +183,7 @@ namespace kanan {
         //    call [GetDurabilityMax] / ... / call esi / mov ecx, eax / call esi / mov ecx, eax /
         //    call [CFormatter::operator CStringT]
         auto hook = scan("Pleione.dll",
-            "8D 45 F0 50 8B CB C6 45 FC 04 FF 15 ? ? ? ? 89 45 D0 DB 45 D0 85 C0 7D 06 D8 05 ? ? ? ? DC 35 ? ? ? ? 8B 35");
+            "8D 45 ? 50 8B CB C6 45 ? 04 FF 15 ? ? ? ? 89 45 ? DB 45 ? 85 C0 7D 06 D8 05 ? ? ? ? DC 35 ? ? ? ? 8B 35");
 
         if (!hook || **(uintptr_t**)(*hook + 12) != (uintptr_t)g_getDurabilityMax) {
             log("[ShowTrueDurability] Failed to find the durability text or it has unexpected code.");
@@ -203,7 +203,7 @@ namespace kanan {
         g_durabilityReturn = *formatEnd + 8;
 
         // 2. The durability text: push "code.client.msg.item_durability", a little before the hook.
-        auto text = scan(hookSite - 0x80, 0x80, "84 C0 0F 85 ? ? ? ? 68 ? ? ? ? 8D 4D EC FF 15 ? ? ? ? 8D 4D D4 89 7D FC");
+        auto text = scan(hookSite - 0x80, 0x80, "84 C0 0F 85 ? ? ? ? 68 ? ? ? ? 8D 4D ? FF 15 ? ? ? ? 8D 4D ? 89 7D ?");
         uintptr_t textOperand{ 0 };
 
         if (text) {
@@ -218,7 +218,7 @@ namespace kanan {
 
         // 3. The low durability color check and the "<color=2>" it uses, after the hook.
         auto color = scan(hookSite, 0x220, "8B 3D ? ? ? ? 8B CB FF D7 83 F8 0A 0F 87 ? ? ? ? 8B CB FF 15");
-        auto colorText = scan(hookSite, 0x220, "68 ? ? ? ? 8D 4D DC FF 15 ? ? ? ? FF 75 08 8D 4D D8 51");
+        auto colorText = scan(hookSite, 0x220, "68 ? ? ? ? 8D 4D ? FF 15 ? ? ? ? FF 75 08 8D 4D ? 51 8B C8 C7 45 ? 09 00 00 00");
 
         if (textOperand == 0 || !color || !colorText || *colorText < *color ||
             **(uintptr_t**)(*color + 2) != getInterfaceDurability ||

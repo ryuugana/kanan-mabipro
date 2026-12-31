@@ -60,8 +60,7 @@ namespace kanan {
         // The body (from +0xC) of the walk-to-click function 6386e604: its first 5 bytes are a jmp
         // installed by the game, so anchor to the body and step back 0xC.
         constexpr auto clickBodyPattern =
-            "89 4D E8 E8 ? ? ? ? 8B F8 89 7D E4 85 FF 0F 84 ? ? ? ? 8B 8F ? 00 00 00 FF 15 ? ? ? ? "
-            "84 C0 74 ?";
+            "89 4D ? E8 ? ? ? ? 8B F8 89 7D ? 85 FF 0F 84 ? ? ? ? 8B 8F ? 00 00 00 FF 15 ? ? ? ? 84 C0 74 ?";
         // Within that function, the call to the walk command (CCharacter -> move to x, z).
         constexpr uintptr_t clickBodyMoveCallOffset = 0x49 - 0xC;
         // Object id (lo, hi) -> CCharacter* (this = CWorld singleton).

@@ -80,8 +80,7 @@ namespace kanan {
         }
 
         auto address = scan("Pleione.dll",
-            "68 ? ? ? ? 8D 4D ? FF 15 ? ? ? ? 8D 45 ? 50 8D 45 ? 50 C6 45 FC 46 FF 15 ? ? ? ? "
-            "8B C8 FF 15 ? ? ? ? 89 45 E8 8B 4D DC 8D 45 ? 50 C6 45 FC 47 FF 15");
+            "68 ? ? ? ? 8D 4D ? FF 15 ? ? ? ? 8D 45 ? 50 8D 45 ? 50 C6 45 ? 46 FF 15 ? ? ? ? 8B C8 FF 15 ? ? ? ? 89 45 ? 8B 4D ? 8D 45 ? 50 C6 45 ? 47 FF 15");
 
         if (!address) {
             log("[ShowExplorationPercent] Failed to find the exploration level text.");

@@ -18,7 +18,7 @@ namespace kanan {
         log("Entering Game constructor.");
 
         // Find the game's global renderer pointer (g_cRenderer2 + 0x24 = m_pCamera).
-        if (auto rendererInit = scan("Renderer2.dll", "83 3D ? ? ? ? 00 75 17 B9 ? ? ? ? 89 0D ? ? ? ? 89 4D F0 83 65 FC 00")) {
+        if (auto rendererInit = scan("Renderer2.dll", "83 3D ? ? ? ? 00 75 17 B9 ? ? ? ? 89 0D ? ? ? ? 89 4D ? 83 65 ? 00")) {
             m_rendererPtr = (CRenderer*)(*(uintptr_t*)(*rendererInit + 10) + 0x24);
 
             log("Got CRendererPtr %p", m_rendererPtr);
@@ -63,7 +63,7 @@ namespace kanan {
         }
 
          // Find the games global account pointer.
-        auto accountAddress = scan("Pleione.dll", "8B 0D ? ? ? ? 56 8D 45 EC 50 E8 ? ? ? ? 8B C8 E8 ? ? ? ? 84 C0");
+        auto accountAddress = scan("Pleione.dll", "8B 0D ? ? ? ? 56 8D 45 ? 50 E8 ? ? ? ? 8B C8 E8 ? ? ? ? 84 C0");
 
         if (accountAddress) {
             m_accountPtr = *(CAccountPtr**)(*accountAddress + 2);

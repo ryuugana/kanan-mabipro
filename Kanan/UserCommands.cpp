@@ -385,12 +385,12 @@ namespace kanan {
         // CInterfaceMgr's chat line function:
         //   push 0Ch / mov eax, <handler> / call <prolog> / mov edi, ecx / xor ebx, ebx /
         //   cmp [edi+48h], bl / jne ... / mov eax, [CWindowMgr instance] / cmp [eax+489h], bl
-        auto showChatLine = scan("Pleione.dll", "6A 0C B8 ? ? ? ? E8 ? ? ? ? 8B F9 33 DB 38 5F 48 0F 85 ? ? ? ? A1 ? ? ? ? 38 98 ? ? 00 00");
+        auto showChatLine = scan("Pleione.dll", "6A ? B8 ? ? ? ? E8 ? ? ? ? 8B F9 33 DB 38 5F ? 0F 85 ? ? ? ? A1 ? ? ? ? 38 98 ? ? 00 00");
 
         // The entry pattern stops matching once another mod has hooked the function (the hook
         // overwrites the prologue with a jmp), so fall back to the body 0x0C in and step back.
         if (!showChatLine) {
-            if (auto body = scan("Pleione.dll", "8B F9 33 DB 38 5F 48 0F 85 ? ? ? ? A1 ? ? ? ? 38 98 ? ? 00 00")) {
+            if (auto body = scan("Pleione.dll", "8B F9 33 DB 38 5F ? 0F 85 ? ? ? ? A1 ? ? ? ? 38 98 ? ? 00 00")) {
                 showChatLine = *body - 0x0C;
             }
         }
@@ -400,7 +400,7 @@ namespace kanan {
         //   push 0Ch / mov eax, <handler> / call <prolog> / and [ebp-4], 0 / push 0 /
         //   lea ecx, [ebp+8] / call [CStringT::GetAt] / cmp ax, '/' / je ... /
         //   or [ebp-4], -1 / lea ecx,[ebp+8] / call [CStringT::~CStringT] <-- +0x28
-        auto chatInput = scan("Pleione.dll", "6A 0C B8 ? ? ? ? E8 ? ? ? ? 83 65 ? 00 6A ? 8D 4D ? FF 15 ? ? ? ? 66 83 F8 2F 74");
+        auto chatInput = scan("Pleione.dll", "6A ? B8 ? ? ? ? E8 ? ? ? ? 83 65 ? 00 6A ? 8D 4D ? FF 15 ? ? ? ? 66 83 F8 2F 74");
 
         if (g_stringCtor == nullptr || g_stringDefaultCtor == nullptr || g_stringDtor == nullptr ||
             g_stringContent == nullptr || g_interfaceMgr == nullptr || !showChatLine || !chatInput) {

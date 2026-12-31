@@ -171,7 +171,7 @@ namespace kanan {
         }
 
         // Name tag builder: TEST AL, AL / JZ (skip if not an NPC) / LEA EAX, [EBP+8] / PUSH EAX / CALL buildRankPrefix
-        auto caller = scan("Pleione.dll", "84 C0 74 ? 8D 45 ? 50 E8 ? ? ? ? 8B 16 83 65 ? 00 50 8B CE FF 52 34");
+        auto caller = scan("Pleione.dll", "84 C0 74 ? 8D 45 ? 50 E8 ? ? ? ? 8B 16 83 65 ? 00 50 8B CE FF 52 ?");
 
         // DEC EAX / JNZ (no rank) / PUSH L"<mini>BOSS </mini>" / JMP / PUSH L"<mini>AWFUL </mini>" / JMP / ... x5 ranks
         auto rank = scan("Pleione.dll", "48 75 ? 68 ? ? ? ? EB ? 68 ? ? ? ? EB ? 68 ? ? ? ? EB ? 68 ? ? ? ? EB ? 68 ? ? ? ? 8D 4D ? FF 15");
@@ -183,7 +183,7 @@ namespace kanan {
             "0F 84 ? ? ? ? 8B CE FF 15 ? ? ? ? 84 C0 0F 85 ? ? ? ? "
             "8B 06 8B CE FF 90 ? ? ? ? 84 C0 0F 85 ? ? ? ? "
             "8D 4D ? FF 15");
-        auto textEsi = scan("Pleione.dll", "68 ? ? ? ? 8D 4D F0 FF 15 ? ? ? ? 6A 01 6A 01 8D 45 EC 50 8B CE");
+        auto textEsi = scan("Pleione.dll", "68 ? ? ? ? 8D 4D ? FF 15 ? ? ? ? 6A 01 6A 01 8D 45 ? 50 8B CE FF 15 ? ? ? ?");
 
         // Legacy layout (target in EDI): 5 checks (!IsNPC, IsNamedNPC, self, no summonSlave, my pet).
         auto checksEdi = checksEsi ? std::optional<uintptr_t>{} : scan("Pleione.dll",

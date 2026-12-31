@@ -763,7 +763,7 @@ namespace kanan {
         // CUISkillMgr::UseSkill (605.0/606.1: plain frame + /GS cookie, no _EH_prolog3):
         // push ebp; mov ebp,esp; sub esp,44h; mov eax,[cookie]; xor eax,ebp; mov [ebp-4],eax;
         // cmp word [ebp+8],0; ... ; mov [ebp-44h],ecx; mov [ebp-40h],eax; jne; ...
-        auto useSkill = scan("Pleione.dll", "55 8B EC 83 EC ? A1 ? ? ? ? 33 C5 89 45 ? 66 83 7D ? 00 8B 45 10 89 4D ? 89 45 ? 75 ? 32 C0 E9 ? ? ? ? 8B 0D ? ? ? ? 8B 81 C0 00 00 00 56 FF B1 C4 00 00 00 50 E8");
+        auto useSkill = scan("Pleione.dll", "55 8B EC 83 EC ? A1 ? ? ? ? 33 C5 89 45 ? 66 83 7D ? 00 8B 45 10 89 4D ? 89 45 ? 75 ? 32 C0 E9 ? ? ? ? 8B 0D ? ? ? ? 8B 81 ? ? ? ? 56 FF B1 ? ? ? ? 50 E8");
 
         // CCharacter::CommandProcessSkill: push 10h; mov eax, <handler>; call _EH_prolog3; mov edi, ecx;
         // mov eax, [edi]; and [ebp-4], 0; call [eax+208h] (606.1: 1E0h); test al, al; jz ...

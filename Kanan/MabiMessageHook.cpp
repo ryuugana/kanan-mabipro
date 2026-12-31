@@ -372,7 +372,7 @@ namespace kanan {
 		}
 
 		if (auto sendAddr = kanan::scan("Pleione.dll",
-			"6A 04 B8 ? ? ? ? E8 ? ? ? ? 83 65 FC 00 83 EC 0C 8D 45 08 8B CC 89 65 F0 50 FF 15 ? ? ? ? B9 ? ? ? ? E8"))
+			"6A ? B8 ? ? ? ? E8 ? ? ? ? 83 65 ? 00 83 EC ? 8D 45 08 8B CC 89 65 ? 50 FF 15 ? ? ? ? B9 ? ? ? ? E8"))
 		{
 			pleioneSend = reinterpret_cast<pleioneSendSignature>(*sendAddr);
 		}
