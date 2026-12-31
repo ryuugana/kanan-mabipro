@@ -130,7 +130,11 @@ namespace kanan {
         return true;
     }
 
-    using GetInstance = uintptr_t(__cdecl*)();
+    // 700.2 Pleione.dll: TSingleton<CInterfaceMgr>::s_pInstanceBlock is no longer exported (the
+    // GetInstance@?$TSingleton@VCInterfaceMgr@pleione@@@esl@@ export is gone; 606.1 was 0x6380194e).
+    // The .data global holds the instance pointer: CInterfaceMgr::SetBackBufferExtent's caller
+    // loads it as `this`, and CUISkillMgr::UseSkill does `mov rcx, [Pleione+0xD300B0]`.
+    constexpr uintptr_t kInterfaceMgrSingletonRva = 0xD300B0;
 
     // The 2D projection the client sets before drawing its interface: an orthographic mapping of
     // pixels onto the screen (x' = 2x/w - 1, y' = 1 - 2y/h), with identity view and world.
@@ -198,9 +202,14 @@ namespace kanan {
             return;
         }
 
-        // pleione::CInterfaceMgr's resize handler: stores the interface screen size in
-        // CWindowMgr (+0x4EC/+0x4EE) and moves anchored windows by the change.
-        auto resize = scan("Pleione.dll", "55 8B EC 51 51 53 56 57 8D 45 ? 50 8D 45 ? 8B F1 8B 0D ? ? ? ? 50 E8 ? ? ? ? 8B 7D 0C 8B 5D 08");
+        // 700.2 (x64): pleione::CInterfaceMgr's resize handler (606.1: 0x63aabb1f, exported then as
+        // SetBackBufferExtent). It asks CWindowMgr (TSingleton<CWindowMgr>, 700.2 global
+        // Pleione+0xD300C8) for the current size, stores the new one (CWindowMgr +0x548/+0x54A;
+        // 606.1: +0x4EC/+0x4EE) and moves anchored windows by the change; its own +0x118/+0x11C
+        // (606.1: +0xB8/+0xBC) are shifted too. 700.2: 0x1804763CC
+        // (functions\1804763cc_FUN_1804763cc.c, 170 bytes), 1 caller. x64: rcx = this, edx = width,
+        // r8d = height.
+        auto resize = scan("Pleione.dll", "41 57 41 56 56 57 53 48 83 EC 30 44 89 C7 89 D3 48 89 CE");
         auto screenToClient = GetProcAddress(GetModuleHandleA("user32.dll"), "ScreenToClient");
 
         if (!resize || screenToClient == nullptr) {
@@ -214,10 +223,12 @@ namespace kanan {
         // with the mouse (picking, Ctrl targeting) and draws markers with them, so the client is
         // given the virtual size and virtual positions.
         auto renderer = GetModuleHandleA("Renderer2.dll");
-        auto backBufferExtent = GetProcAddress(renderer, "?GetBackBufferExtent@CRendererContext@pleione@@UAEXAAK0@Z");
+        // x64 manglings (700.2, Renderer2.dll): 0x18008B990, 0x18008BA42, 0x18008BAFA. They are
+        // virtual now (UEAA rather than UAEX).
+        auto backBufferExtent = GetProcAddress(renderer, "?GetBackBufferExtent@CRendererContext@pleione@@UEAAXAEAK0@Z");
         auto screenFromWorld = GetProcAddress(renderer,
-            "?GetScreenSpacePositionFromWorldSpacePosition@CRendererContext@pleione@@UAEXABV?$_vector@U?$__vector4@M@esl@@@esl@@AAJ1@Z");
-        auto screenFromProjection = GetProcAddress(renderer, "?GetScreenSpacePositionFromProjectionPosition@CRendererContext@pleione@@UAEXMMAAJ0@Z");
+            "?GetScreenSpacePositionFromWorldSpacePosition@CRendererContext@pleione@@UEAAXAEBV?$_vector@U?$__vector4@M@esl@@@esl@@AEAJ1@Z");
+        auto screenFromProjection = GetProcAddress(renderer, "?GetScreenSpacePositionFromProjectionPosition@CRendererContext@pleione@@UEAAXMMAEAJ0@Z");
 
         if (backBufferExtent == nullptr || screenFromWorld == nullptr || screenFromProjection == nullptr) {
             log("[UIScale] Failed to find the renderer's screen conversions");
@@ -273,9 +284,17 @@ namespace kanan {
     // Lays the interface out again for a virtual screen of real size / scale.
     void UIScale::applyLayout(float scale) {
         auto pleione = GetModuleHandleA("Pleione.dll");
-        auto getInstance = (GetInstance)GetProcAddress(pleione, "?GetInstance@?$TSingleton@VCInterfaceMgr@pleione@@@esl@@SAAAVCInterfaceMgr@pleione@@XZ");
 
-        if (getInstance == nullptr || m_realWidth <= 0 || m_realHeight <= 0) {
+        if (pleione == nullptr || m_realWidth <= 0 || m_realHeight <= 0) {
+            return;
+        }
+
+        // TSingleton<CInterfaceMgr>::s_pInstanceBlock (700.2: Pleione+0xD300B0): the instance the
+        // interface manager was created as. GetInstance() is no longer exported, so the global is
+        // read directly.
+        auto instance = *(uintptr_t*)((uintptr_t)pleione + kInterfaceMgrSingletonRva);
+
+        if (instance == 0) {
             return;
         }
 
@@ -283,7 +302,7 @@ namespace kanan {
 
         g_appliedScale = scale;
         m_appliedScale = scale;
-        resize(getInstance(), 0, (uint32_t)lround(m_realWidth / scale), (uint32_t)lround(m_realHeight / scale));
+        resize(instance, (uint32_t)lround(m_realWidth / scale), (uint32_t)lround(m_realHeight / scale));
 
         log("[UIScale] Interface laid out at %dx%d (scale %.2f)", (int)lround(m_realWidth / scale), (int)lround(m_realHeight / scale), scale);
     }
@@ -402,7 +421,7 @@ namespace kanan {
     // The client reports its size; lay the interface out for the virtual size instead. The size
     // usually comes from the render size, which the client is already given as virtual, so
     // that is mapped back to the real size first.
-    void UIScale::hookedResize(uintptr_t interfaceMgr, uintptr_t edx, uint32_t width, uint32_t height) {
+    void UIScale::hookedResize(uintptr_t interfaceMgr, uint32_t width, uint32_t height) {
         auto self = g_uiScale;
         auto orig = (decltype(hookedResize)*)self->m_resizeHook->getOriginal();
         auto scale = self->targetScale();
@@ -419,7 +438,7 @@ namespace kanan {
         self->m_appliedScale = scale;
         g_appliedScale = scale;
 
-        orig(interfaceMgr, edx, (uint32_t)lround(self->m_realWidth / scale), (uint32_t)lround(self->m_realHeight / scale));
+        orig(interfaceMgr, (uint32_t)lround(self->m_realWidth / scale), (uint32_t)lround(self->m_realHeight / scale));
     }
 
     // Mouse positions EXL.dll hands to the interface are mapped into the virtual screen.
@@ -441,13 +460,13 @@ namespace kanan {
     // The render size as the client sees it: the virtual screen. Its world picking (pick::Reset
     // divides the virtual mouse position by this), Ctrl targeting and screen markers all project
     // with it. The renderer's own callers keep the real size.
-    void UIScale::hookedBackBufferExtent(uintptr_t context, uintptr_t edx, uint32_t* width, uint32_t* height) {
+    void UIScale::hookedBackBufferExtent(uintptr_t context, uint32_t* width, uint32_t* height) {
         auto self = g_uiScale;
         auto orig = (decltype(hookedBackBufferExtent)*)self->m_backBufferExtentHook->getOriginal();
         auto caller = (uintptr_t)_ReturnAddress();
         auto scale = g_appliedScale;
 
-        orig(context, edx, width, height);
+        orig(context, width, height);
 
         if (scale != 1.0f && width != nullptr && height != nullptr && self->isPleioneCaller(caller)) {
             g_extent.realWidth = (int)*width;
@@ -463,13 +482,13 @@ namespace kanan {
     }
 
     // World (and projected) positions the renderer converts to screen pixels for the client.
-    void UIScale::hookedScreenFromWorld(uintptr_t context, uintptr_t edx, const void* position, int32_t* x, int32_t* y) {
+    void UIScale::hookedScreenFromWorld(uintptr_t context, const void* position, int32_t* x, int32_t* y) {
         auto self = g_uiScale;
         auto orig = (decltype(hookedScreenFromWorld)*)self->m_screenFromWorldHook->getOriginal();
         auto caller = (uintptr_t)_ReturnAddress();
         auto scale = g_appliedScale;
 
-        orig(context, edx, position, x, y);
+        orig(context, position, x, y);
 
         if (scale != 1.0f && x != nullptr && y != nullptr && self->isPleioneCaller(caller)) {
             *x = (int32_t)floorf(*x / scale);
@@ -477,13 +496,13 @@ namespace kanan {
         }
     }
 
-    void UIScale::hookedScreenFromProjection(uintptr_t context, uintptr_t edx, float px, float py, int32_t* x, int32_t* y) {
+    void UIScale::hookedScreenFromProjection(uintptr_t context, float px, float py, int32_t* x, int32_t* y) {
         auto self = g_uiScale;
         auto orig = (decltype(hookedScreenFromProjection)*)self->m_screenFromProjectionHook->getOriginal();
         auto caller = (uintptr_t)_ReturnAddress();
         auto scale = g_appliedScale;
 
-        orig(context, edx, px, py, x, y);
+        orig(context, px, py, x, y);
 
         if (scale != 1.0f && x != nullptr && y != nullptr && self->isPleioneCaller(caller)) {
             *x = (int32_t)floorf(*x / scale);

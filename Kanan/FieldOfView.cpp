@@ -8,13 +8,17 @@
 #include "Log.hpp"
 
 namespace kanan {
-    using SetFieldOfViewFn = void(__thiscall*)(void* camera, float fov);
+    // 700.2 x64: MSVC member ABI has this in RCX and the float in XMM1 (which is what
+    // camera::SetFieldOfView reads: cvtss2sd xmm0, xmm1). __fastcall keeps the float as the
+    // second declared parameter, so it lands in XMM1.
+    using SetFieldOfViewFn = void(__fastcall*)(void* camera, float fov);
 
     static SetFieldOfViewFn g_setFieldOfView{ nullptr };
 
-    // The fov field in pleione::camera (605.0: near/far/fov are +0x38/+0x3C/+0x40). Read from the
-    // game's own camera::GetFieldOfView (`fld dword ptr [ecx+disp8]; ret`) when it can be, so a moved
-    // camera layout is followed; 0x40 is the fallback.
+    // The fov field in pleione::camera (+0x40 in 700.2: near/far/fov are +0x38/+0x3C/+0x40, same
+    // offsets as 605.0). Read from the game's own camera::GetFieldOfView (700.2: `F3 0F 10 41 40`
+    // = movss xmm0,[rcx+0x40]; ret) when it can be, so a moved camera layout is followed; 0x40 is
+    // the fallback.
     constexpr uintptr_t defaultFovOffset = 0x40;
     static uintptr_t g_fovOffset{ defaultFovOffset };
     static bool g_isSettled{ false };
@@ -39,13 +43,22 @@ namespace kanan {
         }
 
         g_isSettled = true;
-        g_setFieldOfView = (SetFieldOfViewFn)GetProcAddress(renderer, "?SetFieldOfView@camera@pleione@@QAEXM@Z");
+        // 700.2 x64 mangling: QAE -> QEAA / QBE -> QEBA. Verified in Renderer2.dll's export table
+        // (0x18000B262 and 0x18000AF36).
+        g_setFieldOfView = (SetFieldOfViewFn)GetProcAddress(renderer, "?SetFieldOfView@camera@pleione@@QEAAXM@Z");
 
-        auto getFieldOfView = (const uint8_t*)GetProcAddress(renderer, "?GetFieldOfView@camera@pleione@@QBEMXZ");
+        auto getFieldOfView = (const uint8_t*)GetProcAddress(renderer, "?GetFieldOfView@camera@pleione@@QEBAMXZ");
 
-        // D9 41 xx = fld dword ptr [ecx+xx].
-        if (getFieldOfView != nullptr && getFieldOfView[0] == 0xD9 && getFieldOfView[1] == 0x41) {
-            g_fovOffset = getFieldOfView[2];
+        // 700.2 x64: F3 0F 10 41 xx = movss xmm0, dword ptr [rcx+xx]; ret.
+        // (x86 was D9 41 xx = fld dword ptr [ecx+xx].)
+        if (getFieldOfView != nullptr) {
+            if (getFieldOfView[0] == 0xF3 && getFieldOfView[1] == 0x0F && getFieldOfView[2] == 0x10 &&
+                getFieldOfView[3] == 0x41) {
+                g_fovOffset = getFieldOfView[4];
+            }
+            else if (getFieldOfView[0] == 0xD9 && getFieldOfView[1] == 0x41) {
+                g_fovOffset = getFieldOfView[2];
+            }
         }
 
         if (g_setFieldOfView == nullptr) {

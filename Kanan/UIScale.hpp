@@ -85,11 +85,13 @@ namespace kanan {
         HRESULT drawUnscaled(IDirect3DDevice9* device, Draw draw);
         bool setShaderFilter(IDirect3DDevice9* device, IDirect3DPixelShader9* shader, float roundCorners, float smoothSlopes);
 
-        static void __fastcall hookedResize(uintptr_t interfaceMgr, uintptr_t edx, uint32_t width, uint32_t height);
+        // 700.2 (x64): plain x64 convention - rcx = this, edx/r8d/... the remaining arguments
+        // (the old __fastcall this + edx placeholder pairs are gone).
+        static void hookedResize(uintptr_t interfaceMgr, uint32_t width, uint32_t height);
         static BOOL WINAPI hookedScreenToClient(HWND wnd, LPPOINT point);
-        static void __fastcall hookedBackBufferExtent(uintptr_t context, uintptr_t edx, uint32_t* width, uint32_t* height);
-        static void __fastcall hookedScreenFromWorld(uintptr_t context, uintptr_t edx, const void* position, int32_t* x, int32_t* y);
-        static void __fastcall hookedScreenFromProjection(uintptr_t context, uintptr_t edx, float px, float py, int32_t* x, int32_t* y);
+        static void hookedBackBufferExtent(uintptr_t context, uint32_t* width, uint32_t* height);
+        static void hookedScreenFromWorld(uintptr_t context, const void* position, int32_t* x, int32_t* y);
+        static void hookedScreenFromProjection(uintptr_t context, float px, float py, int32_t* x, int32_t* y);
         static HRESULT WINAPI hookedSetTransform(IDirect3DDevice9* device, D3DTRANSFORMSTATETYPE state, CONST D3DMATRIX* matrix);
         static HRESULT WINAPI hookedDrawPrimitive(IDirect3DDevice9* device, D3DPRIMITIVETYPE type, UINT start, UINT count);
         static HRESULT WINAPI hookedDrawIndexedPrimitive(IDirect3DDevice9* device, D3DPRIMITIVETYPE type, INT base, UINT minIndex,

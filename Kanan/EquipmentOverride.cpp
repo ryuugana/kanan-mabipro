@@ -120,7 +120,6 @@ namespace kanan {
 
     EquipmentOverride::EquipmentOverride()
         : m_equipmentOverrides{},
-        m_setEquipmentInfoHook{},
         m_isNoFlashyEquipmentEnabled{}
     {
         log("[EquipmentOverride] Entering constructor");
@@ -143,23 +142,35 @@ namespace kanan {
         m_equipmentOverrides[17].name = "Accessory 2";
         m_equipmentOverrides[18].name = "Tail";
 
-        if (auto call_address = scan("client.exe", "E8 ? ? ? ? C7 45 FC ? ? ? ? 8D 4D C0 E8 ? ? ? ? 8B 45 B8")) {
-            log("[EquipmentOverride] Found address of call setEquipmentInfo %p", *call_address);
-
-            auto set_equip_info = rel_to_abs(*call_address + 1);
-
-            log("[EquipmentOverride] Found address of setEquipmentInfo %p", set_equip_info);
-
-            m_setEquipmentInfoHook = make_unique<FunctionHook>(set_equip_info, (uintptr_t)&EquipmentOverride::hookedSetEquipmentInfo);
-        } else {
-            log("[EquipmentOverride] Failed to find address of setEquipmentInfo!");
-        }
+        // TODO(x64): the SetEquipmentInfo hook is not re-anchored for the 700.2 (x64) client; the
+        // override UI stays but nothing is hooked until the setter is found.
+        //
+        // The old x86 mod scanned client.exe for the call site
+        //   E8 ? ? ? ? C7 45 FC ? ? ? ? 8D 4D C0 E8 ? ? ? ? 8B 45 B8
+        // and hooked the callee (CCharacter::CEquipment::SetEquipmentInfo). That pattern matches
+        // neither the 606.1 nor the 700.2 client.exe (client.exe is a ~100 KB loader stub; the game
+        // code is in Pleione.dll), and no symbol/export named SetEquipmentInfo exists in either
+        // corpus. In 700.2 the class is pleione::CEquipment (RTTI .?AVCEquipment@pleione@@ @
+        // 0x180D1F120); its only vtable 0x1808A64A8 holds just the deleting destructor, so the
+        // setter is non-virtual and cannot be read out of a vtable. A sweep of every 12-parameter
+        // function in Pleione/Standard/Mint/EXL found no candidate either, so the old 12-argument
+        // __fastcall prototype (this, edx, inventoryID, itemID, a4, a5, color*, a7, a8*, a9, a10,
+        // a11*) probably does not describe the 700.2 function. Leads: the mint reflection glue
+        // mint::dispatch_component<CCharacter,CEquipment> (vtable 0x1808A6EC8, members 0x18021B51E
+        // 448 B) and dispatch_handler<CCharacter,CEquipment> (vtable 0x1808A6F48, members
+        // 0x18021B87E 263 B, 0x18021B9B8 198 B) are the mint property route into CEquipment and
+        // may be a better hook point than the native setter.
+        //
+        // if (auto call_address = scan("client.exe", "E8 ? ? ? ? C7 45 FC ? ? ? ? 8D 4D C0 E8 ? ? ? ? 8B 45 B8")) {
+        //     auto set_equip_info = rel_to_abs(*call_address + 1);
+        //     m_setEquipmentInfoHook = make_unique<FunctionHook>(set_equip_info, (uintptr_t)&EquipmentOverride::hookedSetEquipmentInfo);
+        // }
 
         log("[EquipmentOverride] Leaving constructor");
     }
 
     EquipmentOverride::~EquipmentOverride() {
-        m_setEquipmentInfoHook->remove();
+        // TODO(x64): m_setEquipmentInfoHook->remove() removed with the hook.
         g_equipmentOverride = nullptr;
     }
 
@@ -247,6 +258,14 @@ namespace kanan {
 		}
     }
 
+    /* TODO(x64): hookedSetEquipmentInfo is commented out until the 700.2 (x64) equipment setter is
+       located (see the TODO in the constructor). When it is re-anchored, the x64 MSVC convention
+       for the old 12-argument __fastcall is: rcx = CEquipment* this, edx = ? , r8d = inventoryID,
+       r9d = itemID, then [rsp+0x28]=a4, [rsp+0x30]=a5, [rsp+0x38]=color*, [rsp+0x40]=a7,
+       [rsp+0x48]=a8*, [rsp+0x50]=a9, [rsp+0x58]=a10, [rsp+0x60]=a11* - a plain 12-parameter C++
+       wrapper will not line up with that, so the detour has to be a stub that edits r9d (itemID)
+       and the dword array at [rsp+0x38] in place.
+
     void EquipmentOverride::hookedSetEquipmentInfo(CCharacter::CEquipment* equipment, uint32_t EDX, int inventoryID, int itemID, int a4, int a5, uint32_t* color, int a7, int * a8, int a9, int a10, int * a11) {
         auto orig = (decltype(hookedSetEquipmentInfo)*)g_equipmentOverride->m_setEquipmentInfoHook->getOriginal();
         auto equipmentSlot = convertInventoryIDToEquipmentSlot(inventoryID);
@@ -294,4 +313,5 @@ namespace kanan {
 
         return orig(equipment, EDX, inventoryID, itemID, a4, a5, color, a7, a8, a9, a10, a11);
     }
+    */
 }

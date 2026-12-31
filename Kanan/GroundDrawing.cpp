@@ -15,39 +15,45 @@ using namespace std;
 
 namespace kanan {
 namespace ground {
-    // Where the character keeps its appearance, whose +8 is its model (pleione::CFramework, what
-    // CCharacter::Actor returns), and the virtual giving its parameters (core::IParameter).
-    constexpr uintptr_t characterAppearance = 0x198;
-    constexpr uintptr_t appearanceFramework = 8;
-    constexpr uintptr_t characterParameterSlot = 0x38;  // 606.1: was 0x50
-    // core::stdapi_FindCharacter (Standard.dll, exported by ordinal only), and your character's id
-    // at CInterfaceMgr +0xC0.
-    constexpr WORD findCharacterOrdinal = 12859;
-    constexpr uintptr_t interfaceMgrMyId = 0xC0;
-    // The terrain the world hands the scene: CWorld +0xC, then +0xF0 (pleione::ITerrain, an
-    // interface of pleione::CGameTerrain; the 604.0 client moved it there from +0x108, and 605.0
-    // still has it there: CGameTerrain's RTTI complete object locator for this vtable says +0xF0).
+    // 700.2 x64 layout (see recon/G4.md).
+    // Where the character keeps its appearance (pleione::CAppearance: FUN_1801C3544 stores the new
+    // CAppearance_Human/CAppearance_Beast at char+0x2C8; old x86: +0x198), whose +0x10 is its model
+    // (pleione::CFramework: CAppearance::_CreateFramework FUN_1803B24EA / FUN_1803B40DA store it
+    // there and FUN_18035B97E / FUN_1803B59E8 read it as a CFramework*; old x86: +8).
+    constexpr uintptr_t characterAppearance = 0x2C8;
+    constexpr uintptr_t appearanceFramework = 0x10;
+    // The appearance points back at the character it belongs to at +8 (CAppearance ctor
+    // FUN_1803B0CE0 writes appearance[1] = character; CAppearance::_CreateFramework reads
+    // *(appearance+8)+0xA8). A pointer that doesn't own this appearance isn't a live character (it
+    // was freed and its memory reused): don't read a model out of it.
+    constexpr uintptr_t appearanceOwner = 8;
+    // core::IParameter* of a character: field CCharacter +0xA8 in 700.2 (the same value as the old
+    // vtable slot 14 / byte 0x38 in x86).
+    constexpr uintptr_t characterParameter = 0xA8;
+    // core::stdapi_FindCharacter (Standard.dll, named export in 700.2: the old ordinal 12859 is
+    // gone), and your character's id at CInterfaceMgr +0x120 (old x86: +0xC0).
+    constexpr uintptr_t interfaceMgrMyId = 0x120;
+    // The terrain the world hands the scene: CWorld +0x18 (old +0xC), then CGameTerrain's ITerrain
+    // interface subobject at +0x1D0 (old +0xF0; x64 RTTI complete object locator offset).
     // Its virtual at +4 is the ground height at x, z, as characters are put on the ground with.
-    constexpr uintptr_t worldTerrain = 0xC;
-    constexpr uintptr_t terrainInterface = 0xF0;
-    // The game's character manager (Pleione) keeps every character in a hash map at +0x24, whose
-    // elements are chained in a list starting at +0x28; each element is {next, -, id at +8,
-    // character at +0x10}. Pleione's stdapi_FindCharacter (ICommonAPI slot 1) looks up that map:
-    //   push [esp+8]; mov ecx, [manager]; push [esp+8]; call find
-    // and find starts by passing the map (add ecx, 24h).
-    constexpr uintptr_t managerFirstCharacter = 0x28;
+    constexpr uintptr_t worldTerrain = 0x18;
+    constexpr uintptr_t terrainInterface = 0x1D0;
+    // The game's character manager is TSingleton<pleione::CFactory> (Pleione .data block at RVA
+    // 0xD300F0, the 8-byte pointer variable; exported TSingleton blocks for CWorld/CInterfaceMgr
+    // are gone in 700.2). It keeps every character in a hash map at +0x48 whose elements are
+    // chained in an intrusive list starting at +0x50; each element is {next at +0, id at +8,
+    // character at +0x10}.
+    constexpr uintptr_t characterFactoryBlock = 0xD300F0;
+    constexpr uintptr_t worldBlock = 0xD300B8;
+    constexpr uintptr_t interfaceMgrBlock = 0xD300B0;
+    constexpr uintptr_t managerFirstCharacter = 0x50;
     constexpr uintptr_t nodeId = 8;
     constexpr uintptr_t nodeCharacter = 0x10;
-    constexpr uint8_t findCharacterHead[] = { 0xFF, 0x74, 0x24, 0x08, 0x8B, 0x0D };
-    constexpr uint8_t findCharacterCall[] = { 0xFF, 0x74, 0x24, 0x08, 0xE8 };
-    constexpr uint8_t findInManager[] = { 0x55, 0x8B, 0xEC, 0x51, 0x8D, 0x45, 0x08, 0x50, 0x8D, 0x45, 0xFC, 0x50,
-        0x83, 0xC1, 0x24 };
 
-    // pleione::CWorld::GetScene (Pleione, __thiscall on the world).
-    // 605.0: CWorld::GetScene tail-jumps through vtable slot +0x50 (was +0x58). The slot byte is
-    // wildcarded: the game reads it from its own vtable at run time, so whatever slot it moves to
-    // still calls the scene (the instruction itself is the anchor).
-    constexpr auto getScenePattern = "80 79 09 00 74 ? A1 ? ? ? ? 8B 08 8B 01 FF 60 ? 33 C0 C3 80 79 09 00";
+    // pleione::CWorld::GetScene (Pleione, size 29 at 0x180017A9A; __fastcall on the world).
+    // 700.2: checks CWorld +0x11 == 1, loads the renderer block, tail-jumps through vtable slot
+    // +0xA0 (the slot displacement is wildcarded: whatever slot it moves to still calls the scene).
+    constexpr auto getScenePattern = "80 79 11 01 75 ? 48 8B 05 ? ? ? ? 48 8B 08 48 8B 01 48 FF A0 ? ? ? ? 31 C0 C3";
 
     // How far above the ground discs are drawn.
     constexpr float lift = 4.0f;
@@ -94,28 +100,36 @@ namespace ground {
         DWORD color;
     };
 
-    using FindCharacterFn = void*(__cdecl*)(uint64_t id);
-    using CommonApiFn = void*(__thiscall*)(void* apiMgr);
-    using MeleeRangeFn = float(__cdecl*)(void* me, void* target);
-    using ParameterFn = void*(__thiscall*)(void* character);
-    using IsStatusDeadFn = bool(__thiscall*)(void* parameter);
-    using TargetFn = uint64_t(__thiscall*)(void* character);
-    using HittableFn = bool(__thiscall*)(void* me, uint64_t id);
-    using GetSceneFn = void*(__thiscall*)(void* world);
-    using SceneCameraFn = void*(__thiscall*)(void* scene);
-    using ViewProjectionFn = const float*(__thiscall*)(void* camera);
-    using FrameworkPositionFn = float*(__thiscall*)(void* framework, float* out);
-    using TerrainHeightFn = float(__thiscall*)(void* terrain, uint64_t* cache1, uint64_t* cache2, float* cache3,
+    // 700.2 x64: every game function is __fastcall (arguments in RCX, RDX, R8, R9, XMM1..; floats
+    // in XMMn). The old __thiscall/__cdecl markers are gone from the ABI.
+    using FindCharacterFn = void*(__fastcall*)(uint64_t id);
+    using MeleeRangeFn = float(__fastcall*)(void* me, void* target);
+    using IsStatusDeadFn = bool(__fastcall*)(void* parameter);
+    using TargetFn = uint64_t(__fastcall*)(void* character);
+    using HittableFn = bool(__fastcall*)(void* me, uint64_t id);
+    using GetSceneFn = void*(__fastcall*)(void* world);
+    using SceneCameraFn = void*(__fastcall*)(void* scene);
+    using ViewProjectionFn = const float*(__fastcall*)(void* camera);
+    // pleione::CFramework::GetPosition (Renderer2 0x18013F96C, 30 bytes, export
+    // ?GetPosition@CFramework@pleione@@UEBA?BV?$_vector@U?$__vector4@M@esl@@@esl@@XZ). MSVC x64 keeps
+    // `this` in RCX and passes the hidden return buffer for the 16-byte _vector<__vector4<float>> in
+    // RDX (after `this`, not before it): the body is
+    //   mov rsi,rdx; mov rcx,[rcx+0x48]; mov rax,[rcx]; call [rax+0xd8]; mov rax,rsi; ret
+    // and every sibling GetPosition that returns the same vector (0x1800AAABA, 0x1800ABA4E,
+    // 0x180048BA4...) reads `this` from RCX and writes the result through RDX.
+    using FrameworkPositionFn = void(__fastcall*)(void* framework, float* out);
+    using TerrainHeightFn = float(__fastcall*)(void* terrain, uint64_t* cache1, uint64_t* cache2, float* cache3,
         float* cache4, float x, float z, uint32_t flag);
-    using RenderDecalsFn = void(__fastcall*)(void* self, void* edx);
+    using RenderDecalsFn = void(__fastcall*)(void* self);
 
     static bool g_isInitialized{ false };
     static bool g_isReady{ false };
     static bool g_waitLogged{ false };
+    static uintptr_t g_pleioneBase{ 0 };
     static FindCharacterFn g_findCharacter{ nullptr };
-    static CommonApiFn g_commonApi{ nullptr };
-    static uintptr_t* g_interfaceMgr{ nullptr };
-    static void** g_world{ nullptr };
+    // Addresses of Pleione's TSingleton pointer variables (8-byte slots filled at runtime).
+    static uintptr_t g_interfaceMgr{ 0 };
+    static uintptr_t g_world{ 0 };
     static MeleeRangeFn g_meleeRange{ nullptr };
     static IsStatusDeadFn g_isStatusDead{ nullptr };
     static TargetFn g_aimingTarget{ nullptr };
@@ -126,8 +140,7 @@ namespace ground {
     static ViewProjectionFn g_viewProjection{ nullptr };
     static FrameworkPositionFn g_frameworkPosition{ nullptr };
 
-    // Where the game keeps its character manager (found when first needed: the game sets up the
-    // function it's found through after Kanan starts), and when it was last looked for.
+    // Address of TSingleton<CFactory>'s pointer variable (the character manager).
     static uintptr_t* g_characterMgr{ nullptr };
     static DWORD g_characterMgrTick{ 0 };
 
@@ -179,40 +192,41 @@ namespace ground {
 
         g_isInitialized = true;
 
-        g_meleeRange = (MeleeRangeFn)GetProcAddress(standard, "?stdapi_GetMeleeAttackRange@core@@YAMPBVICharacter@1@0@Z");
-        g_isStatusDead = (IsStatusDeadFn)GetProcAddress(standard, "?IsStatusDead@IParameter@core@@QBE_NXZ");
-        g_aimingTarget = (TargetFn)GetProcAddress(standard, "?GetAimingTarget@ICharacter@core@@QAE_KXZ");
-        g_engagingTarget = (TargetFn)GetProcAddress(standard, "?GetEngagingTarget@ICharacter@core@@QAE_KXZ");
-        g_isHittableEnemy = (HittableFn)GetProcAddress(standard, "?IsHittableEnemy@ICharacter@core@@QAE_N_K@Z");
-        g_commonApi = (CommonApiFn)GetProcAddress(standard, "?CommonAPI@CStandardAPIMgr@core@@QBEABVICommonAPI@2@XZ");
+        // 700.2 x64 export mangling: pointer params gain `E` (PBV -> PEBV), __thiscall const
+        // QBE -> QEBA, non-const QAE -> QEAA, virtual UBE -> UEBA. All names below verified in the
+        // 700.2 export tables.
+        g_meleeRange = (MeleeRangeFn)GetProcAddress(standard, "?stdapi_GetMeleeAttackRange@core@@YAMPEBVICharacter@1@0@Z");
+        g_isStatusDead = (IsStatusDeadFn)GetProcAddress(standard, "?IsStatusDead@IParameter@core@@QEBA_NXZ");
+        g_aimingTarget = (TargetFn)GetProcAddress(standard, "?GetAimingTarget@ICharacter@core@@QEAA_KXZ");
+        g_engagingTarget = (TargetFn)GetProcAddress(standard, "?GetEngagingTarget@ICharacter@core@@QEAA_KXZ");
+        g_isHittableEnemy = (HittableFn)GetProcAddress(standard, "?IsHittableEnemy@ICharacter@core@@QEAA_N_K@Z");
 
-        // It starts by loading the API manager (mov ecx, imm32); anything else isn't it.
-        auto find = (uint8_t*)GetProcAddress(standard, MAKEINTRESOURCEA(findCharacterOrdinal));
+        // core::stdapi_FindCharacter is a named export in 700.2 (old ordinal 12859 is out of range;
+        // it takes the uint64 id in RCX).
+        g_findCharacter = (FindCharacterFn)GetProcAddress(standard, "?stdapi_FindCharacter@core@@YAPEAVICharacter@1@_K@Z");
 
-        if (find != nullptr && find[0] == 0xB9) {
-            g_findCharacter = (FindCharacterFn)find;
-        }
-
-        g_sceneCamera = (SceneCameraFn)GetProcAddress(renderer, "?Camera@CScene@pleione@@QAEAAVcamera@2@XZ");
+        g_sceneCamera = (SceneCameraFn)GetProcAddress(renderer, "?Camera@CScene@pleione@@QEAAAEAVcamera@2@XZ");
         g_viewProjection = (ViewProjectionFn)GetProcAddress(renderer,
-            "?GetD3DViewProjectionMatrix@camera@pleione@@QBEABV?$_matrix4@MV?$matrix4_operator@M@esl@@@esl@@XZ");
+            "?GetD3DViewProjectionMatrix@camera@pleione@@QEBAAEBV?$_matrix4@MV?$matrix4_operator@M@esl@@@esl@@XZ");
         g_frameworkPosition = (FrameworkPositionFn)GetProcAddress(renderer,
-            "?GetPosition@CFramework@pleione@@UBE?BV?$_vector@U?$__vector4@M@esl@@@esl@@XZ");
+            "?GetPosition@CFramework@pleione@@UEBA?BV?$_vector@U?$__vector4@M@esl@@@esl@@XZ");
 
-        g_interfaceMgr = (uintptr_t*)GetProcAddress(pleione,
-            "?s_pInstanceBlock@?$TSingleton@VCInterfaceMgr@pleione@@@esl@@0PAEA");
-        g_world = (void**)GetProcAddress(pleione, "?s_pInstanceBlock@?$TSingleton@VCWorld@pleione@@@esl@@0PAEA");
+        // TSingleton<CInterfaceMgr> / TSingleton<CWorld> s_pInstanceBlock are no longer exported
+        // from Pleione (only CPleione and CAccount remain); they live at fixed RVAs in Pleione's
+        // .data as 8-byte pointer variables.
+        g_pleioneBase = (uintptr_t)pleione;
+        g_interfaceMgr = g_pleioneBase + interfaceMgrBlock;
+        g_world = g_pleioneBase + worldBlock;
 
         g_getScene = (GetSceneFn)scan("Pleione.dll", getScenePattern).value_or(0);
 
-        g_isReady = g_findCharacter != nullptr && g_commonApi != nullptr && g_interfaceMgr != nullptr &&
-            g_world != nullptr && g_meleeRange != nullptr && g_isStatusDead != nullptr &&
-            g_getScene != nullptr && g_sceneCamera != nullptr && g_viewProjection != nullptr &&
-            g_frameworkPosition != nullptr;
+        g_isReady = g_findCharacter != nullptr && g_interfaceMgr != 0 && g_world != 0 &&
+            g_meleeRange != nullptr && g_isStatusDead != nullptr && g_getScene != nullptr &&
+            g_sceneCamera != nullptr && g_viewProjection != nullptr && g_frameworkPosition != nullptr;
 
         if (!g_isReady) {
-            log("[Ground] Missing: character %d %d %d, size %d, dead %d, camera %d %d %d, position %d",
-                g_findCharacter != nullptr, g_commonApi != nullptr, g_interfaceMgr != nullptr && g_world != nullptr,
+            log("[Ground] Missing: character %d, blocks %d, size %d, dead %d, scene %d, camera %d %d, position %d",
+                g_findCharacter != nullptr, g_interfaceMgr != 0 && g_world != 0,
                 g_meleeRange != nullptr, g_isStatusDead != nullptr, g_getScene != nullptr,
                 g_sceneCamera != nullptr, g_viewProjection != nullptr, g_frameworkPosition != nullptr);
         }
@@ -228,7 +242,7 @@ namespace ground {
 
     uint64_t localId() {
         __try {
-            auto mgr = *g_interfaceMgr;
+            auto mgr = *(uintptr_t*)g_interfaceMgr;
 
             return mgr != 0 ? *(uint64_t*)(mgr + interfaceMgrMyId) : 0;
         }
@@ -263,16 +277,29 @@ namespace ground {
     }
 
     bool feetPosition(void* character, float& x, float& y, float& z) {
+        if (character == nullptr || g_frameworkPosition == nullptr) {
+            return false;
+        }
+
         float out[4]{};
 
         __try {
             auto appearance = *(uintptr_t*)((uintptr_t)character + characterAppearance);
-            auto framework = appearance != 0 ? *(void**)(appearance + appearanceFramework) : nullptr;
+
+            // A character that's gone (or not a character at all) has no appearance here, or one
+            // that belongs to someone else.
+            if (appearance == 0 || *(uintptr_t*)(appearance + appearanceOwner) != (uintptr_t)character) {
+                return false;
+            }
+
+            // Null until the model is built (CAppearance::_CreateFramework is lazy): no ring yet.
+            auto framework = *(void**)(appearance + appearanceFramework);
 
             if (framework == nullptr) {
                 return false;
             }
 
+            // `this` (CFramework) in RCX, out in RDX (see FrameworkPositionFn).
             g_frameworkPosition(framework, out);
         }
         __except (EXCEPTION_EXECUTE_HANDLER) {
@@ -309,8 +336,7 @@ namespace ground {
 
     bool isDead(void* character) {
         __try {
-            auto vtable = *(uintptr_t**)character;
-            auto parameter = ((ParameterFn)vtable[characterParameterSlot / 4])(character);
+            auto parameter = *(void**)((uintptr_t)character + characterParameter);
 
             return parameter != nullptr && g_isStatusDead(parameter);
         }
@@ -319,10 +345,10 @@ namespace ground {
         }
     }
 
-    // pleione::CCharacter (the game's characters are these) +0x168 -> CDemiGodComponent, +0x10: the id
-    // of the character a Demigod afterimage copies (0 on real characters). See EntityHP.
-    constexpr uintptr_t characterDemiGod = 0x168;
-    constexpr uintptr_t demiGodCopies = 0x10;
+    // pleione::CCharacter (700.2 x64) +0x268 -> CDemiGodComponent, +0x18: the id of the character
+    // a Demigod afterimage copies (0 on real characters). Old x86: +0x168 / +0x10. See EntityHP.
+    constexpr uintptr_t characterDemiGod = 0x268;
+    constexpr uintptr_t demiGodCopies = 0x18;
 
     bool isClientOnly(uint64_t id, void* character) {
         // Characters from the server have ids with a high half (0x0010...); the client's own don't
@@ -426,36 +452,6 @@ namespace ground {
         }
     }
 
-    // Finds the character manager through Pleione's stdapi_FindCharacter, checking every step.
-    static uintptr_t* findCharacterMgr() {
-        __try {
-            auto apiMgr = *(void**)((uint8_t*)g_findCharacter + 1);
-            auto api = apiMgr != nullptr ? g_commonApi(apiMgr) : nullptr;
-
-            if (api == nullptr) {
-                return nullptr;
-            }
-
-            auto find = (uint8_t*)(*(uintptr_t**)api)[1];
-
-            if (memcmp(find, findCharacterHead, sizeof(findCharacterHead)) != 0 ||
-                memcmp(find + 10, findCharacterCall, sizeof(findCharacterCall)) != 0) {
-                return nullptr;
-            }
-
-            auto lookup = find + 19 + *(int32_t*)(find + 15);
-
-            if (memcmp(lookup, findInManager, sizeof(findInManager)) != 0) {
-                return nullptr;
-            }
-
-            return *(uintptr_t**)(find + 6);
-        }
-        __except (EXCEPTION_EXECUTE_HANDLER) {
-            return nullptr;
-        }
-    }
-
     static int readCharacters(uintptr_t* manager, CharacterEntry* out, int max) {
         __try {
             auto mgr = *manager;
@@ -464,11 +460,14 @@ namespace ground {
                 return 0;
             }
 
-            auto node = *(uintptr_t*)(mgr + managerFirstCharacter);
+            // Intrusive list of the character map: head is map+8 (CFactory+0x50); stops at null or
+            // back at the head node.
+            auto head = mgr + managerFirstCharacter;
+            auto node = *(uintptr_t*)head;
             auto count = 0;
 
             // (A limit, in case the list is ever read mid-change.)
-            for (int guard = 0; node != 0 && count < max && guard < 20000; ++guard) {
+            for (int guard = 0; node != 0 && node != head && count < max && guard < 20000; ++guard) {
                 auto character = *(void**)(node + nodeCharacter);
 
                 if (character != nullptr) {
@@ -501,7 +500,11 @@ namespace ground {
             }
 
             g_characterMgrTick = now;
-            g_characterMgr = findCharacterMgr();
+
+            // TSingleton<CFactory> block: the game fills the pointer variable when the singleton is
+            // first created (the map holds characters once the world is loaded).
+            auto block = (uintptr_t*)(g_pleioneBase + characterFactoryBlock);
+            g_characterMgr = *(uintptr_t*)block != 0 ? block : nullptr;
 
             log("[Ground] %s the character manager%s", g_characterMgr != nullptr ? "Found" : "Couldn't find",
                 g_characterMgr != nullptr ? "" : " yet");
@@ -530,10 +533,12 @@ namespace ground {
                 return false;
             }
 
-            auto type = *(uintptr_t*)(locator + 12);
-            auto name = type != 0 ? (const char*)(type + 8) : nullptr;
+            // x64 RTTI: the type descriptor is an RVA from the image base; its name is at td+0x10
+            // (2 pointers before the name; x86 had it at td+8).
+            auto type = g_pleioneBase + *(uint32_t*)(locator + 12);
+            auto name = (const char*)(type + 0x10);
 
-            return name != nullptr && strncmp(name, terrainTypeName, sizeof(terrainTypeName) - 1) == 0;
+            return strncmp(name, terrainTypeName, sizeof(terrainTypeName) - 1) == 0;
         }
         __except (EXCEPTION_EXECUTE_HANDLER) {
             return false;
@@ -542,7 +547,7 @@ namespace ground {
 
     static void* terrainOf() {
         __try {
-            auto world = (uintptr_t)*g_world;
+            auto world = *(uintptr_t*)g_world;
             auto terrain = world != 0 ? *(uintptr_t*)(world + worldTerrain) : 0;
             auto iface = terrain != 0 ? (void*)(terrain + terrainInterface) : nullptr;
 
@@ -876,7 +881,7 @@ namespace ground {
     // The game camera's view and projection, as Direct3D takes them.
     static bool viewProjection(float (&out)[16]) {
         __try {
-            auto world = *g_world;
+            auto world = *(void**)g_world;
             auto scene = world != nullptr ? g_getScene(world) : nullptr;
             auto camera = scene != nullptr ? g_sceneCamera(scene) : nullptr;
             auto matrix = camera != nullptr ? g_viewProjection(camera) : nullptr;
@@ -908,7 +913,7 @@ namespace ground {
         }
 
         __try {
-            auto world = *g_world;
+            auto world = *(void**)g_world;
             auto scene = world != nullptr ? g_getScene(world) : nullptr;
 
             return scene != nullptr ? g_sceneCamera(scene) : nullptr;
@@ -1281,10 +1286,10 @@ namespace ground {
         m_device = nullptr;
     }
 
-    static void __fastcall renderDecalsHook(void* self, void* edx) {
+    static void __fastcall renderDecalsHook(void* self) {
         auto original = (RenderDecalsFn)g_drawHook->getOriginal();
 
-        original(self, edx);
+        original(self);
 
         if (g_drawnFrame == g_frame) {
             return;
@@ -1329,7 +1334,7 @@ namespace ground {
         if (g_drawHook == nullptr) {
             auto renderer = GetModuleHandleA("Renderer2.dll");
             auto renderDecals = renderer != nullptr ?
-                (uintptr_t)GetProcAddress(renderer, "?_RenderTerrainDecal@CRendererContext@pleione@@AAEXXZ") : 0;
+                (uintptr_t)GetProcAddress(renderer, "?_RenderTerrainDecal@CRendererContext@pleione@@AEAAXXZ") : 0;
 
             if (renderDecals == 0) {
                 log("[Ground] Couldn't find the ground drawing");

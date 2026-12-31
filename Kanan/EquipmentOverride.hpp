@@ -5,9 +5,6 @@
 #include <memory>
 #include <string>
 
-#include <FunctionHook.hpp>
-
-#include "Mabinogi.hpp"
 #include "Mod.hpp"
 
 namespace kanan {
@@ -37,9 +34,9 @@ namespace kanan {
         };
 
         std::array<OverrideInfo, 19> m_equipmentOverrides;
-        std::unique_ptr<FunctionHook> m_setEquipmentInfoHook;
         bool m_isNoFlashyEquipmentEnabled;
 
-        static void __fastcall hookedSetEquipmentInfo(CCharacter::CEquipment* equipment, uint32_t EDX, int inventoryID, int itemID, int a4, int a5, uint32_t* color, int a7, int* a8, int a9, int a10, int* a11);
+        // TODO(x64): the SetEquipmentInfo hook is commented out (see EquipmentOverride.cpp): the
+        // 700.2 x64 client's cappearance setter was not located, so there is no hook or stub here.
     };
 }

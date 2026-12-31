@@ -1,3 +1,6 @@
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
 #include <cwchar>
 
 #include <imgui.h>
@@ -9,58 +12,70 @@
 
 namespace kanan {
     //
-    // Item description builder (Pleione.dll, ECX = core::IItem):
+    // Item description builder (Pleione.dll, 700.2 x64): FUN_1803ca8e6 (3906 bytes, 15 callers):
     //
-    //   +000  PUSH EBP / SUB ESP, 5Ch / PUSH 2Ch         <- JMP itemTooltipEntry (remembers the item ID)
+    //   __int64 __fastcall FUN_1803ca8e6(IItem* item /*rcx*/, CString* out /*rdx*/, void* a3 /*r8*/,
+    //                                    int a4 /*r9d*/)
+    //
+    //   +0x00  push rbp / push r15 / push r14 / push r13 / ...        <- hooked at the entry to
+    //   ...                                                              remember the item's id
+    //   +0x2C  mov rdi, rcx                          (item is kept in RDI for the whole body)
     //   ...
-    //   +4B9  MOV ECX, [EBP+68h]
-    //         PUSH L"<color=1>"                          <- JMP itemTooltipText (pushes "\nItem ID: n<color=1>")
-    //         CALL CStringT::operator+=
+    //   +0x4D7 mov rcx, rbp / call [CStringT::~CStringT]
+    //   +0x4E0 lea rdx, [rip+disp]  -> L"<color=1>" (0x180896aa0)     <- our text points here
+    //   +0x4ED mov r12, [CStringT::operator+=] / mov rcx, rsi / call r12
     //
-    // (606.1 shrank the frame from 64h to 5Ch, which moved the stack arguments down by 8; the
-    // prologue itemTooltipEntry replays is read from the match, not hard-coded.)
+    // (Old 606.1: entry pattern hit the function start with ECX = the item and the text pattern hit
+    //  fn+0x4B4 with `<color=1>` pushed 5 bytes later; the stack slots moved from +68h to the
+    //  registers above.)
     //
-    // The item ID is the value core::IItem::GetDBClassId returns ([item+0Ch]).
-    //
+    // The item ID is the value core::IItem::GetDBClassId returns: 700.2 = `mov eax,[rcx+0x14]; ret`
+    // (Standard.dll ?GetDBClassId@IItem@core@@QEBAKXZ), old x86 = [item+0Ch].
+    constexpr auto entryPattern =
+        "55 41 57 41 56 41 55 41 54 56 57 53 48 81 EC ? ? ? ? 48 8D AC 24 ? ? ? ? 48 C7 45 ? FE FF FF FF 45 89 CF 4D 89 C6 48 89 D6 48 89 CF 48 8B 0D ? ? ? ? 4C 89 C2 E8 ? ? ? ?";
+
+    // call [CStringT::~CStringT] / lea rdx,[rip+disp] <color=1> / mov r12,[CStringT::operator+=] /
+    // mov rcx,rsi / call r12   (match + 9 = the lea)
+    constexpr auto textPattern = "48 89 E9 FF 15 ? ? ? ? 48 8D 15 ? ? ? ? 4C 8B 25 ? ? ? ? 48 89 F1 41 FF D4";
+
+    constexpr uintptr_t kDbClassIdOffset = 0x14;
+    constexpr size_t kItemTextCount = 64;
+
     static uint32_t g_itemId{ 0 };
-    static const wchar_t* g_originalText{ nullptr };
-    static wchar_t g_itemText[64]{};
+    static const wchar_t* g_originalText{ nullptr };   // the game's L"<color=1>"
+    static wchar_t* g_itemText{ nullptr };             // near Pleione, the lea at the text site points here
 
-    static uintptr_t g_entryReturn{ 0 };
-    static uintptr_t g_textReturn{ 0 };
+    static ShowItemID* g_mod{ nullptr };
 
-    static uint32_t g_entryFrameSize{ 0 };
-    static uint32_t g_entrySehState{ 0 };
+    // Allocates a page within +-2 GB of TARGET with the given protection, so a RIP-relative
+    // reference from TARGET's module can reach it.
+    static void* allocateNear(uintptr_t target, size_t size, DWORD protection) {
+        SYSTEM_INFO si{};
+        GetSystemInfo(&si);
 
-    static void __stdcall formatItemId() {
-        swprintf_s(g_itemText, L"\nItem ID: %u%s", g_itemId, g_originalText);
-    }
+        const uintptr_t granularity = si.dwAllocationGranularity ? si.dwAllocationGranularity : 0x10000;
+        const uintptr_t reach = 0x70000000;
+        const uintptr_t lowLimit = target > reach ? target - reach : 0x10000;
+        const uintptr_t highLimit = target + reach;
+        const uintptr_t base = target & ~(granularity - 1);
 
-    __declspec(naked) static void itemTooltipEntry() {
-        __asm {
-            mov     eax, [ecx + 0Ch]            // IItem::GetDBClassId
-            mov     g_itemId, eax
+        for (uintptr_t addr = base; addr >= lowLimit; addr -= granularity) {
+            if (auto mem = VirtualAlloc((LPVOID)addr, size, MEM_RESERVE | MEM_COMMIT, protection)) {
+                return mem;
+            }
 
-            push    ebp                         // the instructions we replaced
-            sub     esp, dword ptr [g_entryFrameSize]
-            push    dword ptr [g_entrySehState]
-            jmp     g_entryReturn
+            if (addr < granularity) {
+                break;
+            }
         }
-    }
 
-    __declspec(naked) static void itemTooltipText() {
-        __asm {
-            push    ecx                         // ECX is already set up for the CStringT::operator+= call
-            push    edx
-            push    eax
-            call    formatItemId
-            pop     eax
-            pop     edx
-            pop     ecx
-
-            push    offset g_itemText           // instead of L<color=1>
-            jmp     g_textReturn
+        for (uintptr_t addr = base + granularity; addr < highLimit; addr += granularity) {
+            if (auto mem = VirtualAlloc((LPVOID)addr, size, MEM_RESERVE | MEM_COMMIT, protection)) {
+                return mem;
+            }
         }
+
+        return nullptr;
     }
 
     static void addDword(std::vector<int16_t>& bytes, uint32_t value) {
@@ -69,78 +84,118 @@ namespace kanan {
         }
     }
 
+    uintptr_t __fastcall ShowItemID::hookItemDescription(void* item, void* out, void* a3, int a4) {
+        auto self = g_mod;
+
+        if (self == nullptr || self->m_hook == nullptr) {
+            return 0;
+        }
+
+        auto original = (decltype(hookItemDescription)*)self->m_hook->getOriginal();
+
+        if (self->m_isEnabled && item != nullptr && g_itemText != nullptr) {
+            g_itemId = *(uint32_t*)((uintptr_t)item + kDbClassIdOffset);
+            swprintf_s(g_itemText, kItemTextCount, L"\nItem ID: %u%s", g_itemId,
+                g_originalText != nullptr ? g_originalText : L"<color=1>");
+        }
+
+        return original(item, out, a3, a4);
+    }
+
     ShowItemID::ShowItemID()
         : PatchMod{ "Show Item ID", "" },
         m_isEnabled{ false },
-        m_entryPatch{},
-        m_textPatch{}
+        m_isReady{ false },
+        m_textPatch{},
+        m_hook{}
     {
-        // PUSH EBP / SUB ESP, <frame> / PUSH <seh state> / MOV EAX, ... / CALL ... /
-        // MOV ESI, ECX / MOV [EBP+disp], ESI / AND [EBP+disp], 0 / PUSH [EBP+disp]
-        // (The frame size and SEH state are wildcards as of 606.1: 64h/20h became 5Ch/2Ch.
-        // No anchor on the previous function's RET 0Ch: that belongs to whatever function
-        // is laid out before this one, so it moves whenever the code is reordered.)
-        auto entry = scan("Pleione.dll", "55 83 EC ? 6A ? B8 ? ? ? ? E8 ? ? ? ? 8B F1 89 75 ? 83 65 ? 00 FF 75 ?");
+        g_mod = this;
 
-        // CALL ESI / MOV ECX, [EBP+68h] / PUSH L"<color=1>" / CALL [CStringT::operator+=] / PUSH [EBP+68h]
-        auto text = scan("Pleione.dll", "FF D6 8B 4D ? 68 ? ? ? ? FF 15 ? ? ? ? FF 75 ?");
+        // 700.2: the builder's entry (0x1803ca8e6) and the `<color=1>` lea inside it (0x1803cadc6).
+        auto entry = scan("Pleione.dll", entryPattern);
+        auto text = scan("Pleione.dll", textPattern);
 
         if (!entry || !text) {
-            log("[ShowItemID] Failed to find the item description code (%p %p).", entry.value_or(0), text.value_or(0));
+            log("[ShowItemID] Failed to find the item description code (%p %p).",
+                (void*)entry.value_or(0), (void*)text.value_or(0));
             return;
         }
 
         auto entryAddress = *entry;
-        auto textAddress = *text + 5;
+        auto textSite = *text + 9;              // the `lea rdx,[rip+disp32]` of L"<color=1>"
 
-        g_originalText = *(const wchar_t**)(textAddress + 1);
+        if (*(uint8_t*)textSite != 0x48 || *(uint8_t*)(textSite + 1) != 0x8D) {
+            log("[ShowItemID] Item description text site is not as expected at %p, not patching.", (void*)textSite);
+            return;
+        }
 
-        if (textAddress < entryAddress || textAddress - entryAddress > 0x1000 ||
+        g_originalText = (const wchar_t*)(textSite + 7 + *(int32_t*)(textSite + 3));
+
+        if (textSite < entryAddress || textSite - entryAddress > 0x1000 || g_originalText == nullptr ||
             wcscmp(g_originalText, L"<color=1>") != 0) {
             log("[ShowItemID] Item description code is not as expected, not patching.");
             return;
         }
 
-        log("[ShowItemID] Found item description code at %p and %p", entryAddress, textAddress);
+        // The buffer the game's `<color=1>` load points at. It is written on every described item
+        // (the hook below), so it has to live within +-2 GB of Pleione for the lea's disp32.
+        g_itemText = (wchar_t*)allocateNear(entryAddress, 0x1000, PAGE_READWRITE);
 
-        g_entryReturn = entryAddress + 6;
-        g_textReturn = textAddress + 5;
+        if (g_itemText == nullptr) {
+            log("[ShowItemID] Failed to allocate the item text near Pleione.dll");
+            return;
+        }
 
-        // The prologue we replace: push ebp / sub esp, imm8 / push imm8.
-        g_entryFrameSize = *(const uint8_t*)(entryAddress + 3);
-        g_entrySehState = *(const uint8_t*)(entryAddress + 5);
+        wcscpy_s(g_itemText, 0x1000 / sizeof(wchar_t), L"<color=1>");
 
-        // JMP itemTooltipEntry / NOP
-        m_entryPatch.address = entryAddress;
-        m_entryPatch.bytes = { 0xE9 };
-        addDword(m_entryPatch.bytes, (uint32_t)((uintptr_t)&itemTooltipEntry - (entryAddress + 5)));
-        m_entryPatch.bytes.push_back(0x90);
+        auto rel = (intptr_t)g_itemText - (intptr_t)(textSite + 7);
 
-        // JMP itemTooltipText
-        m_textPatch.address = textAddress;
-        m_textPatch.bytes = { 0xE9 };
-        addDword(m_textPatch.bytes, (uint32_t)((uintptr_t)&itemTooltipText - (textAddress + 5)));
+        if (rel < -0x7FFF0000 || rel > 0x7FFF0000) {
+            log("[ShowItemID] The item text buffer (%p) is out of reach of %p", (void*)g_itemText, (void*)textSite);
+            return;
+        }
+
+        m_hook = std::make_unique<FunctionHook>(entryAddress, (uintptr_t)&ShowItemID::hookItemDescription);
+
+        if (!m_hook->isValid()) {
+            log("[ShowItemID] Failed to hook the item description code at %p", (void*)entryAddress);
+            return;
+        }
+
+        log("[ShowItemID] Found item description code at %p and %p", (void*)entryAddress, (void*)textSite);
+
+        // lea rdx,[rip+disp32] -> our buffer
+        m_textPatch.address = textSite + 3;
+        addDword(m_textPatch.bytes, (uint32_t)(int32_t)rel);
+
+        m_isReady = true;
+    }
+
+    ShowItemID::~ShowItemID() {
+        if (m_hook != nullptr) {
+            m_hook->remove();
+        }
+
+        g_mod = nullptr;
     }
 
     void ShowItemID::apply() {
-        if (m_entryPatch.address == 0) {
+        if (!m_isReady) {
             return;
         }
 
         log("[ShowItemID] Toggling %s", m_isEnabled ? "on" : "off");
 
         if (m_isEnabled) {
-            patch(m_entryPatch);
             patch(m_textPatch);
         }
         else {
             undoPatch(m_textPatch);
-            undoPatch(m_entryPatch);
         }
     }
 
     void ShowItemID::onPatchUI() {
-        if (m_entryPatch.address == 0) {
+        if (!m_isReady) {
             return;
         }
 

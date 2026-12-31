@@ -17,26 +17,32 @@ using namespace std;
 namespace kanan {
     static ShiftPetAttack* g_mod{ nullptr };
 
-    // The character controller's handlers in Pleione (all __thiscall on the controller):
-    // - using the loaded skill on a target (this, target low, target high);
-    // - clicking a character (this, target low, target high, flag);
+    // The character controller's handlers in Pleione, 700.2 x64 (all __fastcall on the controller):
+    // - using the loaded skill on a target (this, target);
+    // - clicking a character (this, target, flag);
     // - the cursor for what's under the mouse (this, pick), which returns the cursor type;
     // - attacking a target (this, target), whose Shift check sends the pet when one is out.
-    constexpr auto useSkillOnPattern = "6A ? B8 ? ? ? ? E8 ? ? ? ? 8B F9 89 7D ? E8 ? ? ? ? 8B F0 85 F6 0F 84 ? ? ? ? 8B 06 6A FF 8B CE FF 50 ?";
-    constexpr auto clickCharacterPattern = "6A ? B8 ? ? ? ? E8 ? ? ? ? 8B F9 E8 ? ? ? ? 8B F0 85 F6 0F 84 ? ? ? ? 8B CF E8";
-    constexpr auto cursorForPattern = "6A ? B8 ? ? ? ? E8 ? ? ? ? 8B D9 89 5D ? E8 ? ? ? ? 8B F0 85 F6 0F 84";
+    //   (0x180099c7e / 0x180097226 / 0x1800c1054 / 0x180095af6)
+    constexpr auto useSkillOnPattern =
+        "55 41 57 41 56 41 55 41 54 56 57 53 48 81 EC A8 00 00 00 48 8D AC 24 80 00 00 00 48 C7 45 20 FE FF FF FF 48 89 55 18 48 89 C8 4C 8B 2D ? ? ? ? 48 8B 1D ? ? ? ? 48 89 C7 48 89 C1 E8 ? ? ? ? 48 85 C0 0F 84 ? ? ? ? 48 89 C6 48 8B 00 48 89 F1 FF 90 90 00 00 00 48 89 C1 BA FF FF FF FF";
+    constexpr auto clickCharacterPattern =
+        "55 41 57 41 56 41 55 41 54 56 57 53 48 81 EC E8 00 00 00 48 8D AC 24 80 00 00 00 0F 29 75 50 48 C7 45 48 FE FF FF FF 44 88 45 47 48 89 55 18 48 89 CB E8 ? ? ? ? 48 85 C0 0F 84 ? ? ? ? 48 89 C7 4C 8B 2D ? ? ? ?";
+    constexpr auto cursorForPattern =
+        "55 41 57 41 56 41 54 56 57 53 48 81 EC B0 00 00 00 48 8D AC 24 80 00 00 00 66 0F 29 7D 20 66 0F 29 75 10 48 C7 45 08 FE FF FF FF 49 89 D7 48 89 CE E8 ? ? ? ? 48 85 C0 74 3B 48 89 C7 48 89 F1 E8 ? ? ? ? 48 89 C1 E8 ? ? ? ? 84 C0 74 2B";
     constexpr auto attackTargetPattern =
-        "6A ? B8 ? ? ? ? E8 ? ? ? ? 8B F9 E8 ? ? ? ? 8B D8 85 DB 0F 84 ? ? ? ? 8B 8B ? ? ? ? 68 03 5A 00 00";
-    // Where the attack handler calls the controller's character getter.
-    constexpr uintptr_t attackTargetGetCharacterCall = 0xE;
+        "55 41 57 41 56 56 57 53 48 83 EC 68 48 8D 6C 24 60 48 C7 45 00 FE FF FF FF 48 89 D7 48 89 CE 48 8B 51 18 48 8B 0D ? ? ? ? E8 ? ? ? ? 48 85 C0 0F 84 ? ? ? ? 48 89 C3 48 8B 88 B8 00 00 00 66 BA 03 5A FF 15 ? ? ? ? 84 C0";
+    // The controller's character getter (Pleione FUN_18009471e, 16 bytes):
+    //   mov rdx,[rcx+0x18] / mov rcx,[world] / jmp World::GetCharacter (0x1801b64e4)
+    // 700.2 inlined it into attackTarget's `call 0x1801b64e4`, so it is scanned on its own.
+    constexpr auto getCharacterPattern = "48 8B 51 18 48 8B 0D ? ? ? ? E9 ? ? ? ? 55 41 57 41 56 56 57 53";
 
     // The cursor the game shows for Shift+click on an enemy with a pet out.
     constexpr int petAttackCursor = 0x43;
     // DirectInput's left Shift, the key the game checks.
     constexpr uint8_t leftShift = 0x2A;
-    // Where the character keeps its skill manager and its summon master.
-    constexpr uintptr_t characterSkillMgr = 0x90;
-    constexpr uintptr_t characterSummonMaster = 0x114;
+    // Where the character keeps its skill manager and its summon master (700.2: 0x90 -> 0xB8, 0x114 -> 0x1C0).
+    constexpr uintptr_t characterSkillMgr = 0xB8;
+    constexpr uintptr_t characterSummonMaster = 0x1C0;
     // What the mouse is over, and its id, in the cursor's pick.
     constexpr uintptr_t pickType = 0x90;
     constexpr uintptr_t pickId = 0x98;
@@ -46,12 +52,12 @@ namespace kanan {
     constexpr uint16_t assault = 20011;
     constexpr uint16_t finalShot = 23030;
 
-    using GetCharacterFn = void*(__thiscall*)(void* controller);
-    using AttackTargetFn = void(__thiscall*)(void* controller, uint64_t target);
-    using GetCurrentSkillFn = uint16_t(__thiscall*)(void* skillMgr, int alternative);
-    using GetPetCharacterFn = uint64_t(__thiscall*)(void* summonMaster);
-    using IsHittableEnemyFn = bool(__thiscall*)(void* character, uint64_t target);
-    using GetKeyStateFn = bool(__thiscall*)(void* console, uint8_t key);
+    using GetCharacterFn = void*(__fastcall*)(void* controller);
+    using AttackTargetFn = void(__fastcall*)(void* controller, uint64_t target);
+    using GetCurrentSkillFn = uint16_t(__fastcall*)(void* skillMgr, int alternative);
+    using GetPetCharacterFn = uint64_t(__fastcall*)(void* summonMaster);
+    using IsHittableEnemyFn = bool(__fastcall*)(void* character, uint64_t target);
+    using GetKeyStateFn = bool(__fastcall*)(void* console, uint8_t key);
 
     static GetCharacterFn g_getCharacter{ nullptr };
     static AttackTargetFn g_attackTarget{ nullptr };
@@ -121,9 +127,7 @@ namespace kanan {
         }
     }
 
-    void __fastcall ShiftPetAttack::useSkillOn(void* self, uintptr_t edx, uint32_t targetLow, uint32_t targetHigh) {
-        auto target = ((uint64_t)targetHigh << 32) | targetLow;
-
+    void __fastcall ShiftPetAttack::useSkillOn(void* self, uint64_t target) {
         if (shouldSendPet(self, target)) {
             g_attackTarget(self, target);
             return;
@@ -137,12 +141,10 @@ namespace kanan {
 
         auto original = (decltype(useSkillOn)*)g_mod->m_useSkillHook->getOriginal();
 
-        original(self, edx, targetLow, targetHigh);
+        original(self, target);
     }
 
-    void __fastcall ShiftPetAttack::clickCharacter(void* self, uintptr_t edx, uint32_t targetLow, uint32_t targetHigh, uint32_t flag) {
-        auto target = ((uint64_t)targetHigh << 32) | targetLow;
-
+    void __fastcall ShiftPetAttack::clickCharacter(void* self, uint64_t target, uint8_t flag) {
         if (shouldSendPet(self, target)) {
             g_attackTarget(self, target);
             return;
@@ -150,10 +152,10 @@ namespace kanan {
 
         auto original = (decltype(clickCharacter)*)g_mod->m_clickHook->getOriginal();
 
-        original(self, edx, targetLow, targetHigh, flag);
+        original(self, target, flag);
     }
 
-    int __fastcall ShiftPetAttack::cursorFor(void* self, uintptr_t edx, uint8_t* pick) {
+    int __fastcall ShiftPetAttack::cursorFor(void* self, void* pick) {
         auto original = (decltype(cursorFor)*)g_mod->m_cursorHook->getOriginal();
 
         if (pick != nullptr) {
@@ -161,8 +163,8 @@ namespace kanan {
             uint64_t target{};
 
             __try {
-                type = *(uint32_t*)(pick + pickType);
-                target = *(uint64_t*)(pick + pickId);
+                type = *(uint32_t*)((uintptr_t)pick + pickType);
+                target = *(uint64_t*)((uintptr_t)pick + pickId);
             }
             __except (EXCEPTION_EXECUTE_HANDLER) {
                 type = 0;
@@ -178,7 +180,7 @@ namespace kanan {
             }
         }
 
-        return original(self, edx, pick);
+        return original(self, pick);
     }
 
     ShiftPetAttack::ShiftPetAttack()
@@ -189,23 +191,25 @@ namespace kanan {
     {
         g_mod = this;
 
+        // 700.2 x64 export mangling (old x86: ...@@QBEG.../@@QBE_K.../@@QAE_N_K...).
         if (auto standard = GetModuleHandleA("Standard.dll")) {
             g_getCurrentSkill = (GetCurrentSkillFn)GetProcAddress(standard,
-                "?GetCurrentSkill@ISkillMgr@core@@QBEGW4ESkillAlternativeType@2@@Z");
-            g_getPetCharacter = (GetPetCharacterFn)GetProcAddress(standard, "?GetPetCharacter@ISummonMaster@core@@QBE_KXZ");
-            g_isHittableEnemy = (IsHittableEnemyFn)GetProcAddress(standard, "?IsHittableEnemy@ICharacter@core@@QAE_N_K@Z");
+                "?GetCurrentSkill@ISkillMgr@core@@QEBAGW4ESkillAlternativeType@2@@Z");
+            g_getPetCharacter = (GetPetCharacterFn)GetProcAddress(standard, "?GetPetCharacter@ISummonMaster@core@@QEBA_KXZ");
+            g_isHittableEnemy = (IsHittableEnemyFn)GetProcAddress(standard, "?IsHittableEnemy@ICharacter@core@@QEAA_N_K@Z");
         }
 
         if (auto exl = GetModuleHandleA("EXL.dll")) {
-            g_getKeyState = (GetKeyStateFn)GetProcAddress(exl, "?GetKeyState@CConsole@esl@@QAE_NE@Z");
+            g_getKeyState = (GetKeyStateFn)GetProcAddress(exl, "?GetKeyState@CConsole@esl@@QEAA_NE@Z");
             g_console = (void*)GetProcAddress(exl, "?g_cConsoleBlock@esl@@3PAEA");
         }
 
         if (auto attack = scan("Pleione.dll", attackTargetPattern)) {
-            auto call = *attack + attackTargetGetCharacterCall;
-
             g_attackTarget = (AttackTargetFn)*attack;
-            g_getCharacter = (GetCharacterFn)(call + 5 + *(int32_t*)(call + 1));
+        }
+
+        if (auto getCharacter = scan("Pleione.dll", getCharacterPattern)) {
+            g_getCharacter = (GetCharacterFn)*getCharacter;
         }
 
         if (!isReady()) {

@@ -67,18 +67,18 @@ namespace kanan {
             auto standard = GetModuleHandleA("Standard.dll");
             const string t = stringTemplate;
 
-            g.stringFromText = find<StringFromTextFn>(esl, "??0" + t + "@esl@@QAE@PB_W@Z");
-            g.stringNew = find<StringNewFn>(esl, "??0" + t + "@esl@@QAE@XZ");
-            g.stringFree = find<StringFreeFn>(esl, "??1" + t + "@esl@@QAE@XZ");
-            g.stringContent = find<StringContentFn>(esl, "?GetSafeContent@" + t + "@esl@@QBEPB_WXZ");
-            g.nodeIsNull = find<NodeIsNullFn>(esl, "?IsNull@CMXMLNode@esl@@QBE_NXZ");
-            g.nodeAttribute = find<NodeAttributeFn>(esl, "?GetAttribute@CMXMLNode@esl@@QBE_NABV" + t + "@2@AAV32@@Z");
-            g.nodeChild = find<NodeChildFn>(esl, "?GetChildNode@CMXMLNode@esl@@QBE?AV12@ABV" + t + "@2@@Z");
-            g.nodeFree = find<NodeFreeFn>(esl, "??1CMXMLNode@esl@@QAE@XZ");
-            g.xmlData = find<XmlDataFn>(standard, "?XMLData@IItem@core@@QBEABVCMXMLNode@esl@@XZ");
-            g.dbDesc = find<DbDescFn>(standard, "?GetDBDesc@IItem@core@@QBEPBUSItemDBDesc@@XZ");
-            g.animationType = find<AnimationTypeFn>(standard, "?GetAnimationType@SItemDBDesc@@QBEABV" + t + "@esl@@XZ");
-            g.checkStringId = find<CheckStringIdFn>(standard, "?CheckFastStringID@IItem@core@@QBE_NPB_W@Z");
+            g.stringFromText = find<StringFromTextFn>(esl, "??0" + t + "@esl@@QEAA@PEB_W@Z");
+            g.stringNew = find<StringNewFn>(esl, "??0" + t + "@esl@@QEAA@XZ");
+            g.stringFree = find<StringFreeFn>(esl, "??1" + t + "@esl@@QEAA@XZ");
+            g.stringContent = find<StringContentFn>(esl, "?GetSafeContent@" + t + "@esl@@QEBAPEB_WXZ");
+            g.nodeIsNull = find<NodeIsNullFn>(esl, "?IsNull@CMXMLNode@esl@@QEBA_NXZ");
+            g.nodeAttribute = find<NodeAttributeFn>(esl, "?GetAttribute@CMXMLNode@esl@@QEBA_NAEBV" + t + "@2@AEAV32@@Z");
+            g.nodeChild = find<NodeChildFn>(esl, "?GetChildNode@CMXMLNode@esl@@QEBA?AV12@AEBV" + t + "@2@@Z");
+            g.nodeFree = find<NodeFreeFn>(esl, "??1CMXMLNode@esl@@QEAA@XZ");
+            g.xmlData = find<XmlDataFn>(standard, "?XMLData@IItem@core@@QEBAAEBVCMXMLNode@esl@@XZ");
+            g.dbDesc = find<DbDescFn>(standard, "?GetDBDesc@IItem@core@@QEBAPEBUSItemDBDesc@@XZ");
+            g.animationType = find<AnimationTypeFn>(standard, "?GetAnimationType@SItemDBDesc@@QEBAAEBV" + t + "@esl@@XZ");
+            g.checkStringId = find<CheckStringIdFn>(standard, "?CheckFastStringID@IItem@core@@QEBA_NPEB_W@Z");
 
             g.ok = g.stringFromText && g.stringNew && g.stringFree && g.stringContent && g.nodeIsNull &&
                 g.nodeAttribute && g.nodeChild && g.nodeFree && g.xmlData && g.dbDesc && g.animationType &&

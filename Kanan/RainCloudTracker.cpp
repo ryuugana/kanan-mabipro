@@ -132,15 +132,15 @@ namespace kanan {
                 return 0;
             }
             __try {
-                // Same chain as MabiTrackers.cpp: [[[CWorld + 0x0C] + 0x140] + 0x6C]
-                // (604.0 moved the terrain's active region pointer from +0x15C to +0x140.)
+                // 700.2 x64 chain (verified in Pleione: e.g. FUN_180018fb3 and a dozen more sites):
+                // [[[CWorld + 0x18] + 0x248] + 0x7C]  (old x86: [[[CWorld + 0x0C] + 0x140] + 0x6C]).
                 uintptr_t world = *g_apis.worldBlock;
                 if (world == 0) return 0;
-                uintptr_t terrain = *reinterpret_cast<const uintptr_t*>(world + 0x0C);
+                uintptr_t terrain = *reinterpret_cast<const uintptr_t*>(world + 0x18);
                 if (terrain == 0) return 0;
-                uintptr_t regionObj = *reinterpret_cast<const uintptr_t*>(terrain + 0x140);
+                uintptr_t regionObj = *reinterpret_cast<const uintptr_t*>(terrain + 0x248);
                 if (regionObj == 0) return 0;
-                uint32_t regId = *reinterpret_cast<const uint32_t*>(regionObj + 0x6C);
+                uint32_t regId = *reinterpret_cast<const uint32_t*>(regionObj + 0x7C);
                 return static_cast<int32_t>(regId);
             }
             __except (EXCEPTION_EXECUTE_HANDLER) {
@@ -185,18 +185,19 @@ namespace kanan {
             g_apis.getGlobalTime = reinterpret_cast<GetGlobalTimeFn>(
                 GetProcAddress(standard, "?stdapi_GetGlobalTime@core@@YA_KXZ"));
             g_apis.findProp = reinterpret_cast<FindPropFn>(
-                GetProcAddress(standard, "?stdapi_FindProp@core@@YAPAVIProp@1@_K@Z"));
+                GetProcAddress(standard, "?stdapi_FindProp@core@@YAPEAVIProp@1@_K@Z"));
             g_apis.getCenterPos = reinterpret_cast<PropGetCenterPosFn>(
-                GetProcAddress(standard, "?GetCenterPos@IProp@core@@UBEXAAM0@Z"));
+                GetProcAddress(standard, "?GetCenterPos@IProp@core@@UEBAXAEAM0@Z"));
             g_apis.getAltitude = reinterpret_cast<PropGetAltitudeFn>(
-                GetProcAddress(standard, "?GetEntityAltitude@IPropEntity@core@@UBE?BMXZ"));
+                GetProcAddress(standard, "?GetEntityAltitude@IPropEntity@core@@UEBA?BMXZ"));
             g_apis.getRegionId = reinterpret_cast<PropGetRegionIdFn>(
-                GetProcAddress(standard, "?GetRegionId@IPropEntity@core@@UBE?BKXZ"));
+                GetProcAddress(standard, "?GetRegionId@IPropEntity@core@@UEBA?BKXZ"));
         }
 
         if (auto pleione = GetModuleHandleA("Pleione.dll")) {
-            g_apis.worldBlock = reinterpret_cast<uintptr_t*>(
-                GetProcAddress(pleione, "?s_pInstanceBlock@?$TSingleton@VCWorld@pleione@@@esl@@0PAEA"));
+            // 700.2: TSingleton<pleione::CWorld>::s_pInstanceBlock is no longer exported; it is the
+            // 8-byte pointer variable at Pleione+0xD300B8 (same slot GroundDrawing uses).
+            g_apis.worldBlock = reinterpret_cast<uintptr_t*>((uintptr_t)pleione + 0xD300B8);
         }
 
         log("[RainCloudTracker] time %p, findProp %p, centerPos %p, altitude %p, regionId %p, world block %p",

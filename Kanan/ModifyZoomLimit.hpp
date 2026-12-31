@@ -1,11 +1,11 @@
 #pragma once
 
-#include <Patch.hpp>
-
 #include "Mod.hpp"
 
 namespace kanan {
     // Changes how far the camera can zoom out (ported from AstralWorld's ModifyZoomLimit).
+    // 700.2 x64: hooks pleione::CCamera::SetZoomLimit (its only caller is the CQuaterViewCamera
+    // constructor) instead of patching a float displacement.
     class ModifyZoomLimit : public Mod {
     public:
         ModifyZoomLimit();
@@ -18,7 +18,7 @@ namespace kanan {
     private:
         bool m_isEnabled;
         int m_limit;
-        Patch m_patch;
+        bool m_isReady;
 
         void apply();
     };

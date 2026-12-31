@@ -15,26 +15,30 @@ using namespace std;
 
 namespace kanan {
     namespace {
-        // Pleione.dll, the end of pleione::CItem::GetToolTipString (the item description builder; the
-        // same function Show Item ID patches). Whatever the item is, it finishes with these calls,
-        // each "push [param_1] / mov ecx, item / call":
+        // Pleione.dll, the end of pleione::CItem::GetToolTipString (the item description builder;
+        // the same function Show Item ID patches). Whatever the item is, it finishes with six
+        // calls to the tooltip helpers, each "mov rcx,rdi / mov rdx,rsi / call rel32":
         //   _MakeCollectionBookToolTip, _MakePersonalShopLicenseToolTip, _MakePersonalShopToolTip,
         //   _MakeCampToolTip, _MakeSupportItemToolTip, _MakeJobItemToolTip
-        // 603.3 had an extra 3-byte `ret 4` stub call between _MakeSupportItemToolTip and
-        // _MakeJobItemToolTip; 603.4 no longer calls it. The fourth, _MakeCampToolTip(item, string*),
-        // is called only from here, so it is hooked: it runs once per description, after everything
-        // the game writes for the item's own stats, and the text added after it lands at the end of
-        // the description. The first call is at +3, past "mov edi, [ebp+70h]" (the string being
-        // built).
+        // (606.1 x86: "push ebx; mov ecx,edi; call" - 11 bytes per call in x64, was 8).
+        // The fourth, _MakeCampToolTip(item, text*), is called only from here, so it is hooked:
+        // it runs once per description, after everything the game writes for the item's own
+        // stats, and the text added after it lands at the end of the description. 700.2:
+        // caller FUN_1803ca8e6, pattern hits at 0x1803cb3bc, the Camp call is FUN_1803da6c2.
+        // The tail after the six calls is "mov rcx,rdi; call [rip+..]; test eax,eax; jle" (was
+        // "mov ebx,[..]"), still unique.
         constexpr auto tooltipTailPattern =
-            "53 8B CF E8 ? ? ? ? 53 8B CF E8 ? ? ? ? 53 8B CF E8 ? ? ? ? 53 8B CF E8 ? ? ? ? "
-            "53 8B CF E8 ? ? ? ? 53 8B CF E8 ? ? ? ? 8B 1D";
-        // The fourth call's E8, from the start of the pattern.
-        constexpr uintptr_t campCallOffset = 3 * 8 + 3;
+            "48 89 F9 48 89 F2 E8 ? ? ? ? 48 89 F9 48 89 F2 E8 ? ? ? ? 48 89 F9 48 89 F2 E8 ? ? ? ? "
+            "48 89 F9 48 89 F2 E8 ? ? ? ? 48 89 F9 48 89 F2 E8 ? ? ? ? 48 89 F9 48 89 F2 E8 ? ? ? ? "
+            "48 89 F9 FF 15 ? ? ? ? 85 C0 7E";
+        // The fourth call's E8, from the start of the pattern (3 blocks of 11 bytes + the 6-byte
+        // "mov rcx,rdi; mov rdx,rsi" of the fourth).
+        constexpr uintptr_t campCallOffset = 3 * 11 + 6;
 
-        using CampTooltipFn = void(__thiscall*)(void* item, void* text);
+        // x64 __fastcall: rcx = core::IItem*, rdx = esl::CStringT<wchar_t,..>* (the description).
+        using CampTooltipFn = void(__fastcall*)(void* item, void* text);
         // esl::CStringT<wchar_t>::operator+=(const wchar_t*)
-        using AppendFn = void*(__thiscall*)(void* text, const wchar_t* add);
+        using AppendFn = void*(__fastcall*)(void* text, const wchar_t* add);
 
         unique_ptr<FunctionHook> g_hook;
         AppendFn g_append{ nullptr };
@@ -77,7 +81,7 @@ namespace kanan {
             }
         }
 
-        void __fastcall campTooltip(void* item, void* edx, void* text) {
+        void __fastcall campTooltip(void* item, void* text) {
             if (g_hook == nullptr) {
                 return;
             }
@@ -104,8 +108,9 @@ namespace kanan {
             auto esl = GetModuleHandleA("ESL.dll");
 
             if (esl != nullptr) {
+                // x64 mangling of esl::CStringT<wchar_t>::operator+=(const wchar_t*) (700.2).
                 g_append = (AppendFn)GetProcAddress(esl,
-                    "??Y?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@QAEAAV01@PB_W@Z");
+                    "??Y?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@QEAAAEAV01@PEB_W@Z");
             }
 
             if (g_append == nullptr) {

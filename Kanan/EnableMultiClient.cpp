@@ -1,87 +1,38 @@
 #include <imgui.h>
 
-#include <Scan.hpp>
-
 #include "Log.hpp"
 #include "EnableMultiClient.hpp"
 
 using namespace std;
 
 namespace kanan {
+    // TODO(x64): Enable Multi-Client is not available on the 700.2 (x64) MabiPro client - the
+    // single-instance mutex the old mod released does not exist here (see the header comment for
+    // the evidence). The whole mod body is left out instead of guessing an anchor: nothing in the
+    // client module set (Client.exe, Pleione, Standard, ESL, Renderer2, Mint, EXL, Oasis, Skill)
+    // imports CreateMutex/OpenMutex/FindWindow for an instance check, and the old pattern
+    // `B9 ? ? ? ? E8 ? ? ? ? 84 C0 74 ? 8B 0D ? ? ? ? 8D 45 C0` matches nothing in 606.1 or 700.2.
+    // The only thing that limits extra instances is the external launcher (Mabinogi.exe), which
+    // is outside the client.
+    //
+    // Kept as an empty mod so the mod list entry / config key ("EnableMultiClient.Enabled") stay valid.
     EnableMultiClient::EnableMultiClient()
-        : m_isEnabled{ false },
-        m_handlePtr{ nullptr }
+        : m_isEnabled{ false }
     {
-        log("Entering EnableMultiClient.");
-
-        auto address = scan("client.exe", "B9 ? ? ? ? E8 ? ? ? ? 84 C0 74 ? 8B 0D ? ? ? ? 8D 45 C0");
-
-        if (address) {
-            log("Got EnableMultiClient %p", *address);
-
-            m_handlePtr = (HANDLE**)(*address + 1);
-        }
-        else {
-            log("Failed to find EnableMultiClient address.");
-        }
-
-        log("Leaving EnableMultiClient.");
+        log("[EnableMultiClient] Not available on the 700.2 x64 client (no client-side single-instance mutex).");
     }
 
     void EnableMultiClient::onUI() {
-        if (m_handlePtr == nullptr) {
-            return;
-        }
-
-        if (ImGui::CollapsingHeader("Multi-Client")) {
-            ImGui::Text("Enabling this feature lets you open more than one instance of Mabinogi.");
-            ImGui::Dummy(ImVec2{ 10.0f, 1.0f });
-            ImGui::Text("NOTE: You still need a launcher capable of launching Mabinogi even though");
-            ImGui::Text("  an instance is already running.");
-            ImGui::Dummy(ImVec2{ 10.0f, 1.0f });
-            ImGui::Text("NOTE 2: Turning this feature off after it's been enabled requires a restart");
-            ImGui::Text("  to take effect.");
-            ImGui::Dummy(ImVec2{ 10.0f, 1.0f });
-
-            if (ImGui::Checkbox("Enable Multi-Client", &m_isEnabled)) {
-                apply();
-            }
-        }
+        // TODO(x64): show the "unavailable" note once the mod list is ported; the old UI drove the
+        // handle-release path (m_handlePtr) that no longer exists.
+        ImGui::TextDisabled("Multi-Client is not supported on the 700.2 x64 client.");
     }
 
     void EnableMultiClient::onConfigLoad(const Config& cfg) {
         m_isEnabled = cfg.get<bool>("EnableMultiClient.Enabled").value_or(false);
-
-        if (m_isEnabled) {
-            apply();
-        }
     }
 
     void EnableMultiClient::onConfigSave(Config& cfg) {
         cfg.set<bool>("EnableMultiClient.Enabled", m_isEnabled);
-    }
-
-    void EnableMultiClient::apply() {
-        if (m_handlePtr == nullptr) {
-            return;
-        }
-
-        if (!m_isEnabled) {
-            return;
-        }
-
-        log("Toggling EnableMultiClient...");
-
-        if (SetHandleInformation(**m_handlePtr, HANDLE_FLAG_PROTECT_FROM_CLOSE, 0) == FALSE) {
-            log("Failed to SetHandleInformation on the handle %p", *m_handlePtr);
-            return;
-        }
-
-        if (CloseHandle(**m_handlePtr) == FALSE) {
-            log("Failed to CloseHandle on the handle %p", *m_handlePtr);
-            return;
-        }
-
-        log("Toggled EnableMultiClient on successfully.");
     }
 }

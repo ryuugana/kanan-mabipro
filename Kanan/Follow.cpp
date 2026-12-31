@@ -25,17 +25,23 @@ namespace kanan {
         // Add Friend and Copy Name, so the entry still lands between the same neighbours.
         constexpr uint32_t addFriendId = 0x6a;
         constexpr uint32_t copyNameId = 0x6d;
-        // PLI item id that Pleione never emits, labels or dispatches (free in all three switches).
+        // PLI item id that Pleione never emits, labels or dispatches (free in all three switches;
+        // 0x83/0x84 are still empty cases in the 700.2 dispatcher and label filler).
         constexpr uint32_t followId = 0x83;
 
-        // CCharacterPopUp fields: the object id of the character that was right-clicked (uint64).
-        constexpr uintptr_t popupTargetLow = 0x158;
-        constexpr uintptr_t popupTargetHigh = 0x15C;
+        // CCharacterPopUp: the object id of the character that was right-clicked. 700.2 x64: one
+        // uint64 at +0x1D8 (old x86: lo dword +0x158, hi dword +0x15C).
+        constexpr uintptr_t popupTargetId = 0x1D8;
 
-        // CCharacter vtable slots.
-        constexpr size_t vtblGetPosition = 0x1D4 / 4;      // 606.1: was 0x1FC
-        constexpr size_t vtblIsLocalCharacter = 0x1E0 / 4;  // 606.1: was 0x208
-        constexpr size_t vtblGetRegion = 0x1CC / 4;          // 606.1: was 500
+        // CCharacter vtable slots (700.2 x64, vtable 0x18089E538; indices unchanged from 606.1,
+        // slots are 8 bytes now):
+        //   115 = 0x398 -> GetRegion (FUN_1801BAD18)
+        //   117 = 0x3A8 -> GetPosition (FUN_1801BAD5C)
+        //   120 = 0x3C0 -> IsLocalCharacter (FUN_1801BADC2, "has a controlling id")
+        //   121 = 0x3C8 -> true IsLocalCharacter (FUN_1801BADCE)
+        constexpr size_t vtblGetRegion = 0x398 / 8;
+        constexpr size_t vtblGetPosition = 0x3A8 / 8;
+        constexpr size_t vtblIsLocalCharacter = 0x3C0 / 8;
 
         // How close to the target to stop, and how often to re-check the follow (the game's own
         // Exchange approach loop ticks every ~200 ms).
@@ -50,34 +56,50 @@ namespace kanan {
         constexpr uint64_t sameGoalIntervalMs = 800;
         constexpr uint64_t stepIntervalMs = 200;
 
-        // Cursor click handler (x, z, mode, flag): every user click-to-move goes through it. The
-        // function below it (6386e604) is detoured by the game itself at runtime, so this is the
-        // one to hook.
+        // Cursor click handler (x, z, mode, flag): every user click-to-move goes through it
+        // (Pleione FUN_18009CB38, size 269; __fastcall: self RCX, x XMM1, z XMM2, mode R9D, flag
+        // [rsp+0x20]). The walk-to-click function below it is detoured by the game itself at
+        // runtime, so this is the one to hook.
         constexpr auto clickHandlerPattern =
-            "53 56 8B F1 33 DB 57 C6 86 ? 00 00 00 00 C6 86 ? 00 00 00 00 89 9E ? 00 00 00 E8 ? ? ? ? "
-            "8B F8 3B FB 74 ? 8B 8F ? 00 00 00 6A 53 FF 15 ? ? ? ? 84 C0 0F 85 ? ? ? ? 8B 8F ? 00 00 00 "
-            "68 03 5A 00 00 FF 15 ? ? ? ? 84 C0 74 ? 53 53 8B CF E8 ? ? ? ? 6A 01 8B CE E8 ? ? ? ?";
-        // The body (from +0xC) of the walk-to-click function 6386e604: its first 5 bytes are a jmp
-        // installed by the game, so anchor to the body and step back 0xC.
+            "56 57 53 48 83 EC 50 0F 29 7C 24 40 0F 29 74 24 30 44 89 CF 0F 28 F2 0F 28 F9 "
+            "48 89 CE 66 C7 81 D1 00 00 00 00 00 C7 81 DC 00 00 00 00 00 00 00 E8 ? ? ? ? "
+            "48 85 C0 74 ? 48 89 C3 48 8B 88 E0 00 00 00 BA 53 00 00 00 FF 15 ? ? ? ? 84 C0 "
+            "0F 85 ? ? ? ?";
+
+        // The body of the walk-to-click function (Pleione FUN_18009BA54, size 813): its first 5
+        // bytes may be a jmp installed by the game at runtime, so anchor to the body at +0x47 and
+        // step back.
         constexpr auto clickBodyPattern =
-            "89 4D ? E8 ? ? ? ? 8B F8 89 7D ? 85 FF 0F 84 ? ? ? ? 8B 8F ? 00 00 00 FF 15 ? ? ? ? 84 C0 74 ?";
-        // Within that function, the call to the walk command (CCharacter -> move to x, z).
-        constexpr uintptr_t clickBodyMoveCallOffset = 0x49 - 0xC;
-        // Object id (lo, hi) -> CCharacter* (this = CWorld singleton).
+            "0F 28 F2 0F 28 F9 48 89 CF E8 ? ? ? ? 48 85 C0 0F 84 ? ? ? ? 48 8B 88 B0 00 00 00 "
+            "48 89 C6 FF 15 ? ? ? ? 84 C0";
+        // Within that function, the call to the walk command (CCharacter -> move to x, z): the
+        // match is at funcStart + 0x47, the call (`E8 rel32` to FUN_180203B44) at funcStart + 0x89,
+        // i.e. match + 0x42.
+        constexpr uintptr_t clickBodyMatchOffset = 0x47;
+        constexpr uintptr_t clickBodyMoveCallOffset = 0x42;
+
+        // Object id (uint64) -> CCharacter*: FUN_1801B64E4 (Pleione, size 89; __fastcall(world in
+        // RCX, id in RDX), hash map at world+0x48). 518 callers.
         constexpr auto resolvePattern =
-            "55 8B EC 51 8D 45 ? 50 8D 45 ? 50 83 C1 24 E8 ? ? ? ? 8B 45 ? 85 C0 74 05 8B 40 10 EB "
-            "? 33 C0 C9 C2 08 00";
-        // Local player getter; it loads the world singleton from a global at +8 (relocated imm32).
+            "56 48 83 EC 40 48 8B 05 ? ? ? ? 48 31 E0 48 89 44 24 38 4C 8D 44 24 30 49 89 10 "
+            "48 83 C1 48 48 8D 74 24 28 48 89 F2 E8 ? ? ? ? 48 8B 06 48 85 C0 74 ? 48 8B 40 10 "
+            "EB ? 31 C0 48 8B 4C 24 38";
+
+        // Local player getter (Pleione FUN_18009471E, size 16): mov rdx,[rcx+0x18]; mov rcx,
+        // [rip+disp]; jmp 0x1801B64E4. The global it loads (0x180D300F0 = CFactory singleton block)
+        // is at hit + 11 + *(int32_t*)(hit + 7). The trailing `55 41 57 ...` is the next function's
+        // prologue, kept in the pattern because the bare 16 bytes also match 0x18009440E.
         constexpr auto localCharPattern =
-            "FF 71 ? 8B 41 10 8B 0D ? ? ? ? 50 E8 ? ? ? ? C3";
+            "48 8B 51 18 48 8B 0D ? ? ? ? E9 ? ? ? ? 55 41 57 41 56 56 57 53 48 81 EC A8 00 00 00";
 
-        using ResolveFn = void* (__thiscall*)(void* world, uint32_t lo, uint32_t hi);
-        using MoveFn = void (__thiscall*)(void* character, float x, float z, int run, int a5, int a6);
-        using GetPosFn = void (__thiscall*)(void* character, float* out);
-        using CatchBoolFn = bool (__thiscall*)(void* character);
-        using CatchIntFn = int (__thiscall*)(void* character);
+        using ResolveFn = void* (__fastcall*)(void* world, uint64_t id);
+        using MoveFn = void (__fastcall*)(void* character, float x, float z, int run, int a5, int a6);
+        using GetPosFn = void (__fastcall*)(void* character, float* out);
+        using CatchBoolFn = bool (__fastcall*)(void* character);
+        using CatchIntFn = int (__fastcall*)(void* character);
 
-        using ClickHandlerFn = void (__fastcall*)(void* self, void* edx, float x, float z, int mode, int flag);
+        // x64: self RCX, x XMM1, z XMM2, mode R9D, flag [rsp+0x20].
+        using ClickHandlerFn = void (__fastcall*)(void* self, float x, float z, int mode, int flag);
 
         Follow* g_mod = nullptr;
 
@@ -134,7 +156,8 @@ namespace kanan {
                     return stepLost;
                 }
 
-                void* target = g_resolve(world, idLow, idHigh);
+                const uint64_t targetId = ((uint64_t)idHigh << 32) | (uint64_t)idLow;
+                void* target = g_resolve(world, targetId);
 
                 if (target == nullptr || target == character) {
                     return stepLost;
@@ -191,7 +214,8 @@ namespace kanan {
         g_mod = this;
 
         if (auto addr = scan("Pleione.dll", localCharPattern)) {
-            g_worldSlot = *(uint32_t*)(*addr + 8);
+            // mov rcx, [rip+disp32] at hit+4; disp at hit+7; next instruction at hit+11.
+            g_worldSlot = *addr + 11 + *(int32_t*)(*addr + 7);
         }
 
         if (auto addr = scan("Pleione.dll", resolvePattern)) {
@@ -203,7 +227,9 @@ namespace kanan {
         }
 
         if (auto body = scan("Pleione.dll", clickBodyPattern)) {
-            auto call = (*body - 0xC) + (clickBodyMoveCallOffset + 0xC);
+            // The match is at funcStart + 0x47; the move call (`E8 rel32`) is at funcStart + 0x89,
+            // i.e. match + 0x42.
+            auto call = *body + clickBodyMoveCallOffset;
 
             if (*(uint8_t*)call == 0xE8) {
                 g_move = (MoveFn)(call + 5 + *(int32_t*)(call + 1));
@@ -340,8 +366,9 @@ namespace kanan {
         }
 
         __try {
-            const auto low = *(uint32_t*)((uint8_t*)popup + popupTargetLow);
-            const auto high = *(uint32_t*)((uint8_t*)popup + popupTargetHigh);
+            const auto targetId = *(uint64_t*)((uint8_t*)popup + popupTargetId);
+            const auto low = (uint32_t)targetId;
+            const auto high = (uint32_t)(targetId >> 32);
             g_mod->startFollowing(low, high);
         }
         __except (EXCEPTION_EXECUTE_HANDLER) {
@@ -350,7 +377,8 @@ namespace kanan {
         return true;
     }
 
-    void __fastcall Follow::clickMove(void* self, void* edx, float x, float z, int mode, int flag) {
+    // x64 hook: self RCX, x XMM1, z XMM2, mode R9D, flag [rsp+0x20].
+    void __fastcall Follow::clickMove(void* self, float x, float z, int mode, int flag) {
         if (g_mod == nullptr || g_mod->m_clickHook == nullptr) {
             return;
         }
@@ -358,7 +386,7 @@ namespace kanan {
         g_mod->stopFollowing("moved");
 
         auto original = (ClickHandlerFn)g_mod->m_clickHook->getOriginal();
-        original(self, edx, x, z, mode, flag);
+        original(self, x, z, mode, flag);
     }
 
     void Follow::onPatchUI() {

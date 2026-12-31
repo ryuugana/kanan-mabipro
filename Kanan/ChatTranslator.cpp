@@ -28,15 +28,17 @@ namespace kanan {
     namespace {
         ChatTranslator* g_chatTranslator = nullptr;
 
-        using MessengerRecvFn = bool(__thiscall*)(void* self, const void* buf, unsigned long size);
-        using MessengerDtorFn = void* (__thiscall*)(void* self, unsigned int flags);
-        using ClientSendFn = bool(__thiscall*)(void* self, ChatTranslator::RawCMessage msg);
+        using MessengerRecvFn = bool(__fastcall*)(void* self, const void* buf, unsigned long size);
+        using MessengerDtorFn = void* (__fastcall*)(void* self, unsigned int flags);
+        // 700.2 x64: Send(mint::CMessage) receives the by-value CMessage as a pointer in rdx
+        // (caller-allocated temp) and destroys it before returning; the detour takes the pointer.
+        using ClientSendFn = bool(__fastcall*)(void* self, ChatTranslator::RawCMessage* msg);
 
         using EslWStrCtorFn = void* (__thiscall*)(void* str, const wchar_t* text);
         using EslWStrDefaultCtorFn = void* (__thiscall*)(void* str);
         using EslWStrDtorFn = void(__thiscall*)(void* str);
         using EslWStrContentFn = const wchar_t* (__thiscall*)(const void* str);
-        using ShowChatLineFn = void(__thiscall*)(void* interfaceMgr, const void* name, const void* message,
+        using ShowChatLineFn = void(__fastcall*)(void* interfaceMgr, const void* name, const void* message,
             unsigned long unknown1, unsigned long type, const void* extra, unsigned long unknown2);
 
         using CMsgCtorOpRecvFn = void* (__thiscall*)(void* msg, uint32_t op, uint64_t receiverId);
@@ -76,32 +78,40 @@ namespace kanan {
 
         thread_local bool t_inOutgoingReplay = false;
 
-        static_assert(sizeof(ChatTranslator::RawCMessage) == 12, "mint::CMessage ABI size must be 12 bytes");
+        // 700.2 x64: mint::CMessage is 24 bytes (x86 was 12); see RawCMessage in ChatTranslator.hpp.
+        static_assert(sizeof(ChatTranslator::RawCMessage) == 24, "mint::CMessage x64 size must be 24 bytes");
 
-        bool __fastcall hookedMessengerReceive(void* self, void* /*edx*/, const void* buf, unsigned long size) {
+        // 700.2 x64: no `edx` filler argument on x64 hooks.
+        bool __fastcall hookedMessengerReceive(void* self, const void* buf, unsigned long size) {
             if (g_chatTranslator != nullptr) {
                 return g_chatTranslator->handleMessengerReceive(self, buf, size);
             }
             return true;
         }
 
-        void* __fastcall hookedMessengerDtor(void* self, void* /*edx*/, unsigned int flags) {
+        void* __fastcall hookedMessengerDtor(void* self, unsigned int flags) {
             if (g_chatTranslator != nullptr) {
                 return g_chatTranslator->onMessengerDestroyed(self, flags);
             }
             return self;
         }
 
-        bool __fastcall hookedGameClientSend(void* self, void* /*edx*/, ChatTranslator::RawCMessage msg) {
+        bool __fastcall hookedGameClientSend(void* self, ChatTranslator::RawCMessage* msg) {
             if (g_chatTranslator != nullptr) {
                 return g_chatTranslator->handleGameClientSend(self, msg);
+            }
+            if (g_cmsgDtor != nullptr && msg != nullptr) {
+                g_cmsgDtor(msg);
             }
             return false;
         }
 
-        bool __fastcall hookedMessengerClientSend(void* self, void* /*edx*/, ChatTranslator::RawCMessage msg) {
+        bool __fastcall hookedMessengerClientSend(void* self, ChatTranslator::RawCMessage* msg) {
             if (g_chatTranslator != nullptr) {
                 return g_chatTranslator->handleMessengerClientSend(self, msg);
+            }
+            if (g_cmsgDtor != nullptr && msg != nullptr) {
+                g_cmsgDtor(msg);
             }
             return false;
         }
@@ -1125,59 +1135,67 @@ namespace kanan {
 
         if (hEsl != nullptr) {
             g_eslWStrCtor = reinterpret_cast<EslWStrCtorFn>(
-                GetProcAddress(hEsl, "??0?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@QAE@PB_W@Z"));
+                GetProcAddress(hEsl, "??0?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@QEAA@PEB_W@Z"));
             g_eslWStrDefaultCtor = reinterpret_cast<EslWStrDefaultCtorFn>(
-                GetProcAddress(hEsl, "??0?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@QAE@XZ"));
+                GetProcAddress(hEsl, "??0?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@QEAA@XZ"));
             g_eslWStrDtor = reinterpret_cast<EslWStrDtorFn>(
-                GetProcAddress(hEsl, "??1?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@QAE@XZ"));
+                GetProcAddress(hEsl, "??1?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@QEAA@XZ"));
             g_eslWStrContent = reinterpret_cast<EslWStrContentFn>(
-                GetProcAddress(hEsl, "?GetSafeContent@?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@QBEPB_WXZ"));
+                GetProcAddress(hEsl, "?GetSafeContent@?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@QEBAPEB_WXZ"));
         }
 
         if (hMint != nullptr) {
             g_cmsgCtorOpRecv = reinterpret_cast<CMsgCtorOpRecvFn>(
-                GetProcAddress(hMint, "??0CMessage@mint@@QAE@K_K@Z"));
+                GetProcAddress(hMint, "??0CMessage@mint@@QEAA@K_K@Z"));
             g_cmsgCtorOp = reinterpret_cast<CMsgCtorOpFn>(
-                GetProcAddress(hMint, "??0CMessage@mint@@QAE@K@Z"));
+                GetProcAddress(hMint, "??0CMessage@mint@@QEAA@K@Z"));
             g_cmsgDtor = reinterpret_cast<CMsgDtorFn>(
-                GetProcAddress(hMint, "??1CMessage@mint@@UAE@XZ"));
+                GetProcAddress(hMint, "??1CMessage@mint@@UEAA@XZ"));
             g_cmsgGetOp = reinterpret_cast<CMsgGetOpFn>(
-                GetProcAddress(hMint, "?GetMessageClass@CMessage@mint@@QBEKXZ"));
+                GetProcAddress(hMint, "?GetMessageClass@CMessage@mint@@QEBAKXZ"));
             g_cmsgGetRecvId = reinterpret_cast<CMsgGetRecvIdFn>(
-                GetProcAddress(hMint, "?GetReceiverId@CMessage@mint@@QBE_KXZ"));
+                GetProcAddress(hMint, "?GetReceiverId@CMessage@mint@@QEBA_KXZ"));
             g_cmsgGetFieldCount = reinterpret_cast<CMsgGetFieldCountFn>(
-                GetProcAddress(hMint, "?GetFieldCount@CMessage@mint@@QBEKXZ"));
+                GetProcAddress(hMint, "?GetFieldCount@CMessage@mint@@QEBAKXZ"));
             g_cmsgResetRead = reinterpret_cast<CMsgResetReadFn>(
-                GetProcAddress(hMint, "?ResetReadingOffset@CMessage@mint@@QAEAAV12@XZ"));
+                GetProcAddress(hMint, "?ResetReadingOffset@CMessage@mint@@QEAAAEAV12@XZ"));
             g_cmsgReadU8 = reinterpret_cast<CMsgReadU8Fn>(
-                GetProcAddress(hMint, "?ReadU8@CMessage@mint@@QAEEXZ"));
+                GetProcAddress(hMint, "?ReadU8@CMessage@mint@@QEAAEXZ"));
             g_cmsgReadU64 = reinterpret_cast<CMsgReadU64Fn>(
-                GetProcAddress(hMint, "?ReadU64@CMessage@mint@@QAE_KXZ"));
+                GetProcAddress(hMint, "?ReadU64@CMessage@mint@@QEAA_KXZ"));
             g_cmsgReadString = reinterpret_cast<CMsgReadStringFn>(
-                GetProcAddress(hMint, "?ReadString@CMessage@mint@@QAE?BV?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@XZ"));
+                GetProcAddress(hMint, "?ReadString@CMessage@mint@@QEAA?BV?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@XZ"));
             g_cmsgWriteU8 = reinterpret_cast<CMsgWriteU8Fn>(
-                GetProcAddress(hMint, "?WriteU8@CMessage@mint@@QAEAAV12@E@Z"));
+                GetProcAddress(hMint, "?WriteU8@CMessage@mint@@QEAAAEAV12@E@Z"));
             g_cmsgWriteU64 = reinterpret_cast<CMsgWriteU64Fn>(
-                GetProcAddress(hMint, "?WriteU64@CMessage@mint@@QAEAAV12@_K@Z"));
+                GetProcAddress(hMint, "?WriteU64@CMessage@mint@@QEAAAEAV12@_K@Z"));
             g_cmsgWriteString = reinterpret_cast<CMsgWriteStringFn>(
-                GetProcAddress(hMint, "?WriteString@CMessage@mint@@QAEAAV12@ABV?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@@Z"));
+                GetProcAddress(hMint, "?WriteString@CMessage@mint@@QEAAAEAV12@AEBV?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@@Z"));
         }
 
         if (hPleione != nullptr) {
-            g_interfaceMgr = reinterpret_cast<void**>(
-                GetProcAddress(hPleione, "?s_pInstanceBlock@?$TSingleton@VCInterfaceMgr@pleione@@@esl@@0PAEA"));
+            // 700.2 x64: the Pleione export
+            //   ?s_pInstanceBlock@?$TSingleton@VCInterfaceMgr@pleione@@@esl@@0PAEA
+            // no longer exists (Pleione exports only 48 symbols: only CAccount/CPleione remain).
+            // The interface-manager singleton pointer is now the module global at RVA 0xD300B0
+            // (VA 0x180d300b0): the TSingleton<CInterfaceMgr> allocator (Pleione 0x18002e6c8)
+            // operator_new's 0x1b8 bytes and stores the object pointer there; 700.2 code loads
+            // its value (e.g. CMessengerClientImpl::OnMessage 0x180144a51 `mov rsi,[0x180d300b0]`,
+            // then passes rsi as showChatLine's first arg — showChatLine reads [rcx+0x48] /
+            // [rcx+0x60]). Keep the address of the pointer global; printLocalChat dereferences it.
+            g_interfaceMgr = reinterpret_cast<void**>(reinterpret_cast<uintptr_t>(hPleione) + 0xD300B0);
 
-            // The matching pattern starts at the function entry, so it only matches while the
-            // prologue is untouched. ChatLog hooks this same function from its entry (and is
-            // constructed before this mod), overwriting the first bytes with a jmp. Fall back to
-            // a pattern anchored past the prologue (0x0C in) and step back to the entry.
+            // The add-chat-line function (shown lines / command echo): 700.2 x64 Pleione 0x18049c16a
+            // (FUN_18049c16a, 307 bytes). Entry pattern; ChatLog hooks the same entry, so if its
+            // prologue has been patched, fall back to the body pattern (0x19 past the entry:
+            // cmp byte ptr [rcx+0x48],0 / jne ...) and step back.
             if (auto showChatLine = scan("Pleione.dll",
-                "6A 0C B8 ? ? ? ? E8 ? ? ? ? 8B F9 33 DB 38 5F 48 0F 85 ? ? ? ? A1 ? ? ? ? 38 98 89 04 00 00")) {
+                "55 41 57 41 56 56 57 53 48 83 EC 58 48 8D 6C 24 50 48 C7 45 00 FE FF FF FF 80 79 48 00 0F 85")) {
                 g_showChatLine = reinterpret_cast<ShowChatLineFn>(*showChatLine);
             }
             else if (auto body = scan("Pleione.dll",
-                "8B F9 33 DB 38 5F 48 0F 85 ? ? ? ? A1 ? ? ? ? 38 98 89 04 00 00")) {
-                g_showChatLine = reinterpret_cast<ShowChatLineFn>(*body - 0x0C);
+                "80 79 48 00 0F 85 ? ? ? ? 48 8B 05 ? ? ? ? 80 B8 91 04 00 00 01")) {
+                g_showChatLine = reinterpret_cast<ShowChatLineFn>(*body - 0x19);
             }
 
             if (g_showChatLine == nullptr) {
@@ -1205,15 +1223,16 @@ namespace kanan {
 
         // pleione::CGameClient::Send(mint::CMessage msg)
         // Covers outgoing Normal (21100), Whisper (21107), Global (21109), and Party (36520) chat.
-        // Scan starting at +0x0C (past the prologue) so we still find the function entry even if
-        // another ASI mod (e.g. Extras.asi) already placed a 5-byte JMP detour at +0x00; MinHook
-        // chains cleanly onto existing E9 detours.
-        auto gameSendBody = scan("Pleione.dll",
-            "8B F9 33 DB 89 5D FC 38 5F 70 74 17 "
-            "83 4D FC FF 8D 4D 08 FF 15 ? ? ? ? 8A C3 E8 ? ? ? ? C2 0C 00 "
-            "8D 4D 08 FF 15 ? ? ? ? 8D 4D EC 8B F0");
-        if (gameSendBody) {
-            const uintptr_t gameSendAddr = *gameSendBody - 0x0C;
+        // 700.2 x64: Pleione 0x180147c38 (FUN_180147c38, 184 bytes) — analogue of the old x86
+        // FUN_638cc959: checks the disconnected byte at this+0xE0 (x86 this+0x70), serializes the
+        // CMessage via mint::CMessage::GetStreamLength / WriteToNetworkBuffer, logs with
+        // COptimizationLog::RegisterSendMessage, then sends the packet with FUN_180147bce.
+        // Entry pattern verified: 1 hit at 0x180147c38 in Pleione.dll.
+        auto gameSend = scan("Pleione.dll",
+            "55 56 57 48 83 EC 40 48 8D 6C 24 40 48 C7 45 F8 FE FF FF FF "
+            "80 B9 E0 00 00 00 00 74 07 31 F6 E9 ? ? ? ? 48 89 CE 48 89 55 E8 48 89 D1 FF 15 ? ? ? ? 89 C7");
+        if (gameSend) {
+            const uintptr_t gameSendAddr = *gameSend;
             m_gameSendHook = std::make_unique<FunctionHook>(gameSendAddr, reinterpret_cast<uintptr_t>(&hookedGameClientSend));
             if (!m_gameSendHook->isValid()) {
                 log("[ChatTranslator] Failed to hook CGameClient::Send at %p.", (void*)gameSendAddr);
@@ -1229,13 +1248,16 @@ namespace kanan {
 
         // pleione::CMessengerClient::Send(mint::CMessage msg)
         // Covers outgoing Friend Chat (50024), Guild Chat (50030), and Guild Alliance Chat (50064).
-        // Scan starting at +0x10 (past the prologue/SEH setup) for compatibility with other ASI hooks.
-        auto msgSendBody = scan("Pleione.dll",
-            "50 53 56 57 A1 ? ? ? ? 33 C5 50 "
-            "8D 45 F4 64 A3 00 00 00 00 8B D9 8D 4D 08 C7 45 FC 00 00 00 00 FF 15 ? ? ? ? "
-            "8B F0 56 E8 ? ? ? ? 83 C4 04 8B F8 56 57 8D 4D 08 FF 15 ? ? ? ? 6A 01 6A 00");
-        if (msgSendBody) {
-            const uintptr_t msgSendAddr = *msgSendBody - 0x10;
+        // 700.2 x64: Pleione 0x180850840 (FUN_180850840, 123 bytes) — analogue of the old x86
+        // FUN_63cd3920: GetStreamLength -> operator new -> WriteToNetworkBuffer ->
+        // FUN_180850740(this, buf, len, 0, 1) (the session send shared by all 26 messenger opcode
+        // wrappers, including 0xC368/0xC36E/0xC390 = 50024/50030/50064) -> delete[] -> ~CMessage.
+        // Entry pattern verified: 1 hit at 0x180850840 in Pleione.dll.
+        auto msgSend = scan("Pleione.dll",
+            "55 56 57 53 48 83 EC 38 48 8D 6C 24 30 48 C7 45 00 FE FF FF FF "
+            "48 89 CE 48 89 55 F8 48 89 D1 FF 15 ? ? ? ? 89 C3 89 C1 E8 ? ? ? ? 48 89 C7 48 8B 4D F8 48 89 C2 41 89 D8");
+        if (msgSend) {
+            const uintptr_t msgSendAddr = *msgSend;
             m_messengerSendHook = std::make_unique<FunctionHook>(msgSendAddr, reinterpret_cast<uintptr_t>(&hookedMessengerClientSend));
             if (!m_messengerSendHook->isValid()) {
                 log("[ChatTranslator] Failed to hook CMessengerClient::Send at %p.", (void*)msgSendAddr);
@@ -1252,15 +1274,15 @@ namespace kanan {
 
     void ChatTranslator::installMessengerHook() {
         // pleione::CMessengerClient::OnReceive(const void* buf, unsigned long size)
-        // Scan starting at +0x0C (past the prologue) for compatibility with other ASI hooks.
+        // 700.2 x64: Pleione 0x1801412f6 (FUN_1801412f6, 100 bytes). The pattern starts at the
+        // function entry (no prologue offset needed any more).
         auto bodyAddr = scan("Pleione.dll",
-            "8B F1 8D 4D E8 FF 15 ? ? ? ? FF 75 0C 83 65 FC 00 "
-            "FF 75 08 8D 4D E8 FF 15 ? ? ? ? 84 C0 74 0B 8B 06 8D 4D E8 51 8B CE FF 50 20");
+            "55 41 56 56 57 53 48 83 EC 40 48 8D 6C 24 40 48 C7 45 F8 FE FF FF FF 44 89 C7 48 89 D3 48 89 CE 4C 8D 75 E0");
         if (!bodyAddr) {
             log("[ChatTranslator] Failed to find CMessengerClient::OnReceive; Friend/Guild chat translation unavailable.");
             return;
         }
-        const uintptr_t addr = *bodyAddr - 0x0C;
+        const uintptr_t addr = *bodyAddr;
         m_messengerRecvHook = std::make_unique<FunctionHook>(addr, reinterpret_cast<uintptr_t>(&hookedMessengerReceive));
         if (!m_messengerRecvHook->isValid()) {
             log("[ChatTranslator] Failed to hook CMessengerClient::OnReceive at %p.", (void*)addr);
@@ -1455,8 +1477,13 @@ namespace kanan {
             if (item.clientSelf == nullptr || item.clientSelf != m_activeMessengerClient || item.packet.empty()) {
                 continue;
             }
-            // Verify CMessengerClient is still connected (state at +0x24 != 1 disconnected)
-            if (*reinterpret_cast<const uint32_t*>(reinterpret_cast<const uint8_t*>(item.clientSelf) + 0x24) == 1) {
+            // Verify CMessengerClient is still connected. 700.2 x64: state dword is at +0x48
+            // (CMessengerClientImpl; was +0x24). Verified enum (Pleione): 1 = disconnected/initial
+            // (set by 0x180141392; 0x1801400b0 transitions 1 -> 2 on connect), 2 = connecting,
+            // 3 = connected-pre-login (0x180141384), 4 = login sent (0x180140128), 5 = in-game
+            // logged in (set by 0x1801431e8 on the login reply; required by the guild/friend send
+            // wrappers 0x1801403e0/0x180140516), 6 = error. Skip replay while disconnected (1).
+            if (*reinterpret_cast<const uint32_t*>(reinterpret_cast<const uint8_t*>(item.clientSelf) + 0x48) == 1) {
                 continue;
             }
             m_inMessengerReplay = true;
@@ -1470,7 +1497,10 @@ namespace kanan {
             g_eslWStrCtor == nullptr || g_eslWStrDefaultCtor == nullptr || g_eslWStrDtor == nullptr) {
             return;
         }
-        void* interfaceMgr = *g_interfaceMgr;
+        // 700.2 x64: g_interfaceMgr holds the address of the Pleione global at 0x180d300b0 that
+        // contains the CInterfaceMgr* (see resolveRuntimeApis); showChatLine's callers load its
+        // value (e.g. 0x180144a51 `mov rsi,[0x180d300b0]`), so dereference it here.
+        void* interfaceMgr = (g_interfaceMgr != nullptr) ? *g_interfaceMgr : nullptr;
         if (interfaceMgr == nullptr) {
             return;
         }
@@ -1567,8 +1597,10 @@ namespace kanan {
             if (clientSelf != m_activeMessengerClient) {
                 return false;
             }
-            // Verify CMessengerClient is still in connected state (+0x24 == 5, per 0x638b9012)
-            if (*reinterpret_cast<const uint32_t*>(reinterpret_cast<const uint8_t*>(clientSelf) + 0x24) != 5) {
+            // Verify CMessengerClient is still logged in. 700.2 x64: state dword at +0x48;
+            // 5 = in-game logged in (set on the login reply by 0x1801431e8) — the guild/friend
+            // send wrappers 0x1801403e0 (50030) and 0x180140516 (50064) gate on `== 5` too.
+            if (*reinterpret_cast<const uint32_t*>(reinterpret_cast<const uint8_t*>(clientSelf) + 0x48) != 5) {
                 return false;
             }
         }
@@ -1615,9 +1647,11 @@ namespace kanan {
 
         g_eslWStrDtor(eslMsgStr);
 
-        // orig takes mint::CMessage by value and destroys it internally before returning (ret 0xC).
+        // orig is the x64 Send function: it takes the CMessage temp pointer in rdx and destroys
+        // it (calls mint::CMessage::~CMessage) before returning, so outMsg must not be destroyed
+        // again here.
         t_inOutgoingReplay = true;
-        bool ok = orig(clientSelf, outMsg);
+        bool ok = orig(clientSelf, &outMsg);
         t_inOutgoingReplay = false;
         return ok;
     }
@@ -1650,11 +1684,11 @@ namespace kanan {
         }
     }
 
-    bool ChatTranslator::handleGameClientSend(void* clientSelf, RawCMessage msg) {
+    bool ChatTranslator::handleGameClientSend(void* clientSelf, RawCMessage* msg) {
         return handleOutgoingSend(false, clientSelf, msg);
     }
 
-    bool ChatTranslator::handleMessengerClientSend(void* clientSelf, RawCMessage msg) {
+    bool ChatTranslator::handleMessengerClientSend(void* clientSelf, RawCMessage* msg) {
         if (clientSelf != nullptr) {
             m_activeMessengerClient = clientSelf;
             ensureMessengerDtorHook(clientSelf);
@@ -1662,20 +1696,25 @@ namespace kanan {
         return handleOutgoingSend(true, clientSelf, msg);
     }
 
-    bool ChatTranslator::handleOutgoingSend(bool isMessenger, void* clientSelf, RawCMessage msg) {
+    bool ChatTranslator::handleOutgoingSend(bool isMessenger, void* clientSelf, RawCMessage* msgPtr) {
         auto& hook = isMessenger ? m_messengerSendHook : m_gameSendHook;
         auto orig = hook ? reinterpret_cast<ClientSendFn>(hook->getOriginal()) : nullptr;
+        if (msgPtr == nullptr) {
+            return false;
+        }
         if (!orig) {
             if (g_cmsgDtor) {
-                g_cmsgDtor(&msg);
+                g_cmsgDtor(msgPtr);
             }
             return false;
         }
 
         if (t_inOutgoingReplay || !m_runtimeApisReady) {
-            return orig(clientSelf, msg);
+            // Pass the caller's message straight through; orig destroys it like the original Send.
+            return orig(clientSelf, msgPtr);
         }
 
+        RawCMessage& msg = *msgPtr;
         const uint32_t op = g_cmsgGetOp(&msg);
         bool isChatOp = false;
         if (!isMessenger) {
@@ -1686,7 +1725,7 @@ namespace kanan {
         }
 
         if (!isChatOp) {
-            return orig(clientSelf, msg);
+            return orig(clientSelf, msgPtr);
         }
 
         const uint32_t fieldCount = g_cmsgGetFieldCount(&msg);
@@ -1700,7 +1739,7 @@ namespace kanan {
         if (op == 21100) { // Normal Say: U8 flag, String text (exactly 2 fields)
             if (fieldCount != 2) {
                 g_cmsgResetRead(&msg);
-                return orig(clientSelf, msg);
+                return orig(clientSelf, msgPtr);
             }
             normalFlag = g_cmsgReadU8(&msg);
             wideBody = readCMessageWideString(&msg);
@@ -1708,7 +1747,7 @@ namespace kanan {
         else if (op == 21107) { // Whisper: String target, String text
             if (fieldCount < 2) {
                 g_cmsgResetRead(&msg);
-                return orig(clientSelf, msg);
+                return orig(clientSelf, msgPtr);
             }
             whisperTarget = readCMessageWideString(&msg);
             wideBody = readCMessageWideString(&msg);
@@ -1716,14 +1755,14 @@ namespace kanan {
         else if (op == 21109 || op == 36520 || op == 50030 || op == 50064) { // Global / Party / Guild / Guild Alliance: String text
             if (fieldCount < 1) {
                 g_cmsgResetRead(&msg);
-                return orig(clientSelf, msg);
+                return orig(clientSelf, msgPtr);
             }
             wideBody = readCMessageWideString(&msg);
         }
         else if (op == 50024) { // Friend Chat: U64 sessionId, String text
             if (fieldCount < 2) {
                 g_cmsgResetRead(&msg);
-                return orig(clientSelf, msg);
+                return orig(clientSelf, msgPtr);
             }
             sessionId = g_cmsgReadU64(&msg);
             wideBody = readCMessageWideString(&msg);
@@ -1745,7 +1784,7 @@ namespace kanan {
         }
 
         if (!m_outgoingEnabled) {
-            return orig(clientSelf, msg);
+            return orig(clientSelf, msgPtr);
         }
 
         // Respect per-channel toggles
@@ -1761,7 +1800,7 @@ namespace kanan {
         default: break;
         }
         if (!channelEnabled) {
-            return orig(clientSelf, msg);
+            return orig(clientSelf, msgPtr);
         }
 
         // Global chat typed from main input starts with '!' in Pleione (0x63c9dfb6 -> 0x63ab8e2c);
@@ -1793,7 +1832,7 @@ namespace kanan {
         };
 
         if (isOutgoingSkipped(bodyUtf8)) {
-            return orig(clientSelf, msg);
+            return orig(clientSelf, msgPtr);
         }
 
         const std::string targetLang = kLanguages[m_outgoingLangIndex].code;
@@ -1801,7 +1840,7 @@ namespace kanan {
 
         // If the target language is CJK and the player already typed in that exact CJK script, skip with 0ms delay!
         if (isCjkTargetCode(targetLang) && detected == targetLang) {
-            return orig(clientSelf, msg);
+            return orig(clientSelf, msgPtr);
         }
 
         // Use exact CJK source when detected, otherwise "auto" so any Latin/Cyrillic/etc. input translates cleanly.
@@ -1812,11 +1851,11 @@ namespace kanan {
         CacheEntry cached{};
         if (lookupCache(cacheKey, cached)) {
             if (cached.unchanged || cached.translatedText.empty()) {
-                return orig(clientSelf, msg);
+                return orig(clientSelf, msgPtr);
             }
             const std::string folded = foldForMabiChatFont(cached.translatedText, targetLang);
             if (folded.empty()) {
-                return orig(clientSelf, msg);
+                return orig(clientSelf, msgPtr);
             }
             const std::string finalUtf8 = leadingPrefix + folded;
             recordRecentOutgoingTranslation(finalUtf8, folded);
@@ -1838,7 +1877,7 @@ namespace kanan {
         {
             std::lock_guard<std::mutex> lock(m_queueMutex);
             if (m_jobs.size() >= kMaxPendingJobs) {
-                return orig(clientSelf, msg);
+                return orig(clientSelf, msgPtr);
             }
 
             PendingJob job{};
@@ -2875,8 +2914,14 @@ namespace kanan {
                 return orig(clientSelf, buf, size);
             }
             if (clientSelf != nullptr) {
+                // 700.2 x64: CMessengerClientImpl+0x50 holds a pointer to the self-user object
+                // whose first dword is the local user id (x86 was +0x28). Evidence: the 700.2
+                // friend-chat handler FUN_18014494a (case 0xc36a / 50026) compares the packet's
+                // sender id against `mov rax,[r12+0x50]; cmp r15d,[rax]`, and the login handler
+                // FUN_1801431e8 constructs that object via FUN_18013c65c(obj, userId, ...) which
+                // stores the u32 id at offset 0.
                 const auto* selfUserPtr = *reinterpret_cast<const uint32_t* const*>(
-                    reinterpret_cast<const uint8_t*>(clientSelf) + 0x28);
+                    reinterpret_cast<const uint8_t*>(clientSelf) + 0x50);
                 if (selfUserPtr != nullptr) {
                     hasSenderIdentity = true;
                     isOwnSender = (*selfUserPtr == eSenderId->int32);

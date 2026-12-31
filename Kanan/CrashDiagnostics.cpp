@@ -347,6 +347,12 @@ namespace kanan {
     // and aligned, each above the one before, and the last one ntdll's final handler. When it won't,
     // no handler runs and the game is ended on the spot. SEH-guarded.
     static bool isChainValid() {
+#ifdef _WIN64
+        // x64 has table-based (pdata) exception unwinding: no fs:[0] handler chain exists and
+        // TEB.ExceptionList is 0, so the SEHOP chain check doesn't apply. Treat the chain as
+        // valid so faults go to the normal "survived fault" log instead of "will end the game".
+        return true;
+#endif
         auto tib = (const NT_TIB*)NtCurrentTeb();
         auto low = (uintptr_t)tib->StackLimit;
         auto high = (uintptr_t)tib->StackBase;
@@ -447,7 +453,7 @@ namespace kanan {
         char handlers[4096];
 
         describeException(info->ExceptionRecord, what, sizeof(what));
-        returnChain((const uintptr_t*)info->ContextRecord->Esp, 10, chain, sizeof(chain));
+        returnChain((const uintptr_t*)info->ContextRecord->Rsp, 10, chain, sizeof(chain));
         handlerChain(handlers, sizeof(handlers));
 
         log("[CrashDiagnostics] %s on thread %lu will end the game: Windows' exception chain validation (SEHOP) "
@@ -511,7 +517,7 @@ namespace kanan {
         auto record = info->ExceptionRecord;
         char chain[1024];
 
-        returnChain((const uintptr_t*)info->ContextRecord->Esp, 8, chain, sizeof(chain));
+        returnChain((const uintptr_t*)info->ContextRecord->Rsp, 8, chain, sizeof(chain));
 
         // The same place: the code, the address and the first return addresses on the stack.
         uint32_t key = record->ExceptionCode ^ (uint32_t)(uintptr_t)record->ExceptionAddress;
@@ -630,7 +636,7 @@ namespace kanan {
                 describe((uintptr_t)record->ExceptionAddress, where, sizeof(where));
                 log("[CrashDiagnostics] Stack overflow on thread %lu at %s - the calls in progress on that thread:",
                     request.thread, where);
-                logReturnAddresses((const uintptr_t*)request.exception->ContextRecord->Esp, 80);
+                logReturnAddresses((const uintptr_t*)request.exception->ContextRecord->Rsp, 80);
                 logRecentExceptions();
             }
 
@@ -951,7 +957,12 @@ namespace kanan {
 // The watcher's entry, run by rundll32: "WatchGame <game process id> <game folder>". Waits for the game
 // to end and, unless it ended normally, records how in the game's kananLog.txt. Exported undecorated,
 // the name rundll32 looks up.
+#ifdef _WIN64
+// x64 has no name decoration: the symbol is just WatchGame.
+#pragma comment(linker, "/EXPORT:WatchGame")
+#else
 #pragma comment(linker, "/EXPORT:WatchGame=_WatchGame@16")
+#endif
 
 extern "C" void CALLBACK WatchGame(HWND, HINSTANCE, LPSTR commandLine, int) {
     using namespace kanan;

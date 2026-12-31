@@ -1,89 +1,122 @@
+#include <cstring>
+#include <memory>
+
+#include <Windows.h>
 #include <imgui.h>
+
+#include <FunctionHook.hpp>
 
 #include "Log.hpp"
 #include "ShowTrueHP.hpp"
 
 namespace kanan {
-    // Offset of the float that core::IParameterBase2::GetLifeDamaged returns (0x140 in this build).
-    static uintptr_t g_lifeDamagedOffset{ 0 };
+    // 700.2 x64 (Standard.dll):
+    //   core::IParameter::GetInterfaceLifeDamaged
+    //     ?GetInterfaceLifeDamaged@IParameter@core@@UEAAMXZ       VA 0x18019C03C
+    //       18019C049  call 0x18003e49e      ; IParameterBase2::GetLifeDamaged -> xmm6
+    //       18019C054  call 0x18003e5f0      ; IParameterBase2::GetLifeMax
+    //       18019C059  F3 0F 5D C6  minss xmm0, xmm6
+    //   core::IParameterBase2::GetLifeDamaged
+    //     ?GetLifeDamaged@IParameterBase2@core@@QEAAMXZ           VA 0x18003E49E
+    //   core::IParameterBase2::GetLifeMax
+    //     ?GetLifeMax@IParameterBase2@core@@QEAAMXZ               VA 0x18003E5F0
+    // 606.1 patched the GetLifeMax call inside GetInterfaceLifeDamaged to point at a stub that
+    // loaded GetLifeDamaged's field ([esi+0x140]). 700.2 has no such tail load (GetLifeDamaged
+    // returns its value in xmm0 and caches it at +0x1F8, flag +0x1FC), so instead the whole
+    // GetInterfaceLifeDamaged is hooked: while enabled it returns GetLifeDamaged's value, which is
+    // what min(GetLifeDamaged, GetLifeDamaged) amounts to.
+    namespace {
+        constexpr auto getInterfaceLifeDamagedName = "?GetInterfaceLifeDamaged@IParameter@core@@UEAAMXZ";
+        constexpr auto getLifeDamagedName = "?GetLifeDamaged@IParameterBase2@core@@QEAAMXZ";
+        constexpr auto getLifeMaxName = "?GetLifeMax@IParameterBase2@core@@QEAAMXZ";
 
-    // Stands in for IParameterBase2::GetLifeMax (a __thiscall returning a float in ST0).
-    static __declspec(naked) void getTrueLifeMax() {
-        __asm {
-            mov     eax, ecx
-            add     eax, g_lifeDamagedOffset
-            fld     dword ptr [eax]
-            ret
-        }
+        // Shape of GetInterfaceLifeDamaged + the GetLifeDamaged call the hook must find inside it
+        // (the export is the entry; these are the offsets the code checks below):
+        //   +0x0D  E8 <rel32>  call GetLifeDamaged
+        //   +0x18  E8 <rel32>  call GetLifeMax
+        //   +0x1D  F3 0F 5D C6 minss xmm0, xmm6
+        constexpr uintptr_t callLifeDamagedOffset = 0x0D;
+        constexpr uintptr_t callLifeMaxOffset = 0x18;
+        constexpr uintptr_t minOffset = 0x1D;
     }
+
+    using FloatGetterFn = float(__fastcall*)(void* self);
+
+    static ShowTrueHP* g_showTrueHP{ nullptr };
+    static FloatGetterFn g_getLifeDamaged{ nullptr };
 
     static uintptr_t callTarget(uintptr_t call) {
         return call + 5 + *(int32_t*)(call + 1);
+    }
+
+    float __fastcall ShowTrueHP::hookGetInterfaceLifeDamaged(void* self) {
+        auto mod = g_showTrueHP;
+
+        if (mod == nullptr || mod->m_hook == nullptr) {
+            return 0.0f;
+        }
+
+        if (mod->m_enabled && g_getLifeDamaged != nullptr) {
+            return g_getLifeDamaged(self);
+        }
+
+        return ((FloatGetterFn)mod->m_hook->getOriginal())(self);
     }
 
     ShowTrueHP::ShowTrueHP()
         : PatchMod{ "Show True HP", "Shows your real maximum HP instead of the capped value." },
         m_enabled{ false },
         m_isAvailable{ false },
-        m_patch{}
+        m_hook{}
     {
         log("[ShowTrueHP] Entering constructor...");
 
         auto standard = GetModuleHandleA("Standard.dll");
-        auto getInterfaceLifeDamaged = standard ? (uintptr_t)GetProcAddress(standard, "?GetInterfaceLifeDamaged@IParameter@core@@UAEMXZ") : 0;
-        auto getLifeDamaged = standard ? (uintptr_t)GetProcAddress(standard, "?GetLifeDamaged@IParameterBase2@core@@QAEMXZ") : 0;
-        auto getLifeMax = standard ? (uintptr_t)GetProcAddress(standard, "?GetLifeMax@IParameterBase2@core@@QAEMXZ") : 0;
+        auto getInterfaceLifeDamaged = standard ? (uintptr_t)GetProcAddress(standard, getInterfaceLifeDamagedName) : 0;
+        g_getLifeDamaged = standard ? (FloatGetterFn)GetProcAddress(standard, getLifeDamagedName) : nullptr;
+        auto getLifeMax = standard ? (uintptr_t)GetProcAddress(standard, getLifeMaxName) : 0;
 
-        if (getInterfaceLifeDamaged == 0 || getLifeDamaged == 0 || getLifeMax == 0) {
+        if (getInterfaceLifeDamaged == 0 || g_getLifeDamaged == nullptr || getLifeMax == 0) {
             log("[ShowTrueHP] Failed to find the HP functions.");
             log("[ShowTrueHP] Leaving constructor.");
             return;
         }
 
-        // GetLifeDamaged ends with: pop edi / fld dword ptr [esi+offset] / pop esi / leave / ret
-        for (uintptr_t i = 0; i < 0x100; ++i) {
-            auto p = (uint8_t*)(getLifeDamaged + i);
+        // GetInterfaceLifeDamaged: call GetLifeDamaged ... mov rcx, self / call GetLifeMax /
+        // minss xmm0, xmm6.
+        auto callLifeDamaged = getInterfaceLifeDamaged + callLifeDamagedOffset;
+        auto callLifeMax = getInterfaceLifeDamaged + callLifeMaxOffset;
+        auto minss = getInterfaceLifeDamaged + minOffset;
 
-            if (p[0] == 0x5F && p[1] == 0xD9 && p[2] == 0x86 && p[7] == 0x5E && p[8] == 0xC9 && p[9] == 0xC3) {
-                g_lifeDamagedOffset = *(uint32_t*)(p + 3);
-                break;
-            }
-        }
-
-        // GetInterfaceLifeDamaged: call GetLifeDamaged ... mov ecx, esi / call GetLifeMax
-        uintptr_t site{ 0 };
-        bool callsLifeDamaged{ false };
-
-        for (uintptr_t i = 0; i < 0x30; ++i) {
-            auto p = getInterfaceLifeDamaged + i;
-
-            if (*(uint8_t*)p != 0xE8) {
-                continue;
-            }
-
-            if (callTarget(p) == getLifeDamaged) {
-                callsLifeDamaged = true;
-            }
-            else if (callsLifeDamaged && callTarget(p) == getLifeMax && *(uint16_t*)(p - 2) == 0xCE8B) {
-                site = p;
-                break;
-            }
-        }
-
-        if (g_lifeDamagedOffset == 0 || site == 0) {
+        if (*(uint8_t*)callLifeDamaged != 0xE8 || callTarget(callLifeDamaged) != (uintptr_t)g_getLifeDamaged ||
+            *(uint8_t*)callLifeMax != 0xE8 || callTarget(callLifeMax) != getLifeMax ||
+            memcmp((const void*)minss, "\xF3\x0F\x5D\xC6", 4) != 0) {
             log("[ShowTrueHP] Unexpected code in the HP functions, not patching.");
             log("[ShowTrueHP] Leaving constructor.");
             return;
         }
 
-        auto rel = (uintptr_t)&getTrueLifeMax - (site + 5);
+        g_showTrueHP = this;
+        m_hook = std::make_unique<FunctionHook>(getInterfaceLifeDamaged, (uintptr_t)&ShowTrueHP::hookGetInterfaceLifeDamaged);
 
-        m_patch.address = site;
-        m_patch.bytes = { 0xE8, (int16_t)(rel & 0xFF), (int16_t)((rel >> 8) & 0xFF), (int16_t)((rel >> 16) & 0xFF), (int16_t)((rel >> 24) & 0xFF) };
+        if (!m_hook->isValid()) {
+            log("[ShowTrueHP] Failed to hook GetInterfaceLifeDamaged at %p", (void*)getInterfaceLifeDamaged);
+            m_hook.reset();
+            g_showTrueHP = nullptr;
+            log("[ShowTrueHP] Leaving constructor.");
+            return;
+        }
+
         m_isAvailable = true;
 
-        log("[ShowTrueHP] Found the HP call at %p (field offset %X)", site, g_lifeDamagedOffset);
+        log("[ShowTrueHP] Hooked the HP call at %p (GetLifeDamaged %p)", (void*)getInterfaceLifeDamaged, (void*)g_getLifeDamaged);
         log("[ShowTrueHP] Leaving constructor.");
+    }
+
+    ShowTrueHP::~ShowTrueHP() {
+        if (g_showTrueHP == this) {
+            g_showTrueHP = nullptr;
+        }
     }
 
     void ShowTrueHP::apply() {
@@ -92,13 +125,6 @@ namespace kanan {
         }
 
         log("[ShowTrueHP] Toggling %s", m_enabled ? "on" : "off");
-
-        if (m_enabled) {
-            patch(m_patch);
-        }
-        else {
-            undoPatch(m_patch);
-        }
     }
 
     void ShowTrueHP::onPatchUI() {

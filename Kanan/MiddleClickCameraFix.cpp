@@ -23,79 +23,118 @@ namespace kanan {
             missing += site;
         };
 
-        // 1. CGlobalConsole::OnMouseMButtonRepeat: NOP CWindowMgr::LoseFocus() so holding
-        //    middle-click doesn't repeatedly close open context menus or defocus UI windows.
+        // 700.2 x64 client: all five sites are in Pleione.dll's CGlobalConsole mouse/cursor
+        // handlers (vtable 0x1808642c8, same 19-slot order as the old x86 builds). The handlers
+        // are __fastcall (rcx = CGlobalConsole*) and the console's button-state fields moved
+        // with the x64 layout: pairs at +0x720/+0x724, +0x72c/+0x730, +0x738/+0x73c (were
+        // +0x568..+0x588), console lookup key +0x768 (was +0x5a0), sub-object +0x310 (was
+        // +0x198), CWindowMgr::LoseFocus() = FUN_180110466 (was FUN_638a621a).
+
+        // 1. CGlobalConsole::OnMouseMButtonRepeat (vtable slot 8, FUN_180010acc, 0x180010acc):
+        //    NOPs CWindowMgr::LoseFocus() so holding middle-click doesn't repeatedly close open
+        //    context menus or defocus UI windows. The call is the function's tail jmp
+        //    "E9 rel32" -> LoseFocus at pattern + 0x43; turning it into "ret" keeps the epilogue
+        //    (add rsp,0x20; pop rsi is at +0x3e..+0x42, right before it).
         if (auto addr = scan("Pleione.dll",
-            "56 8B C8 FF 92 ? ? ? ? 8B 0D ? ? ? ? E8 ? ? ? ? 5E C2 08 00"))
+            "56 48 83 EC 20 48 89 CE 48 8B 0D ? ? ? ? 48 8B 96 68 07 00 00 E8 ? ? ? ? 48 85 C0 74 ? 48 81 C6 10 03 00 00 4C 8B 00 48 89 C1 48 89 F2 41 FF 90 00 01 00 00 48 8B 0D ? ? ? ? 48 83 C4 20 5E E9"))
         {
-            Patch p{};
-            p.address = *addr + 9;
-            p.bytes = { 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90 };
-            m_patches.push_back(std::move(p));
+            if (*(uint8_t*)(*addr + 0x43) == 0xE9) {
+                Patch p{};
+                p.address = *addr + 0x43;
+                p.bytes = { 0xC3, 0x90, 0x90, 0x90, 0x90 }; // ret + 4 nops
+                m_patches.push_back(std::move(p));
+            }
+            else {
+                missed("OnMouseMButtonRepeat");
+            }
         }
         else {
             missed("OnMouseMButtonRepeat");
         }
 
-        // 2. CGlobalConsole::OnMouseMButtonDblClk: NOP CWindowMgr::LoseFocus().
-        //    605.0: the console sub-object moved 0x1C0 -> 0x198 (lea ecx, [esi+0x198] around the call).
+        // 2. CGlobalConsole::OnMouseMButtonDblClk (vtable slot 7, FUN_180010a54, 0x180010a54):
+        //    NOPs "mov rcx,[rip+..]; call LoseFocus" (12 bytes at pattern + 0x34) so
+        //    double-clicking middle button doesn't defocus; the pair-C state record that follows
+        //    keeps running (same as the old build).
         if (auto addr = scan("Pleione.dll",
-            "51 8B C8 FF 52 ? 8B 0D ? ? ? ? E8 ? ? ? ? 8D 8E ? ? 00 00"))
+            "56 48 83 EC 20 48 89 CE 48 8B 0D ? ? ? ? 48 8B 96 68 07 00 00 E8 ? ? ? ? 48 85 C0 74 ? 48 8D 96 10 03 00 00 4C 8B 00 48 89 C1 41 FF 90 F8 00 00 00 48 8B 0D ? ? ? ? E8 ? ? ? ? 8B 86 A0 03 00 00"))
         {
-            Patch p{};
-            p.address = *addr + 6;
-            p.bytes = { 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90 };
-            m_patches.push_back(std::move(p));
+            if (*(uint8_t*)(*addr + 0x34) == 0x48 && *(uint8_t*)(*addr + 0x3B) == 0xE8) {
+                Patch p{};
+                p.address = *addr + 0x34;
+                p.bytes = { 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90 };
+                m_patches.push_back(std::move(p));
+            }
+            else {
+                missed("OnMouseMButtonDblClk");
+            }
         }
         else {
             missed("OnMouseMButtonDblClk");
         }
 
-        // 3. CGlobalConsole::OnMouseRButtonRepeat: fix Pleione bug reading the MButton target
-        //    instead of the RButton target, while keeping RButton's normal LoseFocus() intact
-        //    so right-click dragging still unfocuses the chat input box as expected.
-        //    605.0: MButton target 0x5AC -> 0x584, RButton target 0x5A0 -> 0x578.
-        //    606.1: Pleione reads [esi+0x578] (the RButton target) itself, so the 0x78 write is a
-        //    no-op there; the scan wildcards the moved target offset low byte (0x84 / 0x78, same
-        //    0x05 page) and the cursor push offsets.
+        // 3. CGlobalConsole::OnMouseRButtonRepeat (vtable slot 12, FUN_180010cfc, 0x180010cfc):
+        //    fixes Pleione's bug reading the MButton target instead of the RButton target. The
+        //    field read is "cmp dword ptr [rcx+0x730], 1" (83 B9 30 07 00 00 01); the low byte
+        //    of the displacement is at pattern + 7. 0x730 is the RButton state pair's kind dword
+        //    in 700.2, so the read is already the RButton target and writing 0x30 is the faithful
+        //    (no-op) equivalent of the old 0x78 write. (Writing 0x24 would read +0x724, the
+        //    MButton pair, i.e. re-introduce the bug - don't.)
         if (auto addr = scan("Pleione.dll",
-            "56 8B F1 8B 86 ? 05 00 00 48 74 ? FF B6 ? 05 00 00 8B 0D ? ? ? ? FF B6 ? 05 00 00 E8 ? ? ? ? 85 C0 74 ? 8B 10 81 C6 98 01 00 00 56 8B C8 FF 52 70"))
+            "56 48 83 EC 20 83 B9 30 07 00 00 01 75 ? 48 83 C4 20 5E C3 48 89 CE 48 8B 0D ? ? ? ? 48 8B 96 68 07 00 00 E8 ? ? ? ? 48 85 C0 74 ? 48 81 C6 10 03 00 00 4C 8B 00 48 89 C1 48 89 F2 41 FF 90 E0 00 00 00"))
         {
-            Patch p{};
-            p.address = *addr + 5;
-            p.bytes = { 0x78 };
-            m_patches.push_back(std::move(p));
+            if (*(uint8_t*)(*addr + 5) == 0x83 && *(uint8_t*)(*addr + 7) == 0x30) {
+                Patch p{};
+                p.address = *addr + 7;
+                p.bytes = { 0x30 };
+                m_patches.push_back(std::move(p));
+            }
+            else {
+                missed("OnMouseRButtonRepeat");
+            }
         }
         else {
             missed("OnMouseRButtonRepeat");
         }
 
-        // 4. CGlobalConsole::CheckPickingChange: keep UI/world hover active while middle-click
-        //    is held so right-click can still target menus/NPCs/UI (RButton/LButton untouched).
-        //    605.0: fields moved (5A8/5AC -> 580/584, 59C/5A0 -> 574/578) and the compare is now
-        //    cmp dword [esi+..], 1, so the jne that gets NOP'd sits at +16. Unchanged in 606.1.
+        // 4. CGlobalConsole::CheckPickingChange (FUN_1800143fe, 0x1800143fe): keeps UI/world
+        //    hover active while middle-click is held so right-click can still target
+        //    menus/NPCs/UI (RButton/LButton pairs untouched). The NOP'd jump is the pair-C
+        //    "jne" after "cmp dword [rsi+0x73c], 1": pattern hits at 0x180014449 (pair C byte
+        //    compare), the jne sits at pattern + 16.
         if (auto addr = scan("Pleione.dll",
-            "80 BE ? ? 00 00 00 74 ? 83 BE ? ? 00 00 01 75 ? 80 BE ? ? 00 00 00 74 ? 83 BE ? ? 00 00 01 74 ?"))
+            "80 BE 38 07 00 00 01 75 ? 83 BE 3C 07 00 00 01 75 ?"))
         {
-            Patch mHover{};
-            mHover.address = *addr + 16;
-            mHover.bytes = { 0x90, 0x90 };
-            m_patches.push_back(std::move(mHover));
+            if (*(uint8_t*)(*addr + 16) == 0x75) {
+                Patch mHover{};
+                mHover.address = *addr + 16;
+                mHover.bytes = { 0x90, 0x90 };
+                m_patches.push_back(std::move(mHover));
+            }
+            else {
+                missed("CheckPickingChange");
+            }
         }
         else {
             missed("CheckPickingChange");
         }
 
-        // 5. CGlobalConsole::ControlCursor: don't freeze cursor updates while middle-click
-        //    is held (RButton/LButton untouched).
-        //    605.0: fields moved (5A8 -> 580, 59C -> 574). Unchanged in 606.1.
+        // 5. CGlobalConsole::ControlCursor (FUN_180010694, 0x180010694): doesn't freeze cursor
+        //    updates while middle-click is held (RButton/LButton untouched). Pattern hits at
+        //    0x1800106fc (pair-C byte compare "cmp byte [rsi+0x738], 0"); the early-return jne
+        //    after it is at pattern + 7.
         if (auto addr = scan("Pleione.dll",
-            "38 9E ? ? 00 00 0F 85 ? ? ? ? 38 9E ? ? 00 00 0F 85 ? ? ? ? 83 BE ? ? 00 00 01"))
+            "80 BE 38 07 00 00 00 75 ? 80 BE 2C 07 00 00 00 74 ?"))
         {
-            Patch mCursor{};
-            mCursor.address = *addr + 6;
-            mCursor.bytes = { 0x90, 0x90, 0x90, 0x90, 0x90, 0x90 };
-            m_patches.push_back(std::move(mCursor));
+            if (*(uint8_t*)(*addr + 7) == 0x75) {
+                Patch mCursor{};
+                mCursor.address = *addr + 7;
+                mCursor.bytes = { 0x90, 0x90 };
+                m_patches.push_back(std::move(mCursor));
+            }
+            else {
+                missed("ControlCursor");
+            }
         }
         else {
             missed("ControlCursor");

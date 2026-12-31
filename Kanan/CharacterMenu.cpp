@@ -17,32 +17,44 @@ using namespace std;
 namespace kanan {
     namespace {
         // pleione::CCharacterPopUp window build -> the list item -> button builder: takes the
-        // menu description list (arg 4) and turns it into the popup's buttons.
-        // 605.0: SEH frame 6A 38 -> 6A 40 and the lea ecx,[ebp-44h] + ordinal call after mov esi,ecx is gone.
+        // menu description list (arg 5 on x64 after v1) and turns it into the popup's buttons.
+        // 700.2 x64: Pleione 0x18048c396 (FUN_18048c396, 970 bytes); the old x86 SEH-prologue
+        // patterns no longer exist. Verified unique in Pleione.dll (see report G1.md).
         constexpr auto menuBuildPattern =
-            "6A ? B8 ? ? ? ? E8 ? ? ? ? 8B F1 8B 0D ? ? ? ? 68 10 00 00 80 E8 ? ? ? ? 85 C0 74 07 8B 10 8B C8 FF 52 ? 8B 55 ? 8B 0A 33 C0";
+            "55 41 57 41 56 41 55 41 54 56 57 53 48 81 EC B8 00 00 00 48 8D AC 24 80 00 00 00 "
+            "48 C7 45 30 FE FF FF FF 44 89 CB 45 89 C6 48 89 55 08 48 89 CF 4C 8B BD A0 00 00 00 "
+            "48 8B 0D ? ? ? ? BA 10 00 00 80";
         // pleione::CCharacterPopUp command dispatcher (this, item id): switch on the id.
+        // 700.2 x64: Pleione 0x180747934 (FUN_180747934, 984 bytes). Jump-table switch on edx;
+        // ids 0x68/0x83/0x84 are still empty cases.
         constexpr auto dispatchPattern =
-            "8B 44 24 04 83 F8 7E 0F 87 ? ? ? ? 0F 84 ? ? ? ? 83 F8 71 0F 87 ? ? ? ? 0F 84 ? ? ? ? "
-            "83 F8 6A 0F 87 ? ? ? ? 0F 84 ? ? ? ? 48 74 ? 83 E8 63";
-        // Copies a menu description into a fresh 0x14-byte list node. (The E8 displacement picks
-        // this copy over an identical-looking one that copies a different description type.)
+            "56 48 83 EC 20 81 FA F3 01 00 00 7F ? 8D 42 9C 83 F8 23 0F 87 ? ? ? ? 48 8D 15 ? ? ? ? "
+            "48 63 04 82 48 01 D0 FF E0";
+        // Copies a menu description into a fresh 0x28-byte list node.
+        // 700.2 x64: Pleione 0x180744592 (FUN_180744592, 76 bytes): operator_new(0x28),
+        // flags byte -> +0x10, CStringT copy -> +0x18 (from desc+8), id -> +0x20 (from desc+0x10).
         constexpr auto allocNodePattern =
-            "6A ? B8 ? ? ? ? E8 ? ? ? ? 6A 14 E8 ? ? ? ? FF 75 08 83 65 FC 00 8B F0 8D 46 08 50 89 75 EC E8 C0 FF FF FF";
+            "55 56 48 83 EC 38 48 8D 6C 24 30 48 C7 45 00 FE FF FF FF 48 89 D6 48 89 4D F0 B9 28 00 00 00 "
+            "E8 ? ? ? ? 8A 0E 88 48 10";
 
+        // 700.2 x64 menu description passed to the node allocator: flags byte @0, esl::CStringT
+        // label @8 (single 8-byte pointer on x64), id @0x10.
         struct MenuDesc {
-            uint32_t flags;
-            uint32_t label;
+            uint8_t flags;
+            uint8_t pad[7];
+            uintptr_t label;
             uint32_t id;
+            uint32_t pad2;
         };
+        static_assert(sizeof(MenuDesc) == 0x18, "MenuDesc must match the x64 menu description layout");
 
-        using StringCtorFn = void* (__thiscall*)(void* self, const wchar_t* text);
-        using StringDtorFn = void (__thiscall*)(void* self);
-        using AllocNodeFn = void* (__stdcall*)(void* desc);
+        using StringCtorFn = void* (__fastcall*)(void* self, const wchar_t* text);
+        using StringDtorFn = void (__fastcall*)(void* self);
+        using AllocNodeFn = void* (__fastcall*)(void* unusedRcx, const MenuDesc* desc);
 
-        using MenuBuildFn = bool (__fastcall*)(void* view, void* edx, void* window, int x, int w,
-                                               void* list, int a5, int a6, int a7);
-        using DispatchFn = void (__fastcall*)(void* popup, void* edx, uint32_t id);
+        using MenuBuildFn = bool (__fastcall*)(void* view, void* window, int x, int w, void* list, int a6, int a7,
+                                               int a8);
+        using DispatchFn = void (__fastcall*)(void* popup, uint32_t id);
 
         constexpr size_t maxCharacterMenuCallbacks = 16;
 
@@ -60,8 +72,8 @@ namespace kanan {
         mutex g_registerMutex{};
         bool g_triedHooks{ false };
 
-        bool __fastcall hookedMenuBuild(void* view, void* edx, void* window, int x, int w, void* list,
-            int a5, int a6, int a7) {
+        bool __fastcall hookedMenuBuild(void* view, void* window, int x, int w, void* list,
+            int a6, int a7, int a8) {
             const size_t count = g_buildCallbackCount.load(memory_order_acquire);
 
             for (size_t i = 0; i < count; ++i) {
@@ -73,10 +85,10 @@ namespace kanan {
             }
 
             auto original = (MenuBuildFn)g_menuHook->getOriginal();
-            return original(view, edx, window, x, w, list, a5, a6, a7);
+            return original(view, window, x, w, list, a6, a7, a8);
         }
 
-        void __fastcall hookedDispatch(void* popup, void* edx, uint32_t id) {
+        void __fastcall hookedDispatch(void* popup, uint32_t id) {
             const size_t count = g_dispatchCallbackCount.load(memory_order_acquire);
 
             for (size_t i = 0; i < count; ++i) {
@@ -94,7 +106,7 @@ namespace kanan {
             }
 
             auto original = (DispatchFn)g_dispatchHook->getOriginal();
-            original(popup, edx, id);
+            original(popup, id);
         }
 
         void ensureHooks() {
@@ -106,9 +118,9 @@ namespace kanan {
 
             if (auto esl = GetModuleHandleA("ESL.dll")) {
                 g_stringCtor = (StringCtorFn)GetProcAddress(esl,
-                    "??0?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@QAE@PB_W@Z");
+                    "??0?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@QEAA@PEB_W@Z");
                 g_stringDtor = (StringDtorFn)GetProcAddress(esl,
-                    "??1?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@QAE@XZ");
+                    "??1?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@QEAA@XZ");
             }
 
             if (auto addr = scan("Pleione.dll", allocNodePattern)) {
@@ -215,18 +227,18 @@ namespace kanan {
             return nullptr;
         }
 
-        uint32_t labelStorage[2] = { 0, 0 };
-        g_stringCtor(labelStorage, label);
+        uintptr_t labelStorage{ 0 };   // an esl::CStringT is a single 8-byte pointer on x64
+        g_stringCtor(&labelStorage, label);
 
-        MenuDesc desc;
+        MenuDesc desc{};
         desc.flags = 0;
-        desc.label = labelStorage[0];
+        desc.label = labelStorage;
         desc.id = id;
 
-        void* node = g_allocNode(&desc);
+        void* node = g_allocNode(nullptr, &desc);
 
         if (g_stringDtor != nullptr) {
-            g_stringDtor(labelStorage);
+            g_stringDtor(&labelStorage);
         }
 
         if (node == nullptr) {

@@ -117,18 +117,20 @@ namespace kanan {
             return;
         }
 
-        g_worldBlock = (uintptr_t*)GetProcAddress(pleione, "?s_pInstanceBlock@?$TSingleton@VCWorld@pleione@@@esl@@0PAEA");
+        // 700.2: TSingleton<pleione::CWorld>::s_pInstanceBlock is no longer exported; it is the 8-byte
+        // pointer variable at Pleione+0xD300B8 (same slot GroundDrawing uses).
+        g_worldBlock = (uintptr_t*)((uintptr_t)pleione + 0xD300B8);
         g_weatherMgrVtable = (void*)GetProcAddress(standard, "??_7CWeatherMgr@core@@6B@");
         g_findTable = (FindTableFn)GetProcAddress(standard,
-            "?FindWeatherTable@CWeatherMgr@core@@QAEPBUSWeatherTable@2@ABV?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@@Z");
+            "?FindWeatherTable@CWeatherMgr@core@@QEAAPEBUSWeatherTable@2@AEBV?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@@Z");
         g_getGlobalTime = (GetGlobalTimeFn)GetProcAddress(standard, "?stdapi_GetGlobalTime@core@@YA_KXZ");
-        g_getRegionGroupId = (GetRegionGroupIdFn)GetProcAddress(standard, "?GetRegionGroupID@ITerrain@core@@QBEKK@Z");
-        g_stringCtor = (StringCtorFn)GetProcAddress(esl, "??0?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@QAE@PB_W@Z");
-        g_stringDtor = (StringDtorFn)GetProcAddress(esl, "??1?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@QAE@XZ");
-        g_stringContent = (StringContentFn)GetProcAddress(esl, "?GetSafeContent@?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@QBEPB_WXZ");
+        g_getRegionGroupId = (GetRegionGroupIdFn)GetProcAddress(standard, "?GetRegionGroupID@ITerrain@core@@QEBAKK@Z");
+        g_stringCtor = (StringCtorFn)GetProcAddress(esl, "??0?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@QEAA@PEB_W@Z");
+        g_stringDtor = (StringDtorFn)GetProcAddress(esl, "??1?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@QEAA@XZ");
+        g_stringContent = (StringContentFn)GetProcAddress(esl, "?GetSafeContent@?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@QEBAPEB_WXZ");
         g_gateMgr = (void*)GetProcAddress(standard, "?g_cGateMgrBlock@core@@3PAEA");
         g_getMoongateSequence = (GetMoongateSequenceFn)GetProcAddress(standard,
-            "?GetMoongateSequence@CGateMgr@core@@QBEPAV?$vector@V?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@V?$allocator@V?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@@stlpx_std@@@stlpx_std@@XZ");
+            "?GetMoongateSequence@CGateMgr@core@@QEBAPEAV?$vector@V?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@V?$allocator@V?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@@stlpx_std@@@stlpx_std@@XZ");
 
         log("[MabiTrackers] World %p, weather manager vtable %p, FindWeatherTable %p, GetGlobalTime %p, gate manager %p, "
             "RegionGroupID %p, MoongateSequence %p, strings %p/%p/%p",
@@ -144,13 +146,16 @@ namespace kanan {
             g_getGlobalTime != nullptr && g_stringCtor != nullptr && g_stringDtor != nullptr && g_stringContent != nullptr;
     }
 
-    // pleione::CWorld -> +20h pleione::CClientWeatherMgr -> +4 -> +4 core::CWeatherMgr, checked by
-    // its vtable. 0 when the game hasn't set it up (or the layout isn't the expected one).
+    // 700.2 x64: pleione::CWorld + 0x40 -> CClientWeatherMgr (16 bytes; its +8 points at a 0x90-byte
+    // block whose +8 IS core::CWeatherMgr, vtable at +0). Verified in Pleione: CWorld ctor
+    // FUN_180019xxx allocates it at [CWorld+0x40] (ctor 0x18017552c); the wrapper's methods
+    // (0x180175f30) read [X+8]+8 and call CWeatherMgr via the Standard export slots. 0 when the game
+    // hasn't set it up (or the layout isn't the expected one).
     static uintptr_t findWeatherManagerUnsafe() {
         auto world = *g_worldBlock;
-        auto clientWeather = world ? *(uintptr_t*)(world + 0x20) : 0;
-        auto inner = clientWeather ? *(uintptr_t*)(clientWeather + 4) : 0;
-        auto mgr = inner ? inner + 4 : 0;
+        auto clientWeather = world ? *(uintptr_t*)(world + 0x40) : 0;
+        auto inner = clientWeather ? *(uintptr_t*)(clientWeather + 8) : 0;
+        auto mgr = inner ? inner + 8 : 0;
 
         return (mgr != 0 && *(void**)mgr == g_weatherMgrVtable) ? mgr : 0;
     }
@@ -169,12 +174,16 @@ namespace kanan {
     }
 
     // An RTTI class name ("?AVCWeatherDescTable@@"), or "" when there is none.
+    // 700.2 x64 RTTI: the complete object locator is the qword before the vtable; its +12 is an RVA
+    // to the type descriptor (relative to Standard.dll's image base); the name is at td+0x10
+    // (two pointers before it, not one as on x86).
     static const char* className(uintptr_t object) {
+        auto base = (uintptr_t)GetModuleHandleA("Standard.dll");
         auto vtable = *(uintptr_t*)object;
-        auto locator = vtable ? *(uintptr_t*)(vtable - 4) : 0;
-        auto typeDescriptor = locator ? *(uintptr_t*)(locator + 12) : 0;
+        auto locator = vtable ? *(uintptr_t*)(vtable - 8) : 0;
+        auto typeRva = locator ? *(uint32_t*)(locator + 12) : 0;
 
-        return typeDescriptor ? (const char*)(typeDescriptor + 8) : "";
+        return (base != 0 && typeRva != 0) ? (const char*)(base + typeRva + 0x10) : "";
     }
 
     // The server's weather for a region group: which weather table, or "-" for other weather
@@ -184,28 +193,30 @@ namespace kanan {
         char table[32];
     };
 
-    // core::CWeatherMgr's region group map (STLport map<unsigned long, channels*>; nodes: color,
-    // parent, left, right, key +10h, value +14h). The value points at one 16-byte entry per weather
-    // channel ({IWeatherDesc*, ?, start time}); channel 0 is what the server sent.
-    static void collectGroups(uintptr_t node, Assignment* out, int& count, int max, int depth) {
-        if (node == 0 || count >= max || depth > 64) {
+    // core::CWeatherMgr's region group map (x64 STLport map<unsigned long, channels*>: nodes have
+    // parent +8, left +10h, right +18h, key +20h, value +28h; map header at impl+0x48, root at
+    // [impl+0x50], end sentinel = impl+0x48). The value points at a struct whose first field is the
+    // 16-byte entry array ({IWeatherDesc*, start time}); entry 0 is what the server sent. The
+    // desc's CStringT name is at +0x10 (CWeatherDescTable layout in 700.2).
+    static void collectGroups(uintptr_t node, uintptr_t end, Assignment* out, int& count, int max, int depth) {
+        if (node == 0 || node == end || count >= max || depth > 64) {
             return;
         }
 
-        collectGroups(*(uintptr_t*)(node + 8), out, count, max, depth + 1);
+        collectGroups(*(uintptr_t*)(node + 0x10), end, out, count, max, depth + 1);
 
-        auto value = *(uintptr_t*)(node + 0x14);
+        auto value = *(uintptr_t*)(node + 0x28);
         auto entries = value ? *(uintptr_t*)value : 0;
         auto desc = entries ? *(uintptr_t*)entries : 0;
 
         if (desc != 0 && count < max) {
             auto& a = out[count++];
 
-            a.group = *(uint32_t*)(node + 0x10);
+            a.group = *(uint32_t*)(node + 0x20);
             strcpy_s(a.table, "-");
 
             if (strstr(className(desc), "CWeatherDescTable") != nullptr) {
-                auto name = g_stringContent((const void*)(desc + 8));
+                auto name = g_stringContent((const void*)(desc + 0x10));
 
                 if (name != nullptr) {
                     if (WideCharToMultiByte(CP_UTF8, 0, name, -1, a.table, (int)sizeof(a.table), nullptr, nullptr) <= 0) {
@@ -216,17 +227,17 @@ namespace kanan {
             }
         }
 
-        collectGroups(*(uintptr_t*)(node + 12), out, count, max, depth + 1);
+        collectGroups(*(uintptr_t*)(node + 0x18), end, out, count, max, depth + 1);
     }
 
     static int readAssignments(uintptr_t mgr, Assignment* out, int max) {
         int count = 0;
 
         __try {
-            auto impl = *(uintptr_t*)(mgr + 4);
+            auto impl = *(uintptr_t*)(mgr + 8);
 
             if (impl != 0) {
-                collectGroups(*(uintptr_t*)(impl + 0x24 + 4), out, count, max, 0);
+                collectGroups(*(uintptr_t*)(impl + 0x50), impl + 0x48, out, count, max, 0);
             }
         }
         __except (EXCEPTION_EXECUTE_HANDLER) {
@@ -237,15 +248,15 @@ namespace kanan {
     }
 
     // The region group a region belongs to, from the terrain the weather manager was started with
-    // (its implementation keeps the ITerrain* at +8). 0 when it isn't known.
+    // (700.2: impl = CWeatherMgr+8, terrain at impl+0x10; old x86 was impl+8 and impl+4). 0 when it isn't known.
     static uint32_t regionGroupOf(uintptr_t mgr, uint32_t region) {
         if (g_getRegionGroupId == nullptr) {
             return 0;
         }
 
         __try {
-            auto impl = *(uintptr_t*)(mgr + 4);
-            auto terrain = impl ? *(void**)(impl + 8) : nullptr;
+            auto impl = *(uintptr_t*)(mgr + 8);
+            auto terrain = impl ? *(void**)(impl + 0x10) : nullptr;
 
             return terrain ? g_getRegionGroupId(terrain, region) : 0;
         }
@@ -254,18 +265,16 @@ namespace kanan {
         }
     }
 
-    // The region the player is in now, read the way the game's own region setter on
-    // pleione::CWorld does (it's what the game asks the weather for): [[[world + 0Ch] + 140h] + 6Ch].
-    // (604 moved the terrain's active region pointer from +15Ch to +140h; the cached id after it
-    // is at +144h. The region in the character's parameters is where they logged in, and doesn't
-    // follow them.) 0 when it isn't available.
+    // The region the player is in now: 700.2 chain [[[world + 0x18] + 0x248] + 0x7C]
+    // (verified in Pleione: e.g. FUN_180018fb3, and used at many sites; old x86 was
+    // [[[world + 0xC] + 0x140] + 0x6C]). 0 when it isn't available.
     static uint32_t currentRegion() {
         __try {
             auto world = *g_worldBlock;
-            auto a = world ? *(uintptr_t*)(world + 0x0C) : 0;
-            auto b = a ? *(uintptr_t*)(a + 0x140) : 0;
+            auto a = world ? *(uintptr_t*)(world + 0x18) : 0;
+            auto b = a ? *(uintptr_t*)(a + 0x248) : 0;
 
-            return b ? *(uint32_t*)(b + 0x6C) : 0;
+            return b ? *(uint32_t*)(b + 0x7C) : 0;
         }
         __except (EXCEPTION_EXECUTE_HANDLER) {
             return 0;
@@ -313,7 +322,8 @@ namespace kanan {
         }
     }
 
-    // core::SWeatherTable: slot length (ms, +0), start (+8), vector<float> of slot weather (+10h).
+    // core::SWeatherTable: slot length (ms, +0), start (+8), vector<float> of slot weather (+10h:
+    // begin +10h, end +18h, cap +20h -- x64 8-byte pointers; old x86 end was +14h).
     struct WeatherTable {
         uint64_t slot;
         uint64_t base;
@@ -326,7 +336,7 @@ namespace kanan {
             out.slot = *(const uint64_t*)table;
             out.base = *(const uint64_t*)(table + 8);
             out.values = *(const float* const*)(table + 0x10);
-            out.count = (uint32_t)(*(const float* const*)(table + 0x14) - out.values);
+            out.count = (uint32_t)(*(const float* const*)(table + 0x18) - out.values);
             return out.slot != 0 && out.values != nullptr && out.count != 0;
         }
         __except (EXCEPTION_EXECUTE_HANDLER) {

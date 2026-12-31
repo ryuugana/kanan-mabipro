@@ -27,13 +27,18 @@ namespace kanan {
         using StringContentFn = const wchar_t*(__thiscall*)(const void* self);
         using DecompressStrFn = EslString*(__cdecl*)(EslString* out, const EslString* in);
         using GetPsgLenIdFn = uint32_t(__cdecl*)(uint32_t scoreId);
-        using GetPsgLenStrFn = uint32_t(__cdecl*)(EslString decompressed);
+        // x64: the CStringT by-value parameter is passed as a pointer to the caller's copy (the callee
+        // copies and destroys it). Passing the 8-byte EslString by value would put its data pointer in
+        // rcx instead of its address.
+        using GetPsgLenStrFn = uint32_t(__cdecl*)(EslString* decompressed);
         using GetDisplayNameFn = EslString*(__thiscall*)(const void* character, EslString* out, bool unknown1, bool unknown2);
         using GetPointerFn = void*(__thiscall*)(void* object);
         using ConditionGetFlagFn = uint64_t(__thiscall*)(void* condMgr, uint32_t wordIndex);
         using ConditionGetMetaFn = bool(__thiscall*)(void* condMgr, uint32_t condId, EslString* out);
 
-        constexpr uintptr_t characterConditionMgrSlot = 0x90;  // 606.1: was 0xA8
+        // 700.2 x64: ICharacter vtable byte offset of the IConditionMgr getter (slot 36 -> `mov rax,[rcx+0xE0]; ret`).
+        // (The CCharacter field itself is +0xE0; old x86 was a vtable slot byte offset 0xA8/0x90.)
+        constexpr uintptr_t characterConditionMgrSlot = 0x120;
 
         struct MusicApis {
             bool loaded{ false };
@@ -45,7 +50,6 @@ namespace kanan {
             GetPsgLenStrFn getPsgLenStr{ nullptr };
             GetDisplayNameFn getDisplayName{ nullptr };
             ConditionGetFlagFn conditionGetFlag{ nullptr };
-            ConditionGetMetaFn conditionGetMeta{ nullptr };
         };
 
         MusicApis g_apis{};
@@ -443,7 +447,7 @@ namespace kanan {
                 g_apis.decompressString(&decompressed, &compressed);
                 // Verified in Standard.dll @ 0x1017150B: stdapi_GetPSGLength(CStringT) takes ownership
                 // of its by-value parameter and calls ~CStringT before returning.
-                result = g_apis.getPsgLenStr(decompressed);
+                result = g_apis.getPsgLenStr(&decompressed);
                 g_apis.stringFree(&compressed);
             }
             __except (EXCEPTION_EXECUTE_HANDLER) {
@@ -482,7 +486,7 @@ namespace kanan {
 
         static float readBardDurationBonusSEH(void* character) {
             if (character == nullptr || g_apis.conditionGetFlag == nullptr ||
-                g_apis.conditionGetMeta == nullptr || g_apis.stringFromText == nullptr ||
+                g_apis.stringFromText == nullptr ||
                 g_apis.stringContent == nullptr || g_apis.stringFree == nullptr)
             {
                 return 0.0f;
@@ -502,9 +506,19 @@ namespace kanan {
                     return 0.0f;
                 }
 
+                // 700.2 x64: the condition manager at CCharacter+0xE0 is pleione::CConditionMgr
+                // (Pleione.dll, vtable 0x180894658). Standard.dll's exported GetMeta overloads
+                // (0x1801e9582 = `xor eax,eax; ret`, 0x1801e9568 = empty CString) are base-class
+                // stubs and the actual manager OVERRIDES both: vtable slot 12 (byte +0x60) =
+                // Pleione 0x18015a238 -> reads the metadata map at condMgr+0x40 (filled by
+                // CConditionMgr::SetMeta 0x18015a36c) and copies the entry into the out string.
+                // Resolve GetMeta through the object's vtable instead of GetProcAddress(Standard).
+                auto condVtable = *reinterpret_cast<uintptr_t**>(condMgr);
+                auto getMeta = reinterpret_cast<ConditionGetMetaFn>(condVtable[12]);
+
                 EslString metaStr{ nullptr };
                 g_apis.stringFromText(&metaStr, L"");
-                bool ok = g_apis.conditionGetMeta(condMgr, MusicBuffTracker::bardSongUpConditionId, &metaStr);
+                bool ok = getMeta(condMgr, MusicBuffTracker::bardSongUpConditionId, &metaStr);
                 float bonus = 0.0f;
                 if (ok) {
                     const wchar_t* content = g_apis.stringContent(&metaStr);
@@ -560,14 +574,19 @@ namespace kanan {
 
         constexpr auto eslStrTmpl = "?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@";
 
-        string fromTextName = string("??0") + eslStrTmpl + "@esl@@QAE@PB_W@Z";
-        string freeName = string("??1") + eslStrTmpl + "@esl@@QAE@XZ";
-        string contentName = string("?GetSafeContent@") + eslStrTmpl + "@esl@@QBEPB_WXZ";
-        string decompName = string("?stdapi_DecompressString@core@@YA?AV") + eslStrTmpl + "@esl@@ABV23@@Z";
+        string fromTextName = string("??0") + eslStrTmpl + "@esl@@QEAA@PEB_W@Z";
+        string freeName = string("??1") + eslStrTmpl + "@esl@@QEAA@XZ";
+        string contentName = string("?GetSafeContent@") + eslStrTmpl + "@esl@@QEBAPEB_WXZ";
+        string decompName = string("?stdapi_DecompressString@core@@YA?AV") + eslStrTmpl + "@esl@@AEBV23@@Z";
         string psgStrName = string("?stdapi_GetPSGLength@core@@YAKV") + eslStrTmpl + "@esl@@@Z";
-        string dispName = string("?GetDisplayName@ICharacter@core@@QBE?AV") + eslStrTmpl + "@esl@@_N0@Z";
-        string condMetaName = string("?GetMeta@IConditionMgr@core@@UBE_NW4ECharacterCondition@@AAV") + eslStrTmpl + "@esl@@@Z";
-        string condMetaLegacyName = string("?GetMetaString@IConditionMgr@core@@QBE_NW4ECharacterCondition@@AAV") + eslStrTmpl + "@esl@@@Z";
+        string dispName = string("?GetDisplayName@ICharacter@core@@QEBA?AV") + eslStrTmpl + "@esl@@_N0@Z";
+        // 700.2 x64: Standard.dll's exported IConditionMgr::GetMeta overloads
+        // (?GetMeta@IConditionMgr@core@@UEBA_N...   = 0x1801e9582  `xor eax,eax; ret`
+        //  ?GetMeta@IConditionMgr@core@@UEBA?AV...  = 0x1801e9568  builds an empty CStringT)
+        // are base-class stubs. The manager the game actually uses (CCharacter+0xE0) is
+        // pleione::CConditionMgr (vtable 0x180894658), which overrides both (slot 12 -> 0x18015a238
+        // reads the metadata map at this+0x40; slot 13 -> 0x18015a2b2), so GetMeta is resolved
+        // through the object's vtable in readBardDurationBonusSEH instead of GetProcAddress here.
 
         g_apis.stringFromText = reinterpret_cast<StringFromTextFn>(GetProcAddress(esl, fromTextName.c_str()));
         g_apis.stringFree = reinterpret_cast<StringFreeFn>(GetProcAddress(esl, freeName.c_str()));
@@ -580,28 +599,18 @@ namespace kanan {
         // 605.0 changed GetFlag's parameter from long to unsigned long (_KJ -> _KK) and renamed
         // GetMetaString to the virtual GetMeta (?...QBE_N... -> ?...UBE_N...).
         g_apis.conditionGetFlag = reinterpret_cast<ConditionGetFlagFn>(
-            GetProcAddress(stdMod, "?GetFlag@IConditionMgr@core@@QBE_KK@Z"));
-        if (g_apis.conditionGetFlag == nullptr) {
-            g_apis.conditionGetFlag = reinterpret_cast<ConditionGetFlagFn>(
-                GetProcAddress(stdMod, "?GetFlag@IConditionMgr@core@@QBE_KJ@Z"));
-        }
-        g_apis.conditionGetMeta = reinterpret_cast<ConditionGetMetaFn>(
-            GetProcAddress(stdMod, condMetaName.c_str()));
-        if (g_apis.conditionGetMeta == nullptr) {
-            g_apis.conditionGetMeta = reinterpret_cast<ConditionGetMetaFn>(
-                GetProcAddress(stdMod, condMetaLegacyName.c_str()));
-        }
+            GetProcAddress(stdMod, "?GetFlag@IConditionMgr@core@@QEBA_KK@Z"));
 
         g_apis.loaded = true;
 
         if (g_apis.stringFromText == nullptr || g_apis.stringFree == nullptr || g_apis.stringContent == nullptr ||
             g_apis.decompressString == nullptr || g_apis.getPsgLenId == nullptr || g_apis.getPsgLenStr == nullptr ||
-            g_apis.getDisplayName == nullptr || g_apis.conditionGetFlag == nullptr || g_apis.conditionGetMeta == nullptr)
+            g_apis.getDisplayName == nullptr || g_apis.conditionGetFlag == nullptr)
         {
-            log("[MusicBuffTracker] Some game functions weren't found (name %d/%d/%d, mml %d/%d, display %d, condition flag %d, condition meta %d)",
+            log("[MusicBuffTracker] Some game functions weren't found (name %d/%d/%d, mml %d/%d, display %d, condition flag %d)",
                 g_apis.stringFromText != nullptr, g_apis.stringFree != nullptr, g_apis.stringContent != nullptr,
                 g_apis.decompressString != nullptr, g_apis.getPsgLenId != nullptr && g_apis.getPsgLenStr != nullptr,
-                g_apis.getDisplayName != nullptr, g_apis.conditionGetFlag != nullptr, g_apis.conditionGetMeta != nullptr);
+                g_apis.getDisplayName != nullptr, g_apis.conditionGetFlag != nullptr);
         }
     }
 

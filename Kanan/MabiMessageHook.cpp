@@ -1,5 +1,6 @@
 
 #include "MabiMessageHook.hpp"
+#include <memory>
 #include <sstream>
 #include <ios>
 #include <Strsafe.h>
@@ -9,6 +10,7 @@
 #include "Scan.hpp"
 #include "Log.hpp"
 #include <Patch.hpp>
+#include <FunctionHook.hpp>
 #include "MabiPacket.h"
 #include <thread>
 #include <mutex>
@@ -31,16 +33,17 @@ namespace kanan {
 	VOID ListenUpstream(LPVOID Buffer, LONG Size);
 	VOID InjectRecvQueue();
 	VOID InjectSendQueue();
-	extern "C" int Recv(BYTE* buffer, unsigned int size);
-	extern "C" int Send(BYTE* buffer, unsigned int size);
+	void __stdcall RunHookHandler();
+	int Recv(BYTE* buffer, unsigned int size);
+	int Send(BYTE* buffer, unsigned int size);
 
 
 
 	MabiMessageHook::MabiMessageHook(std::vector<std::unique_ptr<MessageMod>>* mabiMods)
 	{
 		if (g_mabiMessageHook == false) {
-			mintAddress = reinterpret_cast<uintptr_t>(GetModuleHandleA("Mint.dll"));
-			pleioneAddress = reinterpret_cast<uintptr_t>(GetModuleHandleA("Pleione.dll"));
+			mintAddress = (unsigned int)reinterpret_cast<uintptr_t>(GetModuleHandleA("Mint.dll"));
+			pleioneAddress = (unsigned int)reinterpret_cast<uintptr_t>(GetModuleHandleA("Pleione.dll"));
 			mabiMessagesR = vector<MabiMessage>();
 			mabiMessagesS = vector<MabiMessage>();
 			if (DoInjection()) {
@@ -75,17 +78,26 @@ namespace kanan {
 	}
 
 	//
-	// Hook Types & Vars
+	// Hook Types & Vars (x64: __fastcall, rcx/rdx/r8/r9)
 	//
-	typedef DWORD(__cdecl* mintMessageConstructorSignature)(LPVOID Buffer, LONG Size);
-	typedef DWORD(__thiscall* mintMessageDestructorSignature)(LPVOID msgPointer);
+	// 700.2 x64 Mint.dll / Pleione.dll. The hook targets are MinHook (FunctionHook) detours: the
+	// trampoline re-runs the displaced prologue, so no naked asm is needed any more.
+	//
+	// CMessage layout in 64-bit: 24 bytes (0x18): vftable at +0, dword at +8, data block
+	// pointer at +0x10 (message class at [data+0x18], receiver id at [data+0x1C]).
 
-	typedef UINT64(__cdecl* mintGetReceiverIdSignature)();
-	typedef LPVOID(__cdecl* vmGetInstanceSignature)(UINT64 charId);
-	typedef DWORD(__thiscall* mintPostSignature)(LPVOID mintPointer);
-	typedef DWORD(__thiscall* pleioneSendSignature)(LPVOID cmessage);
-	
-	typedef unsigned long(__thiscall* WriteToNetworkBuffer)(LPVOID cmsg, void* param_1, unsigned long param_2);
+	typedef void* (__fastcall* mintMessageConstructorSignature)(void* msg, const void* buffer, uint32_t size);
+	typedef void* (__fastcall* mintMessageDestructorSignature)(void* msg);
+
+	typedef UINT64(__fastcall* mintGetReceiverIdSignature)(void* msg);
+	typedef LPVOID(__fastcall* vmGetInstanceSignature)();
+	typedef bool(__fastcall* mintPostSignature)(LPVOID vm, UINT64 receiverId, void* message);
+	// Pleione's send wrapper takes the message in RDX (RCX is unused) and destroys it.
+	typedef uint32_t(__fastcall* pleioneSendSignature)(void* unused, void* message);
+
+	typedef bool(__fastcall* ReadFromNetworkBufferFn)(void* msg, const void* buffer, uint32_t size);
+	typedef uint32_t(__fastcall* WriteToNetworkBufferFn)(void* msg, void* buffer, uint32_t capacity);
+	typedef void(__fastcall* ProcessFn)(void* vm);
 
 	mintMessageConstructorSignature mintMessageConstructor = NULL;
 	mintMessageDestructorSignature mintMessageDestructor = NULL;
@@ -96,30 +108,50 @@ namespace kanan {
 	pleioneSendSignature pleioneSend = NULL;
 
 	LPVOID SavedRecvPointer = NULL;
-	LPVOID SavedSendPointer = NULL;
-	LONG ReadFromNetworkBufferHookContinueAddress;
-	LONG RunHookContinueAddress;
 	thread_local BOOL InsideHookHandler = FALSE;
+
+	std::unique_ptr<FunctionHook> g_readFromNetworkBufferHook;
+	std::unique_ptr<FunctionHook> g_writeToNetworkBufferHook;
+	std::unique_ptr<FunctionHook> g_processHook;
 
 	//
 	// Hook Handlers
 	//
 
-	void __stdcall ReadFromNetworkBufferHookHandler(LPVOID MsgPointer, LPVOID Buffer, LONG Size) {
+	static bool __fastcall hookReadFromNetworkBuffer(void* msg, const void* buffer, uint32_t size) {
+		auto original = (ReadFromNetworkBufferFn)g_readFromNetworkBufferHook->getOriginal();
+
 		if (!InsideHookHandler) {
 			InsideHookHandler = TRUE;
-			SavedRecvPointer = MsgPointer;
-			ListenDownstream(Buffer, Size);
+			SavedRecvPointer = msg;
+			ListenDownstream((LPVOID)buffer, (LONG)size);
 			InsideHookHandler = FALSE;
 		}
+
+		return original(msg, buffer, size);
 	}
 
-	void __stdcall WriteToNetworkBufferHookHandler(LPVOID Buffer, LONG Size) {
-		if (!InsideHookHandler) {
+	// WriteToNetworkBuffer fills the caller's buffer (rdx, r8d = capacity) and returns the
+	// number of bytes written, so the packet only exists once the original has run.
+	static uint32_t __fastcall hookWriteToNetworkBuffer(void* msg, void* buffer, uint32_t capacity) {
+		auto original = (WriteToNetworkBufferFn)g_writeToNetworkBufferHook->getOriginal();
+
+		auto written = original(msg, buffer, capacity);
+
+		if (written != 0 && !InsideHookHandler) {
 			InsideHookHandler = TRUE;
-			ListenUpstream(Buffer, Size);
+			ListenUpstream(buffer, (LONG)written);
 			InsideHookHandler = FALSE;
 		}
+
+		return written;
+	}
+
+	static void __fastcall hookProcess(void* vm) {
+		auto original = (ProcessFn)g_processHook->getOriginal();
+
+		RunHookHandler();
+		original(vm);
 	}
 
 	void __stdcall RunHookHandler() {
@@ -130,74 +162,6 @@ namespace kanan {
 			InsideHookHandler = TRUE;
 			InjectRecvQueue();
 			InsideHookHandler = FALSE;
-		}
-	}
-
-	//
-	// Hook Traps
-	//
-
-	__declspec(naked) void ReadFromNetworkBufferHookTrap() {
-		__asm {
-			PUSHAD
-			mov     ebp, esp
-
-			// Size
-			mov     eax, [ebp + 32 + 8]
-			push    eax
-
-			// Buffer
-			mov     eax, [ebp + 32 + 4]
-			push    eax
-
-			// MsgPointer
-			push	ecx
-			call    ReadFromNetworkBufferHookHandler
-			POPAD
-
-			push    ebp
-			mov     ebp, esp
-			sub     esp, 32
-			jmp     ReadFromNetworkBufferHookContinueAddress
-		}
-	}
-
-	__declspec(naked) void WriteToNetworkBufferHookTrap() {
-		__asm {
-			PUSHAD
-			// Size
-			mov     eax, [ebp + 0xC]
-			push    eax
-
-			// Buffer
-			mov     eax, [ebp + 8]
-			push    eax
-
-			call    WriteToNetworkBufferHookHandler
-			POPAD
-
-			// The hook sits on the shared epilogue tail: pop esi; leave; ret 8.
-			// pop edi; pop ebx run before the hook point.
-			pop     esi
-			leave
-			ret     0x8
-		}
-	}
-
-
-	__declspec(naked) void RunHookTrap() {
-		__asm {
-			PUSHAD
-			PUSHFD
-			call    RunHookHandler
-			POPFD
-			POPAD
-
-			push esi
-			mov esi,ecx
-			mov ecx, [esi+04]
-
-			jmp     RunHookContinueAddress
 		}
 	}
 
@@ -292,10 +256,12 @@ namespace kanan {
 	BOOL MabiMessageHook::PatchReadFromNetworkBuffer() {
 		uintptr_t fnAddr = 0;
 		if (HMODULE hMint = GetModuleHandleA("Mint.dll")) {
-			fnAddr = reinterpret_cast<uintptr_t>(GetProcAddress(hMint, "?ReadFromNetworkBuffer@CMessage@mint@@QAE_NPBXK@Z"));
+			fnAddr = reinterpret_cast<uintptr_t>(GetProcAddress(hMint, "?ReadFromNetworkBuffer@CMessage@mint@@QEAA_NPEBXK@Z"));
 		}
+		// Fallback pattern (700.2 Mint.dll: 0x180069B5A, 728 bytes: the prologue and the
+		// "mov esi,r8d; mov r14,rdx; mov rdi,rcx" argument saves).
 		if (fnAddr == 0) {
-			if (auto found = kanan::scan("Mint.dll", "55 8B EC 83 EC 20 53 8B D9")) {
+			if (auto found = kanan::scan("Mint.dll", "41 57 41 56 41 55 41 54 56 57 55 53 48 83 EC 48 44 89 C6 49 89 D6 48 89 CF 48 8B 05 ? ? ? ? 48 31 E0")) {
 				fnAddr = *found;
 			}
 		}
@@ -304,66 +270,95 @@ namespace kanan {
 			return FALSE;
 		}
 		const auto* p = reinterpret_cast<const uint8_t*>(fnAddr);
-		if (p[0] != 0x55 || p[1] != 0x8B || p[2] != 0xEC || p[3] != 0x83 || p[4] != 0xEC || p[5] != 0x20) {
+		if (p[0] != 0x41 || p[1] != 0x57) {
 			log("[MabiMessageHook] Unexpected ReadFromNetworkBuffer prologue at %p.", (void*)fnAddr);
 			return FALSE;
 		}
-		ReadFromNetworkBufferHookContinueAddress = static_cast<LONG>(fnAddr + 6);
-		return Hookjmp(reinterpret_cast<void*>(fnAddr), ReadFromNetworkBufferHookTrap, 6);
+		g_readFromNetworkBufferHook = std::make_unique<FunctionHook>(fnAddr, (uintptr_t)&hookReadFromNetworkBuffer);
+		if (!g_readFromNetworkBufferHook->isValid()) {
+			log("[MabiMessageHook] Failed to hook ReadFromNetworkBuffer at %p.", (void*)fnAddr);
+			g_readFromNetworkBufferHook.reset();
+			return FALSE;
+		}
+		return TRUE;
 	}
 
 	BOOL MabiMessageHook::PatchWriteToNetworkBuffer() {
 		uintptr_t fnAddr = 0;
 		if (HMODULE hMint = GetModuleHandleA("Mint.dll")) {
-			fnAddr = reinterpret_cast<uintptr_t>(GetProcAddress(hMint, "?WriteToNetworkBuffer@CMessage@mint@@QAEKPAXK@Z"));
+			fnAddr = reinterpret_cast<uintptr_t>(GetProcAddress(hMint, "?WriteToNetworkBuffer@CMessage@mint@@QEAAKPEAXK@Z"));
+		}
+		// Fallback pattern (700.2 Mint.dll: 0x18006A0B8, 564 bytes: prologue + "mov edi,r8d;
+		// mov rsi,rdx; mov rbx,rcx; mov r14,[rcx+0x10]").
+		if (fnAddr == 0) {
+			if (auto found = kanan::scan("Mint.dll", "41 57 41 56 41 55 41 54 56 57 55 53 48 83 EC 28 44 89 C7 48 89 D6 48 89 CB 4C 8B 71 10 4D 85 F6")) {
+				fnAddr = *found;
+			}
 		}
 		if (fnAddr == 0) {
 			log("[MabiMessageHook] Failed to find WriteToNetworkBuffer.");
 			return FALSE;
 		}
-		// Full pop sequence (pop edi; pop ebx; pop esi; leave; ret 8) is unique in Mint.dll.
-		// The last few instructions of the function jump straight to the shared tail (pop esi),
-		// so hook the tail itself, 2 bytes in, rather than the pop edi entry.
-		auto epilogue = kanan::scan(fnAddr, 0x300, "5F 5B 5E C9 C2 08 00");
-		if (!epilogue) {
-			log("[MabiMessageHook] Failed to find WriteToNetworkBuffer epilogue at %p.", (void*)fnAddr);
+		const auto* p = reinterpret_cast<const uint8_t*>(fnAddr);
+		if (p[0] != 0x41 || p[1] != 0x57) {
+			log("[MabiMessageHook] Unexpected WriteToNetworkBuffer prologue at %p.", (void*)fnAddr);
 			return FALSE;
 		}
-		// Returning at end of function; no continue address needed.
-		return Hookjmp(reinterpret_cast<void*>(*epilogue + 2), WriteToNetworkBufferHookTrap, 5);
+		// 700.2: hook the function entry and capture the written buffer on return. The old x86
+		// hook sat on the shared epilogue tail ("pop edi; pop ebx; pop esi; leave; ret 8"); the
+		// x64 build has a single epilogue (0x18006A2D3) but the args live in registers by then
+		// and the 16-byte pop sequence is not unique in the DLL.
+		g_writeToNetworkBufferHook = std::make_unique<FunctionHook>(fnAddr, (uintptr_t)&hookWriteToNetworkBuffer);
+		if (!g_writeToNetworkBufferHook->isValid()) {
+			log("[MabiMessageHook] Failed to hook WriteToNetworkBuffer at %p.", (void*)fnAddr);
+			g_writeToNetworkBufferHook.reset();
+			return FALSE;
+		}
+		return TRUE;
 	}
 
 	BOOL MabiMessageHook::PatchRun() {
 		uintptr_t fnAddr = 0;
 		if (HMODULE hMint = GetModuleHandleA("Mint.dll")) {
-			fnAddr = reinterpret_cast<uintptr_t>(GetProcAddress(hMint, "?Process@CVirtualMachine@mint@@QAEXXZ"));
+			fnAddr = reinterpret_cast<uintptr_t>(GetProcAddress(hMint, "?Process@CVirtualMachine@mint@@QEAAXXZ"));
+		}
+		// Fallback pattern (700.2 Mint.dll: 0x180071F2C, 44 bytes).
+		if (fnAddr == 0) {
+			if (auto found = kanan::scan("Mint.dll", "56 48 83 EC 20 48 89 CE 48 8B 49 08 80 79 68 01 75 13 E8 ? ? ? ? 48 8B 4E 08")) {
+				fnAddr = *found;
+			}
 		}
 		if (fnAddr == 0) {
 			log("[MabiMessageHook] Failed to find CVirtualMachine::Process.");
 			return FALSE;
 		}
 		const auto* p = reinterpret_cast<const uint8_t*>(fnAddr);
-		if (p[0] != 0x56 || p[1] != 0x8B || p[2] != 0xF1 || p[3] != 0x8B || p[4] != 0x4E || p[5] != 0x04) {
+		if (p[0] != 0x56 || p[1] != 0x48) {
 			log("[MabiMessageHook] Unexpected CVirtualMachine::Process prologue at %p.", (void*)fnAddr);
 			return FALSE;
 		}
-		RunHookContinueAddress = static_cast<LONG>(fnAddr + 6);
-		return Hookjmp(reinterpret_cast<void*>(fnAddr), RunHookTrap, 6);
+		g_processHook = std::make_unique<FunctionHook>(fnAddr, (uintptr_t)&hookProcess);
+		if (!g_processHook->isValid()) {
+			log("[MabiMessageHook] Failed to hook CVirtualMachine::Process at %p.", (void*)fnAddr);
+			g_processHook.reset();
+			return FALSE;
+		}
+		return TRUE;
 	}
 
 	void MabiMessageHook::FindMessageFunctions() {
 		HMODULE hMint = GetModuleHandleA("Mint.dll");
 		if (hMint != nullptr) {
 			mintMessageConstructor = reinterpret_cast<mintMessageConstructorSignature>(
-				GetProcAddress(hMint, "??0CMessage@mint@@QAE@PBXK@Z"));
+				GetProcAddress(hMint, "??0CMessage@mint@@QEAA@PEBXK@Z"));
 			mintMessageDestructor = reinterpret_cast<mintMessageDestructorSignature>(
-				GetProcAddress(hMint, "??1CMessage@mint@@UAE@XZ"));
+				GetProcAddress(hMint, "??1CMessage@mint@@UEAA@XZ"));
 			mintGetReceiverId = reinterpret_cast<mintGetReceiverIdSignature>(
-				GetProcAddress(hMint, "?GetReceiverId@CMessage@mint@@QBE_KXZ"));
+				GetProcAddress(hMint, "?GetReceiverId@CMessage@mint@@QEBA_KXZ"));
 			vmGetInstance = reinterpret_cast<vmGetInstanceSignature>(
-				GetProcAddress(hMint, "?GetInstance@?$TSingleton@VCVirtualMachine@mint@@@esl@@SAAAVCVirtualMachine@mint@@XZ"));
+				GetProcAddress(hMint, "?GetInstance@?$TSingleton@VCVirtualMachine@mint@@@esl@@SAAEAVCVirtualMachine@mint@@XZ"));
 			mintPost = reinterpret_cast<mintPostSignature>(
-				GetProcAddress(hMint, "?Post@CVirtualMachine@mint@@QAE_N_KVCMessage@2@@Z"));
+				GetProcAddress(hMint, "?Post@CVirtualMachine@mint@@QEAA_N_KVCMessage@2@@Z"));
 		}
 
 		if (mintMessageConstructor == nullptr || mintMessageDestructor == nullptr || mintGetReceiverId == nullptr ||
@@ -371,8 +366,11 @@ namespace kanan {
 			log("[MabiMessageHook] Some Mint.dll CMessage exports are missing; queued replies can't be posted.");
 		}
 
+		// Pleione's send wrapper (700.2: FUN_180589514, 0x180589514, 70 bytes): EH prolog, copy-
+		// constructs a CMessage from the one in RDX, sends it via the send manager
+		// (0x180D310B8), then destroys the passed message.
 		if (auto sendAddr = kanan::scan("Pleione.dll",
-			"6A ? B8 ? ? ? ? E8 ? ? ? ? 83 65 ? 00 83 EC ? 8D 45 08 8B CC 89 65 ? 50 FF 15 ? ? ? ? B9 ? ? ? ? E8"))
+			"55 53 48 83 EC 48 48 8D 6C 24 40 48 C7 45 00 FE FF FF FF 48 8D 4D E0 48 89 55 F8 FF 15 ? ? ? ? 48 8D 0D ? ? ? ? 48 8D 55 E0 E8 ? ? ? ?"))
 		{
 			pleioneSend = reinterpret_cast<pleioneSendSignature>(*sendAddr);
 		}
@@ -394,68 +392,44 @@ namespace kanan {
 		mabiMessagesS.push_back(mabiMessage);
 	}
 
-	// Recv and Send are cdecl (as declared above): the caller removes the two arguments, so both
-	// return with a plain RET. Returning with RET 8 as well left the caller's stack 8 bytes off for
-	// every queued message, which built without a frame pointer (the v143 compiler) returned to a
-	// wrong address and crashed (Auto Accept Mount Requests sends its reply through this queue).
 	//
-	// Each builds a mint::CMessage in 12 bytes reserved on the stack, which the game function it
-	// hands it to takes by value and removes.
+	// Queued-message injection helpers (plain x64 calls: rcx, rdx, r8; no stack cleanup).
+	//
+	// Each builds a mint::CMessage in 24 bytes reserved on the stack (0x18: vftable, dword,
+	// data-block pointer). The constructor fills the data block from the buffer; the functions
+	// it is then handed to (CVirtualMachine::Post and Pleione's send wrapper) take the message by
+	// pointer and destroy it themselves, so the stack message must not be touched afterwards.
+	//
 
-	__declspec(naked) int Recv(BYTE* buffer, unsigned int size)
-	{
-		__asm
-		{
-			PUSHAD
-			SUB        ESP, 0xc
-			MOV        ECX, ESP
-			MOV        EAX, dword ptr[ESP + 0x34]
-			OR         EAX, 0x80000000
-
-			PUSH       EAX
-			PUSH       dword ptr[ESP + 0x34]
-			CALL       mintMessageConstructor
-
-			MOV        ECX, ESP
-			CALL       mintGetReceiverId
-
-			// The receiver id, left on the stack as CVirtualMachine::Post's first argument (GetInstance
-			// takes none).
-			PUSH       EDX
-			PUSH       EAX
-			CALL       vmGetInstance
-
-			// CVirtualMachine::Post(receiver id, message): removes the id and the message (20 bytes).
-			MOV        ECX, EAX
-			CALL       mintPost
-
-			MOV        dword ptr[ESP + 0x1c], EAX
-			POPAD
-			RET
+	int Recv(BYTE* buffer, unsigned int size) {
+		if (mintMessageConstructor == nullptr || mintGetReceiverId == nullptr ||
+			vmGetInstance == nullptr || mintPost == nullptr) {
+			return 0;
 		}
+
+		alignas(16) BYTE message[0x18] = {};
+		mintMessageConstructor(message, buffer, (size | 0x80000000u));
+
+		auto receiverId = mintGetReceiverId(message);
+		auto vm = vmGetInstance();
+
+		if (vm == nullptr) {
+			return 0;
+		}
+
+		// CVirtualMachine::Post(this, receiverId, CMessage*)
+		return mintPost(vm, receiverId, message) ? 1 : 0;
 	}
 
-	__declspec(naked) int Send(BYTE* buffer, unsigned int size)
-	{
-		__asm
-		{
-			PUSHAD
-			SUB        ESP, 0xc
-			MOV        ECX, ESP
-			MOV        EAX, dword ptr[ESP + 0x34]
-			OR         EAX, 0x80000000
-
-			PUSH       EAX
-			PUSH       dword ptr[ESP + 0x34]
-			CALL       mintMessageConstructor
-
-			// The game's send (Pleione +0x4F988) takes the message by value and removes it (12 bytes);
-			// it doesn't use ECX.
-			CALL       pleioneSend
-
-			MOV        dword ptr[ESP + 0x1c], EAX
-			POPAD
-			RET
+	int Send(BYTE* buffer, unsigned int size) {
+		if (mintMessageConstructor == nullptr || pleioneSend == nullptr) {
+			return 0;
 		}
+
+		alignas(16) BYTE message[0x18] = {};
+		mintMessageConstructor(message, buffer, (size | 0x80000000u));
+
+		// pleioneSend(unused rcx, CMessage* in rdx): the wrapper destroys the message.
+		return (int)pleioneSend(nullptr, message);
 	}
 }

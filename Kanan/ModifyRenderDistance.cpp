@@ -1,7 +1,11 @@
 #include <algorithm>
 #include <cstring>
+#include <memory>
 
+#include <Windows.h>
 #include <imgui.h>
+
+#include <FunctionHook.hpp>
 
 #include "Log.hpp"
 #include "ModifyRenderDistance.hpp"
@@ -9,41 +13,63 @@
 using namespace std;
 
 namespace kanan {
-    // G13 client (Renderer2.dll), pleione::camera::SetProjectionDesc(near, far, ...) stores the
-    // far distance in the camera (+0x3C in 605.0, was +0x40) at +0x0D:
-    //   fld dword ptr [ebp+0Ch]
-    //   fstp dword ptr [esi+3Ch]
-    // Those 6 bytes jump to our hook, which stores the distance the player chose instead.
+    // 700.2 x64 (Renderer2.dll): pleione::camera::SetProjectionDesc, export
+    //   ?SetProjectionDesc@camera@pleione@@QEAAXMMM@Z
+    //   VA 0x18000CB5E, 125 bytes:
+    //   18000CB5E  56                 push rsi
+    //   18000CB5F  48 83 EC 20        sub rsp, 0x20
+    //   18000CB63  48 89 CE           mov rsi, rcx
+    //   18000CB66  F3 0F 11 49 38     movss dword ptr [rcx+0x38], xmm1   ; near
+    //   18000CB6B  F3 0F 11 51 3C     movss dword ptr [rcx+0x3C], xmm2   ; far
+    //   18000CB70  0F 28 C2           movaps xmm0, xmm2
+    //   18000CB73  F3 0F 5C C1        subss xmm0, xmm1
+    //   18000CB77  F3 0F 5E D0        divss xmm2, xmm0
+    //   18000CB7B  F3 0F 11 51 58     movss dword ptr [rcx+0x58], xmm2
+    //   18000CB9F  F3 0F 11 59 40     movss dword ptr [rcx+0x40], xmm3   ; fov
+    //   ... (also stores the derived +0x4C/+0x50/+0x54 depth values)
+    // 606.1 stored the far distance at camera +0x3C too (fld dword ptr [ebp+0Ch] / fstp dword
+    // ptr [esi+3Ch] at +0x0D), so the camera layout of this field is unchanged.
+    // The old x86 mod overwrote the far store with a 6-byte jump; on x64 the function keeps the
+    // far distance in no register we can patch in place (xmm2 is reused for the derived values),
+    // so it is hooked instead: our far distance is passed as the far argument, which also makes
+    // the depth values derived from it (+0x40/+0x4C/+0x50/+0x54/+0x58) consistent with it.
     namespace {
-        constexpr auto setProjectionDescName = "?SetProjectionDesc@camera@pleione@@QAEXMMM@Z";
-        // The 6 bytes the hook replaces and re-emits (605.0: at +0x0D). They are looked for in the
-        // first bytes of the function, not at a fixed offset, so an EH prologue that grows or shrinks
-        // (moving the body) is followed; the bytes themselves still have to be exactly these.
-        constexpr uint8_t farStoreBytes[] = { 0xD9, 0x45, 0x0C, 0xD9, 0x5E, 0x3C };
-        constexpr uintptr_t farStoreSearchEnd = 0x60;
+        constexpr auto setProjectionDescName = "?SetProjectionDesc@camera@pleione@@QEAAXMMM@Z";
+        // The first 20 bytes of the function (the two stores and the start of the far/near
+        // ratio). Verified: 1 hit in the 700.2 Renderer2.dll at 0x18000CB5E.
+        constexpr auto setProjectionDescPattern =
+            "56 48 83 EC 20 48 89 CE F3 0F 11 49 38 F3 0F 11 51 3C 0F 28 C2 F3 0F 5C C1";
         constexpr int defaultDistance = 15000;
         constexpr int minDistance = 5000;
         constexpr int maxDistance = 100000;
     }
 
-    static float g_renderDistance{ (float)defaultDistance };
-    static uintptr_t g_renderDistanceReturn{ 0 };
+    using SetProjectionDescFn = void(__fastcall*)(void* self, float nearZ, float farZ, float fov);
 
-    static __declspec(naked) void hookSetFarDistance() {
-        __asm {
-            fld     dword ptr [ebp + 0x0C]
-            fstp    dword ptr [esi + 0x3C]
-            fld     dword ptr [g_renderDistance]
-            fstp    dword ptr [esi + 0x3C]
-            jmp     dword ptr [g_renderDistanceReturn]
+    static ModifyRenderDistance* g_mod{ nullptr };
+    static float g_renderDistance{ (float)defaultDistance };
+
+    void __fastcall ModifyRenderDistance::hookSetProjectionDesc(void* self, float nearZ, float farZ, float fov) {
+        auto mod = g_mod;
+
+        if (mod == nullptr || mod->m_hook == nullptr) {
+            return;
         }
+
+        auto original = (SetProjectionDescFn)mod->m_hook->getOriginal();
+
+        if (original == nullptr) {
+            return;
+        }
+
+        original(self, nearZ, mod->m_isEnabled ? g_renderDistance : farZ, fov);
     }
 
     ModifyRenderDistance::ModifyRenderDistance()
         : m_isEnabled{ false },
         m_distance{ defaultDistance },
         m_isReady{ false },
-        m_patch{}
+        m_hook{}
     {
         log("[ModifyRenderDistance] Entering constructor...");
 
@@ -56,33 +82,37 @@ namespace kanan {
             return;
         }
 
-        auto site = (uintptr_t)0;
+        // Check the bytes at the export are the ones the hook expects.
+        const uint8_t expected[] = { 0x56, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x89, 0xCE, 0xF3, 0x0F, 0x11, 0x49, 0x38,
+                                     0xF3, 0x0F, 0x11, 0x51, 0x3C, 0x0F, 0x28, 0xC2, 0xF3, 0x0F, 0x5C, 0xC1 };
 
-        for (auto offset = (uintptr_t)0; offset + sizeof(farStoreBytes) <= farStoreSearchEnd; ++offset) {
-            if (memcmp((const void*)(setProjectionDesc + offset), farStoreBytes, sizeof(farStoreBytes)) == 0) {
-                site = setProjectionDesc + offset;
-                break;
-            }
-        }
-
-        if (site == 0) {
+        if (memcmp((const void*)setProjectionDesc, expected, sizeof(expected)) != 0) {
             log("[ModifyRenderDistance] The camera code at %p isn't the one expected", (void*)setProjectionDesc);
             log("[ModifyRenderDistance] Leaving constructor");
             return;
         }
 
-        auto rel = (int32_t)((uintptr_t)&hookSetFarDistance - (site + 5));
+        g_mod = this;
+        m_hook = make_unique<FunctionHook>(setProjectionDesc, (uintptr_t)&ModifyRenderDistance::hookSetProjectionDesc);
 
-        g_renderDistanceReturn = site + sizeof(farStoreBytes);
-        m_patch.address = site;
-        m_patch.bytes = {
-            0xE9, (int16_t)(rel & 0xFF), (int16_t)((rel >> 8) & 0xFF), (int16_t)((rel >> 16) & 0xFF), (int16_t)((rel >> 24) & 0xFF),
-            0x90
-        };
+        if (!m_hook->isValid()) {
+            log("[ModifyRenderDistance] Failed to hook the camera's far distance at %p", (void*)setProjectionDesc);
+            m_hook.reset();
+            g_mod = nullptr;
+            log("[ModifyRenderDistance] Leaving constructor");
+            return;
+        }
+
         m_isReady = true;
 
-        log("[ModifyRenderDistance] Found the camera's far distance at %p (camera +0x3C)", (void*)site);
+        log("[ModifyRenderDistance] Found the camera's far distance at %p (camera +0x3C)", (void*)setProjectionDesc);
         log("[ModifyRenderDistance] Leaving constructor");
+    }
+
+    ModifyRenderDistance::~ModifyRenderDistance() {
+        if (g_mod == this) {
+            g_mod = nullptr;
+        }
     }
 
     void ModifyRenderDistance::apply() {
@@ -94,13 +124,11 @@ namespace kanan {
         g_renderDistance = (float)m_distance;
 
         if (m_isEnabled) {
-            patch(m_patch);
-
+            // The hook is always in place and reads m_isEnabled, so the next projection update
+            // (every frame) uses our distance.
             log("[ModifyRenderDistance] Render distance set to %d", m_distance);
         }
         else {
-            undoPatch(m_patch);
-
             log("[ModifyRenderDistance] Render distance set back to the game's");
         }
     }

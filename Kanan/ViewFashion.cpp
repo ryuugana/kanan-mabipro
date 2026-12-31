@@ -6,6 +6,7 @@
 #include <Windows.h>
 
 #include "CharacterMenu.hpp"
+#include "GroundDrawing.hpp"
 #include "Log.hpp"
 #include "MabiPacket.h"
 #include "MenuLocalization.hpp"
@@ -22,17 +23,18 @@ namespace kanan {
         constexpr uint32_t copyNameId = 0x6d;
         constexpr uint32_t viewFashionId = 0x84;
 
-        // CCharacterPopUp fields: the object id of the character that was right-clicked (uint64).
-        constexpr uintptr_t popupTargetLow = 0x158;
-        constexpr uintptr_t popupTargetHigh = 0x15C;
+        // CCharacterPopUp fields: the object id of the character that was right-clicked. 700.2 x64:
+        // one uint64 at +0x1D8 (old x86: lo dword +0x158, hi dword +0x15C; see recon/G4.md).
+        constexpr uintptr_t popupTargetId = 0x1D8;
 
-        // CCharacter + 0x19c -> pleione::CEquipment (0x618 bytes). The applied appearance records
-        // live at +0x08, 17 slots of 0x2c bytes: byte 0 = valid, +0x04 item id (class id),
-        // +0x0c the state/figures dword, +0x10 knock count, +0x14/+0x18/+0x1c the three colours.
-        // Only these slots are the worn items a player can see (the rest are not drawn).
-        constexpr uintptr_t equipmentOffset = 0x19c;
-        constexpr uintptr_t equipmentRecords = 0x08;
-        constexpr uintptr_t equipmentRecordSize = 0x2c;
+        // CCharacter + 0x2D0 -> pleione::CEquipment (0x820 bytes in 700.2; old x86 +0x19C). The
+        // applied appearance records live at +0x10 (old +0x08), 17 slots of 0x38 bytes (old 0x2C;
+        // the slot fields are unchanged: byte 0 = active, +0x04 item id (class id), +0x14/+0x18/+0x1c
+        // the three colours; a CMetaData sub-object now sits at slot+0x28). Only these slots are the
+        // worn items a player can see (the rest are not drawn). See recon/G5.md.
+        constexpr uintptr_t equipmentOffset = 0x2D0;
+        constexpr uintptr_t equipmentRecords = 0x10;
+        constexpr uintptr_t equipmentRecordSize = 0x38;
 
         struct SlotPocket {
             int slot;
@@ -71,16 +73,7 @@ namespace kanan {
         // +0x48 pocketVariable default FFFFFFFF.
         constexpr size_t extendedSize = 0x50;
 
-        using GetInstanceFn = void* (__cdecl*)();
-        using GetPlayerIdFn = uint64_t (__thiscall*)(void* interfaceMgr);
-        using GetCharacterFn = void* (__thiscall*)(void* interfaceMgr, uint64_t id);
-
         ViewFashion* g_mod = nullptr;
-
-
-        GetInstanceFn g_getInterfaceMgr = nullptr;   // esl::TSingleton<pleione::CInterfaceMgr>::GetInstance
-        GetPlayerIdFn g_getPlayerId = nullptr;       // pleione::CInterfaceMgr::GetPlayerId
-        GetCharacterFn g_getCharacter = nullptr;     // pleione::CInterfaceMgr::GetCharacter
 
         struct WornItem {
             uint32_t pocket;
@@ -161,18 +154,16 @@ namespace kanan {
         // Builds the 0x5be0 reply for the target character's worn (visible) appearance records
         // and puts it on the message receive queue.
         void sendViewFashion(uint64_t targetId) {
-            if (g_getInterfaceMgr == nullptr || g_getPlayerId == nullptr || g_getCharacter == nullptr) {
+            // 700.2 x64: the CInterfaceMgr singleton/GetPlayerId/GetCharacter exports are gone
+            // (Pleione exports 48 symbols); GroundDrawing already resolves the local id and the
+            // character lookup (Standard stdapi_FindCharacter).
+            if (!ground::init()) {
+                log("[ViewFashion] Ground lookups aren't available yet");
                 return;
             }
 
-            void* interfaceMgr = g_getInterfaceMgr();
-
-            if (interfaceMgr == nullptr) {
-                return;
-            }
-
-            const uint64_t localId = g_getPlayerId(interfaceMgr);
-            void* character = g_getCharacter(interfaceMgr, targetId);
+            const uint64_t localId = ground::localId();
+            void* character = ground::findCharacter(targetId);
 
             if (character == nullptr) {
                 log("[ViewFashion] Character %016llX not found", (unsigned long long)targetId);
@@ -280,23 +271,13 @@ namespace kanan {
     ViewFashion::ViewFashion() {
         g_mod = this;
 
-        if (auto pleione = GetModuleHandleA("Pleione.dll")) {
-            g_getInterfaceMgr = (GetInstanceFn)GetProcAddress(pleione,
-                "?GetInstance@?$TSingleton@VCInterfaceMgr@pleione@@@esl@@SAAAVCInterfaceMgr@pleione@@XZ");
-            g_getPlayerId = (GetPlayerIdFn)GetProcAddress(pleione,
-                "?GetPlayerId@CInterfaceMgr@pleione@@QAE_KXZ");
-            g_getCharacter = (GetCharacterFn)GetProcAddress(pleione,
-                "?GetCharacter@CInterfaceMgr@pleione@@QAEPAVCCharacter@2@_K@Z");
-        }
+        ground::init();
 
         addCharacterMenuBuildCallback(&ViewFashion::menuBuildCallback);
         addCharacterMenuDispatchCallback(&ViewFashion::dispatchCallback);
 
-
-        log("[ViewFashion] interface %s, player id %s, character %s, menu %s",
-            g_getInterfaceMgr != nullptr ? "found" : "missing",
-            g_getPlayerId != nullptr ? "found" : "missing",
-            g_getCharacter != nullptr ? "found" : "missing",
+        log("[ViewFashion] character lookup via ground %s, menu %s",
+            ground::localId() != 0 ? "ready" : "waiting",
             characterMenuAvailable() ? "hooked" : "missing");
     }
 
@@ -305,8 +286,7 @@ namespace kanan {
     }
 
     bool ViewFashion::isAvailable() const {
-        return characterMenuAvailable() &&
-            g_getInterfaceMgr != nullptr && g_getPlayerId != nullptr && g_getCharacter != nullptr;
+        return characterMenuAvailable() && ground::init();
     }
 
     void ViewFashion::menuBuildCallback(void* list) {
@@ -330,9 +310,8 @@ namespace kanan {
         }
 
         __try {
-            const uint32_t low = *(uint32_t*)((uint8_t*)popup + popupTargetLow);
-            const uint32_t high = *(uint32_t*)((uint8_t*)popup + popupTargetHigh);
-            sendViewFashion(((uint64_t)high << 32) | low);
+            const uint64_t id = *(uint64_t*)((uint8_t*)popup + popupTargetId);
+            sendViewFashion(id);
         }
         __except (EXCEPTION_EXECUTE_HANDLER) {
         }

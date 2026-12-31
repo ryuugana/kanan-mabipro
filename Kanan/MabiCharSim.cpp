@@ -42,64 +42,54 @@ namespace kanan {
         constexpr wchar_t PAGE_NAME[] = L"MabiCharSim_Standalone.html";
         constexpr uint16_t SIM_PORT = 47391;
 
-        // Verified MabiPro G13 client offsets (from g13decomp/mabipro Pleione & Standard):
-        constexpr uintptr_t kCharGetParamSlot   = 0x38;  // 606.1: was 0x50; ICharacter::GetParameter()
-        constexpr uintptr_t kCharGetInvSlot     = 0x3C;  // 606.1: was 0x54; ICharacter::GetInventory()
-        constexpr uintptr_t kCharParamOff       = 0x88;  // pleione::CCharacter::parameter (IParameter*)
-        constexpr uintptr_t kCharActionOff      = 0x8C;  // pleione::CCharacter::action (CAction*)
-        constexpr uintptr_t kCharRenderEntryOff = 0x198; // pleione::CCharacter::renderEntry
-        constexpr uintptr_t kCharAppearanceOff  = 0x19C; // pleione::CCharacter::equipment
-        constexpr uintptr_t kActionCharOff      = 0x40;  // pleione::CAction::character (CCharacter*)
-        constexpr uintptr_t kActionScaleOff     = 0xA0;  // pleione::CAction::m_scale (float, CAction::SetScale @ 638f701f)
-        constexpr uintptr_t kRenderEntryCharOff = 0x04;  // pleione::CCharacterRenderEntry::character (FUN_6380bc00)
-        constexpr uintptr_t kEquipOwnerCharOff  = 0x04;  // pleione::CEquipment::owner (FUN_638ea705)
-        constexpr uintptr_t kInvWeaponSetOff    = 0x20;  // core::IInventory::activeWeaponSet (uint32_t, 0 or 1)
+        // Verified MabiPro 700.2 x64 client offsets (Pleione & Standard, 2026-12-31 re-anchor; x64
+        // pointers are 8 bytes so most fields moved):
+        constexpr uintptr_t kCharGetParamSlot   = 0x70;  // ICharacter::GetParameter() vtable byte offset (slot 14)
+        constexpr uintptr_t kCharGetInvSlot     = 0x78;  // ICharacter::GetInventory() vtable byte offset (slot 15)
+        constexpr uintptr_t kCharParamOff       = 0xA8;  // pleione::CCharacter::parameter (IParameter*; was 0x88)
+        constexpr uintptr_t kCharActionOff      = 0xB0;  // pleione::CCharacter::action (CAction*; was 0x8C)
+        constexpr uintptr_t kCharRenderEntryOff = 0x2C8; // pleione::CCharacter::renderEntry -> CAppearance_Human* (was 0x198)
+        constexpr uintptr_t kCharAppearanceOff  = 0x2D0; // pleione::CCharacter::equipment -> CEquipment* (was 0x19C)
+        constexpr uintptr_t kActionCharOff      = 0x48;  // pleione::CAction::character (CCharacter*; was 0x40)
+        constexpr uintptr_t kActionScaleOff     = 0xD4;  // pleione::CAction::m_scale (float; was 0xA0)
+        constexpr uintptr_t kRenderEntryCharOff = 0x08;  // pleione::CAppearance::character (was 0x04)
+        constexpr uintptr_t kEquipOwnerCharOff  = 0x08;  // pleione::CEquipment::owner (was 0x04)
+        constexpr uintptr_t kInvWeaponSetOff    = 0x38;  // core::IInventory::activeWeaponSet (uint32_t, 0 or 1; was 0x20)
+        // CAppearance_Human fields set by the appearance refresh / SetEyeMouth look-alike (the
+        // old CCharacterRenderEntry::SetEyeMouth is inlined in 700.2):
+        constexpr uintptr_t kRenderEntryEyeTypeOff   = 0x52; // uint8_t (was 0x36)
+        constexpr uintptr_t kRenderEntryMouthTypeOff = 0x53; // uint8_t (was 0x37)
 
-        // Pleione.dll appearance, animation, movement & actor functions resolved dynamically via AOB scans
-        // (verified against C:\Nexon\MabiPro\Pleione.dll and npcclient PleioneD.dll).
+        // Pleione.dll appearance, animation, movement & actor functions resolved dynamically via
+        // AOB scans. All patterns are re-anchored for the 700.2 x64 client (each verified to hit
+        // exactly once in Pleione.dll; the hit VA is the function start, noted per field).
         struct PleioneFns {
             bool resolved{ false };
-            uintptr_t rebuildActor{ 0 };           // CCharacter::RebuildActor (thiscall, ret)
-            uintptr_t getMotionPath{ 0 };          // GetMotionPath (cdecl, ret)
-            uintptr_t getStandingMotion{ 0 };      // CAction::GetStandingMotionName (thiscall, ret 8)
-            uintptr_t prepareDefaultMotion{ 0 };   // CAction::PrepareDefaultMotion (thiscall, ret 8)
-            uintptr_t getItemMeshName{ 0 };        // GetItemMeshName (cdecl, ret)
-            uintptr_t detachAllPockets{ 0 };       // CEquipment::DetachAllPockets (thiscall, ret)
-            uintptr_t updateWeaponSlots{ 0 };      // CEquipment::UpdateWeaponSlots (thiscall, ret 4)
-            uintptr_t rebuildPockets{ 0 };         // CEquipment::RebuildPockets (thiscall, ret)
-            uintptr_t setWeaponSet{ 0 };           // CEquipment::SetWeaponSet (thiscall, ret 4)
-            uintptr_t updateEmblems{ 0 };          // CEquipment::UpdateEmblems (thiscall, ret)
-            uintptr_t setEyeMouth{ 0 };            // CCharacterRenderEntry::SetEyeMouth (thiscall, ret 8)
-            uintptr_t getDefaultBodyMesh{ 0 };     // CCharacterRenderEntry::GetDefaultBodyMesh (thiscall, ret 4)
-            uintptr_t getRightHandItemDBDesc{ 0 }; // CCharacter::GetRightHandItemDBDesc (thiscall, ret)
-            uintptr_t getLeftHandItemDBDesc{ 0 };  // CCharacter::GetLeftHandItemDBDesc (thiscall, ret)
-            uintptr_t setEyeColor{ 0 };            // CCharacterRenderEntry::SetEyeColor (thiscall, ret 4)
-            uintptr_t setSkinColor{ 0 };           // CCharacterRenderEntry::SetSkinColor (thiscall, ret 4)
-            uintptr_t setScale{ 0 };               // CCharacterRenderEntry::SetScale (thiscall, ret 10)
-            uintptr_t moveRun{ 0 };                // CAction::MoveRun (thiscall, ret 14)
-            uintptr_t moveWalk{ 0 };               // CAction::MoveWalk (thiscall, ret 14)
+            uintptr_t rebuildActor{ 0 };           // CCharacter::RebuildActor           (x64 FUN_1801c8872)
+            uintptr_t getMotionPath{ 0 };          // GetMotionPath                     (x64 FUN_180207a17)
+            uintptr_t getStandingMotion{ 0 };      // CAction::GetStandingMotionName    (x64 FUN_180207f48)
+            uintptr_t prepareDefaultMotion{ 0 };   // CAction::PrepareDefaultMotion     (x64 FUN_180207a6a)
+            uintptr_t getItemMeshName{ 0 };        // GetItemMeshName                   (x64 FUN_1802137aa)
+            uintptr_t detachAllPockets{ 0 };       // CEquipment::DetachAllPockets      (x64 FUN_180218d06)
+            uintptr_t updateWeaponSlots{ 0 };      // CEquipment::UpdateWeaponSlots     (x64 FUN_180212958)
+            uintptr_t rebuildPockets{ 0 };         // CEquipment::RebuildPockets        (x64 FUN_180218c76)
+            uintptr_t setWeaponSet{ 0 };           // CEquipment::SetWeaponSet          (x64 FUN_1802134b0)
+            uintptr_t updateEmblems{ 0 };          // CEquipment::UpdateEmblems         (x64 FUN_18021173a)
+            // 700.2: CAppearance_Human's appearance refresh (vtable slot 3, FUN_180250ce0) - the
+            // 606.1 CCharacterRenderEntry::SetEyeMouth was inlined into it (the eye/mouth type
+            // stores sit at +0x52/+0x53 inside it). The hook overrides them after it runs.
+            uintptr_t setEyeMouth{ 0 };            // CAppearance_Human refresh (x64 FUN_180250ce0)
+            uintptr_t getDefaultBodyMesh{ 0 };     // CAppearance_Human::GetDefaultBodyMesh (x64 FUN_1803b4428)
+            uintptr_t getRightHandItemDBDesc{ 0 }; // CCharacter::GetRightHandItemDBDesc (x64 FUN_1801bfa8e)
+            uintptr_t getLeftHandItemDBDesc{ 0 };  // CCharacter::GetLeftHandItemDBDesc  (x64 FUN_1801bf67c)
+            uintptr_t setEyeColor{ 0 };            // CAppearance_Human::SetEyeColor     (x64 FUN_1802507ae)
+            uintptr_t setSkinColor{ 0 };           // CAppearance_Human::SetSkinColor    (x64 FUN_1802508bc)
+            uintptr_t setScale{ 0 };               // CAppearance_Human::SetScale        (x64 FUN_180251384)
+            uintptr_t moveRun{ 0 };                // CAction::MoveRun                   (x64 FUN_180230b7e)
+            uintptr_t moveWalk{ 0 };               // CAction::MoveWalk                  (x64 FUN_180231390)
         };
 
         PleioneFns g_pleioneFns{};
-
-        // SetEyeColor and SetSkinColor share an identical body except for the pushed property
-        // name ("e" vs "skin") and the final field store ([esi+0x34] vs [esi+0x35] in 605; the
-        // render-entry fields moved 0x40/0x41 -> 0x34/0x35). Scan their unique tails and walk
-        // backward to the EH prolog ("6A <frame> B8 .. E8 .. 8B D9|8B F1").
-        uintptr_t findColorSetterPrologue(uintptr_t tailAddr) {
-            if (tailAddr < 0x140) return 0;
-            const auto* base = reinterpret_cast<const uint8_t*>(tailAddr);
-            // "6A <frame> B8 <handler> E8 <__EH_prolog3> 8B D9|8B F1" (the frame size and the
-            // this-register vary between builds: 6A 08 / 8B D9 in 604, 6A 04 / 8B F1 in 605).
-            for (int back = 0x40; back <= 0x140; ++back) {
-                const uint8_t* p = base - back;
-                if (p[0] == 0x6A && p[2] == 0xB8 &&
-                    p[7] == 0xE8 && p[12] == 0x8B && (p[13] == 0xD9 || p[13] == 0xF1)) {
-                    return tailAddr - static_cast<uintptr_t>(back);
-                }
-            }
-            return 0;
-        }
 
         void resolvePleioneFns() {
             if (g_pleioneFns.resolved) return;
@@ -108,74 +98,80 @@ namespace kanan {
 
             auto opt = [](std::optional<uintptr_t> v) -> uintptr_t { return v ? *v : 0; };
 
-            g_pleioneFns.rebuildActor           = opt(scan("Pleione.dll", "6A ? B8 ? ? ? ? E8 ? ? ? ? 8B F1 83 BE ? ? ? ? 00 0F 84 ? ? ? ? 8B 8E ? ? ? ?"));
-            g_pleioneFns.getMotionPath          = opt(scan("Pleione.dll", "55 8B EC 51 FF 75 18 8B 4D 0C FF 75 14 83 65 ? 00 FF 75 10 E8 ? ? ? ? 8B 4D 0C 48 F7 D8 1A C0 FE C0"));
-            if (!g_pleioneFns.getMotionPath)
-                g_pleioneFns.getMotionPath      = opt(scan("Pleione.dll", "55 8B EC 51 8B 4D 0C 83 65 FC 00 E8"));
-            g_pleioneFns.getStandingMotion      = opt(scan("Pleione.dll", "6A ? B8 ? ? ? ? E8 ? ? ? ? 8B F9 33 DB 8D 4D ? 89 5D ? FF 15 ? ? ? ? 8B 47 ? 8B 88 ? ? ? ?"));
-            if (!g_pleioneFns.getStandingMotion)
-                g_pleioneFns.getStandingMotion  = opt(scan("Pleione.dll", "6A 10 B8 ? ? ? ? E8 ? ? ? ? 8B F1 33 FF 89 7D EC 8B 4E 40 FF 15"));
-            // The vtable slot after FF 90 moved between builds (0x94 in 605.0, 0x80 in 606.1): wildcarded.
-            g_pleioneFns.prepareDefaultMotion   = opt(scan("Pleione.dll", "6A ? B8 ? ? ? ? E8 ? ? ? ? 8B F1 E8 ? ? ? ? 84 C0 0F 84 ? ? ? ? 8B 06 8B CE FF 90 ? ? ? ? 83 F8 15"));
-            g_pleioneFns.getItemMeshName        = opt(scan("Pleione.dll", "6A ? B8 ? ? ? ? E8 ? ? ? ? 83 65 ? 00 8B 35 ? ? ? ? 8D 4D ? FF D6 FF 75 ? 8B 0D ? ? ? ?"));
-            g_pleioneFns.detachAllPockets       = opt(scan("Pleione.dll", "56 57 8B F9 33 F6 56 8B CF E8 ? ? ? ? 46 83 FE 11 72 F2"));
-            g_pleioneFns.updateWeaponSlots      = opt(scan("Pleione.dll", "6A ? B8 ? ? ? ? E8 ? ? ? ? 8B F1 89 75 ? 8B 46 04"));
-            if (!g_pleioneFns.updateWeaponSlots)
-                g_pleioneFns.updateWeaponSlots  = opt(scan("Pleione.dll", "6A 2C B8 ? ? ? ? E8 ? ? ? ? 8B F1 89 75 E8 8B 46 04"));
-            g_pleioneFns.rebuildPockets         = opt(scan("Pleione.dll", "6A ? B8 ? ? ? ? E8 ? ? ? ? 8B D9 8B 35 ? ? ? ? 33 FF 51 8B"));
-            g_pleioneFns.setWeaponSet           = opt(scan("Pleione.dll", "6A ? B8 ? ? ? ? E8 ? ? ? ? 8B F1 0F B6 45 08 39 86 ? ? ? ?"));
-            g_pleioneFns.updateEmblems          = opt(scan("Pleione.dll", "6A ? B8 ? ? ? ? E8 ? ? ? ? 8B F1 68 8C 00 00 00"));
-            if (!g_pleioneFns.updateEmblems)
-                g_pleioneFns.updateEmblems      = opt(scan("Pleione.dll", "6A 1C B8 ? ? ? ? E8 ? ? ? ? 8B F1 68 8C 00 00 00"));
-            g_pleioneFns.setEyeMouth            = opt(scan("Pleione.dll", "8A 44 24 04 88 41 36 8A 44 24 08 6A 00 88 41 37"));
-            g_pleioneFns.getDefaultBodyMesh     = opt(scan("Pleione.dll", "6A ? B8 ? ? ? ? E8 ? ? ? ? 8B F9 8B 47 04 8B 88 ? ? ? ? 83"));
-            g_pleioneFns.getRightHandItemDBDesc = opt(scan("Pleione.dll", "56 8B F1 8B 8E ? ? ? ? 6A 53 FF 15 ? ? ? ? 84 C0 74 04 33 C0 5E C3 57 68 BA"));
-            g_pleioneFns.getLeftHandItemDBDesc  = opt(scan("Pleione.dll", "56 8B F1 8B 8E ? ? ? ? 6A 53 FF 15 ? ? ? ? 84 C0 74 04 33 C0 5E C3 68 BA 00"));
-            if (auto tail = scan("Pleione.dll", "8D 4D 08 FF 15 ? ? ? ? 88 5E 34 E8 ? ? ? ? C2 04 00")) {
-                g_pleioneFns.setEyeColor = findColorSetterPrologue(*tail);
-            }
-            if (auto tail = scan("Pleione.dll", "8D 4D 08 FF 15 ? ? ? ? 88 5E 35 E8 ? ? ? ? C2 04 00")) {
-                g_pleioneFns.setSkinColor = findColorSetterPrologue(*tail);
-            }
-            g_pleioneFns.setScale               = opt(scan("Pleione.dll", "6A ? B8 ? ? ? ? E8 ? ? ? ? 8B D9 89 5D ? E8 ? ? ? ? 8B C8 E8 ? ? ? ?"));
-            g_pleioneFns.moveRun                = opt(scan("Pleione.dll", "6A ? B8 ? ? ? ? E8 ? ? ? ? 8B F1 E8 ? ? ? ? 84 C0 0F 84 ? ? ? ? 8D 4D ? FF 15 ? ? ? ? 8B 3D ? ? ? ?"));
-            g_pleioneFns.moveWalk               = opt(scan("Pleione.dll", "6A ? B8 ? ? ? ? E8 ? ? ? ? 8B F1 33 FF 89 7D ? E8 ? ? ? ? 84 C0"));
+            // 700.2 x64 patterns: every 606.1 x86 pattern hits nothing in the x64 DLL. The
+            // "55 41 57 41 56 ..."/"56 48 83 EC .." heads are the MSVC x64 prologues; RIP-relative
+            // disps and rel32 call/jcc targets are wildcarded.
+            g_pleioneFns.rebuildActor           = opt(scan("Pleione.dll", "55 41 57 41 56 41 55 41 54 56 57 53 48 81 EC 98 00 00 00 48 8D AC 24 80 00 00 00 0F 29 7D 00 0F 29 75 F0 48 C7 45 E8 FE FF FF FF 48 83 B9 C8 02 00 00 00 0F 84 ? ? ? ?"));
+            // getMotionPath: 700.2 has two identical-looking 5-arg wrappers. This is the
+            // pass-through one (the 606.1 FUN_6393ffc8 analogue); the this-based twin with more
+            // callers is FUN_180209650 (pattern 41 56 56 57 55 53 48 83 EC 30 44 89 CE 44 89 C7
+            // 48 89 D3 40 8A AC 24 80 00 00 00 4C 8B 71 48). Hook that too if the disguise stops
+            // taking effect on motion lookups.
+            g_pleioneFns.getMotionPath          = opt(scan("Pleione.dll", "41 56 56 57 55 53 48 83 EC 30 44 89 CE 44 89 C7 48 89 D3 49 89 CE 40 8A AC 24 80 00 00 00"));
+            g_pleioneFns.getStandingMotion      = opt(scan("Pleione.dll", "55 56 57 53 48 83 EC 78 48 8D 6C 24 70 48 C7 45 00 FE FF FF FF 48 89 D6 48 89 CF 48 8D 4D F0"));
+            g_pleioneFns.prepareDefaultMotion   = opt(scan("Pleione.dll", "55 41 56 56 57 53 48 83 EC 50 48 8D 6C 24 50 48 C7 45 F8 FE FF FF FF 44 89 C3 89 D7 48 89 CE E8 ? ? ? ? 84 C0 0F 84 ? ? ? ?"));
+            g_pleioneFns.getItemMeshName        = opt(scan("Pleione.dll", "55 41 57 41 56 56 57 53 48 83 EC 48 48 8D 6C 24 40 48 C7 45 00 FE FF FF FF 44 89 C3 48 89 D7 48 89 CE 48 8D 4D E8 FF 15 ? ? ? ?"));
+            g_pleioneFns.detachAllPockets       = opt(scan("Pleione.dll", "56 57 48 83 EC 28 48 89 CE 31 FF 48 89 F1 89 FA E8 ? ? ? ? FF C7 83 FF 11 75 ?"));
+            g_pleioneFns.updateWeaponSlots      = opt(scan("Pleione.dll", "55 41 57 41 56 41 55 41 54 56 57 53 48 83 EC 68 48 8D 6C 24 60 48 C7 45 00 FE FF FF FF 89 D7 48 89 CE 48 8B 41 08 48 8B 88 E0 00 00 00"));
+            g_pleioneFns.rebuildPockets         = opt(scan("Pleione.dll", "55 41 57 41 56 56 57 53 48 83 EC 48 48 8D 6C 24 40 48 C7 45 00 FE FF FF FF 48 89 CE 31 FF 4C 8B 3D ? ? ? ? 48 8D 5D F8"));
+            g_pleioneFns.setWeaponSet           = opt(scan("Pleione.dll", "55 41 57 41 56 41 55 41 54 56 57 53 48 83 EC 78 48 8D 6C 24 70 48 C7 45 00 FE FF FF FF 0F B6 C2 39 81 80 07 00 00 0F 84 ? ? ? ?"));
+            g_pleioneFns.updateEmblems          = opt(scan("Pleione.dll", "55 41 57 41 56 41 55 41 54 56 57 53 48 83 EC 38 48 8D 6C 24 30 48 C7 45 00 FE FF FF FF 48 89 CB FF 15 ? ? ? ? 48 89 C1"));
+            g_pleioneFns.setEyeMouth            = opt(scan("Pleione.dll", "56 53 48 83 EC 28 48 89 CE E8 ? ? ? ? 48 8B 88 A8 00 00 00 FF 15 ? ? ? ? 48 89 F1"));
+            g_pleioneFns.getDefaultBodyMesh     = opt(scan("Pleione.dll", "55 56 57 53 48 83 EC 38 48 8D 6C 24 30 48 C7 45 00 FE FF FF FF 48 89 D3 48 89 CE 48 8B 41 08"));
+            g_pleioneFns.getRightHandItemDBDesc = opt(scan("Pleione.dll", "56 57 48 83 EC 28 48 89 CE 48 8B 89 E0 00 00 00 BA 53 00 00 00 FF 15 ? ? ? ? 84 C0"));
+            g_pleioneFns.getLeftHandItemDBDesc  = opt(scan("Pleione.dll", "56 48 83 EC 20 48 89 CE 48 8B 89 E0 00 00 00 BA 53 00 00 00 FF 15 ? ? ? ? 84 C0"));
+            // SetEyeColor / SetSkinColor are byte-identical except for the pushed property name
+            // ("e" vs "skin") and the final store (88 5E 50 vs 88 5E 51); the full 190-byte body
+            // makes each pattern unique and lands on the function start. (The x86 EH-prolog
+            // back-walk of findColorSetterPrologue has no x64 equivalent and was removed.)
+            g_pleioneFns.setEyeColor            = opt(scan("Pleione.dll", "55 56 57 53 48 83 EC 38 48 8D 6C 24 30 48 C7 45 00 FE FF FF FF 89 D3 48 89 CE E8 ? ? ? ? 48 89 C1 E8 ? ? ? ? 84 C0 0F 84 ? ? ? ? 48 8D 7D F8 48 89 F9 FF 15 ? ? ? ? 48 89 F9 BA 01 00 00 00 FF 15 ? ? ? ? 0F B6 D3 48 8D 4D F8 FF 15 ? ? ? ? 48 8D 4D F8 FF 15 ? ? ? ? 89 C7 48 8D 15 ? ? ? ? 48 8D 4D F0 FF 15 ? ? ? ? 48 89 F1 E8 ? ? ? ? 48 89 C1 E8 ? ? ? ? 48 89 C1 FF 15 ? ? ? ? 4C 8B 08 48 8D 55 F0 48 89 C1 41 89 F8 41 FF 91 68 01 00 00 48 8D 4D F0 FF 15 ? ? ? ? 48 8D 4D F8 FF 15 ? ? ? ? 88 5E 50 48 83 C4 38 5B 5F"));
+            g_pleioneFns.setSkinColor           = opt(scan("Pleione.dll", "55 56 57 53 48 83 EC 38 48 8D 6C 24 30 48 C7 45 00 FE FF FF FF 89 D3 48 89 CE E8 ? ? ? ? 48 89 C1 E8 ? ? ? ? 84 C0 0F 84 ? ? ? ? 48 8D 7D F8 48 89 F9 FF 15 ? ? ? ? 48 89 F9 BA 01 00 00 00 FF 15 ? ? ? ? 0F B6 D3 48 8D 4D F8 FF 15 ? ? ? ? 48 8D 4D F8 FF 15 ? ? ? ? 89 C7 48 8D 15 ? ? ? ? 48 8D 4D F0 FF 15 ? ? ? ? 48 89 F1 E8 ? ? ? ? 48 89 C1 E8 ? ? ? ? 48 89 C1 FF 15 ? ? ? ? 4C 8B 08 48 8D 55 F0 48 89 C1 41 89 F8 41 FF 91 68 01 00 00 48 8D 4D F0 FF 15 ? ? ? ? 48 8D 4D F8 FF 15 ? ? ? ? 88 5E 51 48 83 C4 38 5B 5F"));
+            g_pleioneFns.setScale               = opt(scan("Pleione.dll", "55 56 57 53 48 81 EC E8 00 00 00 48 8D AC 24 80 00 00 00 44 0F 29 7D 50 44 0F 29 75 40"));
+            g_pleioneFns.moveRun                = opt(scan("Pleione.dll", "55 56 57 53 48 81 EC F8 00 00 00 48 8D AC 24 80 00 00 00 44 0F 29 5D 60 44 0F 29 55 50 44 0F 29 4D 40 44 0F 29 45 30 0F 29 7D 20 0F 29 75 10 48 C7 45 08 FE FF FF FF 44 89 CB 0F 28 F2 0F 28 F9 48 89 CE E8 ? ? ? ? 84 C0 0F 84 ? ? ? ? 0F 57 C0 48 8D 7D D0 0F 29 07 48 89 F1 FF 15 ? ? ? ? 4C 8B 06 34 01 0F B6 C0 C1 E0 05 48 89 F1 48 89 FA 41 FF 54 00 18 0F 28 C6 F3 0F 5C 47 08"));
+            g_pleioneFns.moveWalk               = opt(scan("Pleione.dll", "55 56 57 53 48 81 EC F8 00 00 00 48 8D AC 24 80 00 00 00 44 0F 29 5D 60 44 0F 29 55 50 44 0F 29 4D 40 44 0F 29 45 30 0F 29 7D 20 0F 29 75 10 48 C7 45 08 FE FF FF FF 44 89 CB 0F 28 F2 0F 28 F9 48 89 CE E8 ? ? ? ? 84 C0 0F 84 ? ? ? ? 0F 57 C0 48 8D 7D D0 0F 29 07 48 89 F1 FF 15 ? ? ? ? 4C 8B 06 34 01 0F B6 C0 C1 E0 05 48 89 F1 48 89 FA 41 FF 54 00 18 44 0F 28 C6 F3 44 0F 5C 47 08"));
         }
 
-        // Verified Pleione.dll CEquipment layout (FUN_638eb050, FUN_638eb35f, FUN_638e59ae, FUN_638ea705):
-        constexpr uintptr_t kEquipPrimaryBaseOff = 0x08;  // 17 slots (0..16), stride 0x2C
-        constexpr uintptr_t kEquipBackupBaseOff  = 0x2F4; // 17 backup slots (0..16), stride 0x2C
-        constexpr uintptr_t kEquipWeaponSetOff   = 0x5E0; // uint32_t active weapon set (0 or 1)
-        constexpr size_t    kEquipSlotStride     = 0x2C;
-        constexpr size_t    kEquipSlotCount      = 17;    // slots 0..16 (0x11)
+        // Verified Pleione.dll CEquipment layout (700.2 x64: CEquipment ctor FUN_180210494, object
+        // size 0x820): 17 slots stride 0x38 from +0x10, 17 backup slots from +0x3C8, active weapon
+        // set at +0x780. In-slot POD field offsets (0x00..0x20) are unchanged (a CMetaData
+        // sub-object now sits at slot+0x28, which is why the stride grew).
+        constexpr uintptr_t kEquipPrimaryBaseOff = 0x10;  // 17 slots (0..16), stride 0x38 (was 0x08 / 0x2C)
+        constexpr uintptr_t kEquipBackupBaseOff  = 0x3C8; // 17 backup slots (0..16), stride 0x38 (was 0x2F4)
+        constexpr uintptr_t kEquipWeaponSetOff   = 0x780; // uint32_t active weapon set (0 or 1; was 0x5E0)
+        constexpr size_t    kEquipSlotStride     = 0x38;  // (was 0x2C)
+        constexpr size_t    kEquipSlotCount      = 17;    // slots 0..16 (0x11), unchanged
 
-        // Verified core::IParameterBase2 offsets (disassembled from Standard.dll exports):
-        constexpr uintptr_t kParamNameOff         = 0x14;  // esl::CStringT<wchar_t>
-        constexpr uintptr_t kParamTypeOff         = 0x38;  // uint32_t race ID
-        constexpr uintptr_t kParamSkinColorOff    = 0x44;  // uint8_t
-        constexpr uintptr_t kParamEyeTypeOff      = 0x4C;  // uint8_t
-        constexpr uintptr_t kParamEyeColorOff     = 0x54;  // uint8_t
-        constexpr uintptr_t kParamMouthTypeOff    = 0x5C;  // uint8_t
-        constexpr uintptr_t kParamScaleHeightOff  = 0x7C;  // float
-        constexpr uintptr_t kParamScaleFatnessOff = 0x88;  // float
-        constexpr uintptr_t kParamScaleUpperOff   = 0x94;  // float
-        constexpr uintptr_t kParamScaleLowerOff   = 0xA0;  // float
-        constexpr uintptr_t kParamWeaponSetOff    = 0xE4;  // uint8_t
-        constexpr uintptr_t kParamAgeOff          = 0x1FC; // uint16_t
+        // Verified core::IParameterBase2 offsets (700.2 Standard.dll exported getters, e.g.
+        // GetName 0x18003ea1c, GetType 0x18003eccc, GetSkinColor 0x18003eb56, GetEyeType 0x18003defc,
+        // GetEyeColor 0x18003def4, GetMouthType 0x18003ea14, GetScaleHeight/Fatness/Upper/Lower
+        // 0x18003eb38/2e/4c/42, GetWeaponSet 0x18003ed00, GetAge 0x18003dcd2):
+        constexpr uintptr_t kParamNameOff         = 0x28;  // esl::CStringT<wchar_t> (was 0x14)
+        constexpr uintptr_t kParamTypeOff         = 0x70;  // uint32_t race ID (was 0x38)
+        constexpr uintptr_t kParamSkinColorOff    = 0x80;  // uint8_t (was 0x44)
+        constexpr uintptr_t kParamEyeTypeOff      = 0x90;  // uint8_t (was 0x4C)
+        constexpr uintptr_t kParamEyeColorOff     = 0xA0;  // uint8_t (was 0x54)
+        constexpr uintptr_t kParamMouthTypeOff    = 0xB0;  // uint8_t (was 0x5C)
+        constexpr uintptr_t kParamScaleHeightOff  = 0xE0;  // float (was 0x7C)
+        constexpr uintptr_t kParamScaleFatnessOff = 0xF0;  // float (was 0x88)
+        constexpr uintptr_t kParamScaleUpperOff   = 0x100; // float (was 0x94)
+        constexpr uintptr_t kParamScaleLowerOff   = 0x110; // float (was 0xA0)
+        constexpr uintptr_t kParamWeaponSetOff    = 0x170; // uint8_t (was 0xE4)
+        constexpr uintptr_t kParamAgeOff          = 0x300; // uint16_t (was 0x1FC)
 
-        // Verified core::IItem offsets:
-        constexpr uintptr_t kItemDbClassIdOff     = 0x0C;  // uint32_t
-        constexpr uintptr_t kItemColorOff         = 0x10;  // uint32_t[3]
+        // Verified core::IItem offsets (700.2 Standard.dll: GetDBClassId 0x1801f9c66, GetColor 0x1801f9b9c):
+        constexpr uintptr_t kItemDbClassIdOff     = 0x14;  // uint32_t (was 0x0C)
+        constexpr uintptr_t kItemColorOff         = 0x18;  // uint32_t[3] (was 0x10)
 
-        using GetPtrFn            = void*(__thiscall*)(void* obj);
-        using FindItemInstanceFn  = void*(__thiscall*)(void* inv, uint32_t pocket, uint32_t x, uint32_t y);
-        using GetItemDescFn       = void*(__thiscall*)(void* descMgr, uint32_t itemClassId);
-        using StringContentFn     = const wchar_t*(__thiscall*)(const void* str);
-        using ParamU16Fn          = uint16_t(__thiscall*)(void* param);
-        using CharFloatFn         = float(__thiscall*)(void* character);
-        using VoidThisFn          = void(__thiscall*)(void* obj);
-        using U32ThisFn           = void(__thiscall*)(void* obj, uint32_t arg);
-        using PrepareMotionFn     = void(__thiscall*)(void* action, uint32_t blendMs, char flag);
+        // x64: every member is __fastcall (rcx = this, then rdx, r8, r9).
+        using GetPtrFn            = void*(*)(void* obj);
+        using FindItemInstanceFn  = void*(*)(void* inv, uint32_t pocket, uint32_t x, uint32_t y);
+        using GetItemDescFn       = void*(*)(void* descMgr, uint32_t itemClassId);
+        using StringContentFn     = const wchar_t*(*)(const void* str);
+        using ParamU16Fn          = uint16_t(*)(void* param);
+        using CharFloatFn         = float(*)(void* character);
+        using VoidThisFn          = void(*)(void* obj);
+        using U32ThisFn           = void(*)(void* obj, uint32_t arg);
+        using PrepareMotionFn     = void(*)(void* action, uint32_t blendMs, char flag);
 
         struct GameExports {
             bool resolved{ false };
@@ -189,6 +185,10 @@ namespace kanan {
 
         static GameExports g_exp{};
 
+        // 700.2 exports (x64 manglings: QAE->QEAA, QBEPAV->QEBAPEAV, QBEG->QBEAG, PBUS->PEBUS,
+        // QBEM->QBEAM, QBEPB_W->QEBAPEB_W). GetAppearanceAge@IParameterBase2 no longer exists; the
+        // chain falls back to GetAge@IParameterBase2 (raw age), then GetAppearanceAge@IParameter
+        // (clamps to 0x19). GetItemDescription ignores its `this`.
         void resolveExports() {
             if (g_exp.resolved) return;
             g_exp.resolved = true;
@@ -198,26 +198,26 @@ namespace kanan {
 
             if (standard != nullptr) {
                 g_exp.findItemInstance = (FindItemInstanceFn)GetProcAddress(
-                    standard, "?FindItemInstance@IInventory@core@@QBEPAVIItem@2@KKK@Z");
+                    standard, "?FindItemInstance@IInventory@core@@QEBAPEAVIItem@2@KKK@Z");
                 g_exp.getItemDescription = (GetItemDescFn)GetProcAddress(
-                    standard, "?GetItemDescription@CItemDescription@core@@QAEPBUSItemDBDesc@@K@Z");
+                    standard, "?GetItemDescription@CItemDescription@core@@QEAAPEBUSItemDBDesc@@K@Z");
                 g_exp.getAppearanceAge = (ParamU16Fn)GetProcAddress(
-                    standard, "?GetAppearanceAge@IParameterBase2@core@@QBEGXZ");
+                    standard, "?GetAppearanceAge@IParameterBase2@core@@QEBAGXZ");
                 if (!g_exp.getAppearanceAge)
                     g_exp.getAppearanceAge = (ParamU16Fn)GetProcAddress(
-                        standard, "?GetAge@IParameterBase2@core@@QBEGXZ");
+                        standard, "?GetAge@IParameterBase2@core@@QEBAGXZ");
                 if (!g_exp.getAppearanceAge)
                     g_exp.getAppearanceAge = (ParamU16Fn)GetProcAddress(
-                        standard, "?GetAppearanceAge@IParameter@core@@QBEGXZ");
+                        standard, "?GetAppearanceAge@IParameter@core@@QEBAGXZ");
                 g_exp.getWalkSpeed = (CharFloatFn)GetProcAddress(
-                    standard, "?GetWalkSpeed@ICharacter@core@@QBEMXZ");
+                    standard, "?GetWalkSpeed@ICharacter@core@@QEBAMXZ");
                 g_exp.getRunSpeed = (CharFloatFn)GetProcAddress(
-                    standard, "?GetRunSpeed@ICharacter@core@@QBEMXZ");
+                    standard, "?GetRunSpeed@ICharacter@core@@QEBAMXZ");
             }
 
             if (esl != nullptr) {
                 g_exp.stringContent = (StringContentFn)GetProcAddress(
-                    esl, "?GetSafeContent@?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@QBEPB_WXZ");
+                    esl, "?GetSafeContent@?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@QEBAPEB_WXZ");
             }
         }
 
@@ -283,8 +283,12 @@ namespace kanan {
             }
         }
 
+        // x64 user-mode pointers live up to 0x7FFFFFFFFFFF (the old x86 0x7FFF0000 cap would
+        // reject every heap/DLL address in the 64-bit client).
+        constexpr uintptr_t kUserModeMaxAddress = 0x00007FFFFFFFFFFF;
+
         bool isReadablePtr(uintptr_t addr, size_t len) {
-            if (addr < 0x10000 || addr > 0x7FFF0000) return false;
+            if (addr < 0x10000 || addr > kUserModeMaxAddress) return false;
             MEMORY_BASIC_INFORMATION mbi{};
             if (VirtualQuery((LPCVOID)addr, &mbi, sizeof(mbi)) == 0) return false;
             if (mbi.State != MEM_COMMIT) return false;
@@ -295,7 +299,7 @@ namespace kanan {
         }
 
         bool isWritablePtr(uintptr_t addr, size_t len) {
-            if (addr < 0x10000 || addr > 0x7FFF0000) return false;
+            if (addr < 0x10000 || addr > kUserModeMaxAddress) return false;
             MEMORY_BASIC_INFORMATION mbi{};
             if (VirtualQuery((LPCVOID)addr, &mbi, sizeof(mbi)) == 0) return false;
             if (mbi.State != MEM_COMMIT) return false;
@@ -426,8 +430,8 @@ namespace kanan {
                 auto vtable = *(uintptr_t**)character;
                 if (vtable == nullptr) return false;
 
-                auto getParam = (GetPtrFn)vtable[kCharGetParamSlot / 4];
-                auto getInv = (GetPtrFn)vtable[kCharGetInvSlot / 4];
+                auto getParam = (GetPtrFn)vtable[kCharGetParamSlot / sizeof(void*)];
+                auto getInv = (GetPtrFn)vtable[kCharGetInvSlot / sizeof(void*)];
                 if (getParam == nullptr) return false;
 
                 auto param = (uintptr_t)getParam(character);
@@ -638,7 +642,7 @@ namespace kanan {
                 if (renderEntry == nullptr) return;
                 auto vtable = *(uintptr_t**)renderEntry;
                 if (vtable == nullptr) return;
-                // vtable[3] (+0x0C) = FUN_6393849a: skin color, eye color, eye/mouth type, body scales
+                // vtable[3] (+0x18 in x64) = FUN_180250ce0: skin color, eye color, eye/mouth type, body scales
                 auto refreshAll = (VoidThisFn)vtable[3];
                 if (refreshAll != nullptr) refreshAll(renderEntry);
             }
@@ -651,7 +655,7 @@ namespace kanan {
                 if (renderEntry == nullptr) return;
                 auto vtable = *(uintptr_t**)renderEntry;
                 if (vtable == nullptr) return;
-                // vtable[18] (+0x48) = FUN_6393612b: weapon/handtool pose refresh
+                // vtable[18] (+0x90 in x64) = FUN_180253b62: weapon/handtool pose refresh
                 auto refreshWeapons = (VoidThisFn)vtable[18];
                 if (refreshWeapons != nullptr) refreshWeapons(renderEntry);
             }
@@ -672,7 +676,7 @@ namespace kanan {
         bool getParamAndAppearanceUnsafe(uintptr_t character, uintptr_t& outParam, uintptr_t& outAppearance) {
             __try {
                 auto vtable = *(uintptr_t**)character;
-                auto getParam = (GetPtrFn)vtable[kCharGetParamSlot / 4];
+                auto getParam = (GetPtrFn)vtable[kCharGetParamSlot / sizeof(void*)];
                 outParam = getParam ? (uintptr_t)getParam((void*)character) : 0;
                 outAppearance = *(uintptr_t*)(character + kCharAppearanceOff);
                 return true;
@@ -755,7 +759,7 @@ namespace kanan {
             return equip ? *(uintptr_t*)((uintptr_t)equip + kEquipOwnerCharOff) : 0;
         }
 
-        // Temporarily swaps IParameterBase2::type (param + 0x38) strictly for the duration of a
+        // Temporarily swaps IParameterBase2::type (param + 0x70) strictly for the duration of a
         // Pleione visual/animation lookup. Naturally re-entrant (inner swap is a no-op when
         // already swapped) and exception-safe via RAII; never sets parameter dirty flags.
         struct ScopedVisualRaceSwap {
@@ -795,8 +799,8 @@ namespace kanan {
         };
 
         // CAction::MoveRun and MoveWalk drive client world movement via .ani root motion,
-        // passing playSpeed = (1000.0 / *(float*)(action + 0xA0)) / buffDivisor to CAnimator.
-        // Multiplying action+0xA0 by (disguisedSpeed / realSpeed) for the duration of MoveRun /
+        // passing playSpeed = (1000.0 / *(float*)(action + 0xD4)) / buffDivisor to CAnimator.
+        // Multiplying action+0xD4 by (disguisedSpeed / realSpeed) for the duration of MoveRun /
         // MoveWalk cancels the disguised .ani's baked stride velocity so world speed stays
         // exactly the real character's speed (and pet riding overwrites local_2c with the pet's
         // scale so mounted movement is unaffected).
@@ -829,19 +833,22 @@ namespace kanan {
             ScopedActionScaleRatio& operator=(const ScopedActionScaleRatio&) = delete;
         };
 
-        using SetScaleFn           = void(__thiscall*)(void* renderEntry, float h, float fat, float up, float lo);
-        using GetMotionPathFn      = void*(__cdecl*)(void* outStr, void* character, uint32_t element, int index, void* extra);
-        using GetStandingMotionFn  = void*(__thiscall*)(void* action, void* outStr, char isBattle);
-        using GetItemMeshNameFn    = void*(__cdecl*)(void* outStr, void* character, uint32_t itemId);
-        using GetDefaultBodyMeshFn = void*(__thiscall*)(void* renderEntry, void* outStr);
-        using RebuildActorFn       = void*(__thiscall*)(void* character);
-        using SetByteFn            = void(__thiscall*)(void* renderEntry, uint8_t value);
-        using SetEyeMouthFn        = void(__thiscall*)(void* renderEntry, uint8_t eyeType, uint8_t mouthType);
-        using MoveActionFn         = uint32_t(__thiscall*)(void* action, float x, float z, char report, char force, char checkCollision);
-        using SetWeaponSetFn       = void(__thiscall*)(void* equip, uint8_t newSet);
-        using GetItemDBDescFn      = void*(__thiscall*)(void* character);
+        // x64 hook signatures: rcx = this, then rdx, r8, r9; floats go in xmm0.. independent of
+        // the integer register slots. (No dummy edx slots any more: they shifted the argument
+        // registers for functions that have integer args after `this`.)
+        using SetScaleFn           = void(__fastcall*)(void* renderEntry, float h, float fat, float up, float lo);
+        using GetMotionPathFn      = void*(__fastcall*)(void* outStr, void* character, uint32_t element, int index, void* extra);
+        using GetStandingMotionFn  = void*(__fastcall*)(void* action, void* outStr, char isBattle);
+        using GetItemMeshNameFn    = void*(__fastcall*)(void* outStr, void* character, uint32_t itemId);
+        using GetDefaultBodyMeshFn = void*(__fastcall*)(void* renderEntry, void* outStr);
+        using RebuildActorFn       = void*(__fastcall*)(void* character);
+        using SetByteFn            = void(__fastcall*)(void* renderEntry, uint8_t value);
+        using RefreshAppearanceFn  = void(__fastcall*)(void* renderEntry); // 700.2: appearance refresh (vtable slot 3)
+        using MoveActionFn         = uint32_t(__fastcall*)(void* action, float x, float z, char report, char force, char checkCollision);
+        using SetWeaponSetFn       = void(__fastcall*)(void* equip, uint8_t newSet);
+        using GetItemDBDescFn      = void*(__fastcall*)(void* character);
 
-        static void __fastcall hookSetScale(void* renderEntry, void* /*edx*/, float h, float fat, float up, float lo) {
+        static void __fastcall hookSetScale(void* renderEntry, float h, float fat, float up, float lo) {
             auto orig = (SetScaleFn)g_setScaleHook->getOriginal();
             if (isAppliedChar(ownerCharOfRenderEntry(renderEntry))) {
                 if (g_applied.hasScales) {
@@ -857,7 +864,7 @@ namespace kanan {
             orig(renderEntry, h, fat, up, lo);
         }
 
-        static void* __cdecl hookGetMotionPath(void* outStr, void* character, uint32_t element, int index, void* extra) {
+        static void* __fastcall hookGetMotionPath(void* outStr, void* character, uint32_t element, int index, void* extra) {
             auto orig = (GetMotionPathFn)g_getMotionPathHook->getOriginal();
             if (isAppliedChar((uintptr_t)character)) {
                 ScopedFlag inMotion(g_inVisualMotionLookup);
@@ -867,7 +874,7 @@ namespace kanan {
             return orig(outStr, character, element, index, extra);
         }
 
-        static void* __fastcall hookGetStandingMotion(void* action, void* /*edx*/, void* outStr, char isBattle) {
+        static void* __fastcall hookGetStandingMotion(void* action, void* outStr, char isBattle) {
             auto orig = (GetStandingMotionFn)g_getStandingMotionHook->getOriginal();
             if (isAppliedChar(ownerCharOfAction(action))) {
                 ScopedFlag inMotion(g_inVisualMotionLookup);
@@ -877,7 +884,7 @@ namespace kanan {
             return orig(action, outStr, isBattle);
         }
 
-        static void* __cdecl hookGetItemMeshName(void* outStr, void* character, uint32_t itemId) {
+        static void* __fastcall hookGetItemMeshName(void* outStr, void* character, uint32_t itemId) {
             auto orig = (GetItemMeshNameFn)g_getItemMeshNameHook->getOriginal();
             if (isAppliedChar((uintptr_t)character)) {
                 ScopedVisualRaceSwap swap(g_applied.paramPtr, g_applied.raceId, g_applied.hasRace);
@@ -886,7 +893,7 @@ namespace kanan {
             return orig(outStr, character, itemId);
         }
 
-        static void* __fastcall hookGetDefaultBodyMesh(void* renderEntry, void* /*edx*/, void* outStr) {
+        static void* __fastcall hookGetDefaultBodyMesh(void* renderEntry, void* outStr) {
             auto orig = (GetDefaultBodyMeshFn)g_getDefaultBodyMeshHook->getOriginal();
             if (isAppliedChar(ownerCharOfRenderEntry(renderEntry))) {
                 ScopedVisualRaceSwap swap(g_applied.paramPtr, g_applied.raceId, g_applied.hasRace);
@@ -895,7 +902,7 @@ namespace kanan {
             return orig(renderEntry, outStr);
         }
 
-        static void* __fastcall hookRebuildActor(void* character, void* /*edx*/) {
+        static void* __fastcall hookRebuildActor(void* character) {
             auto orig = (RebuildActorFn)g_rebuildActorHook->getOriginal();
             if (isAppliedChar((uintptr_t)character)) {
                 ScopedVisualRaceSwap swap(g_applied.paramPtr, g_applied.raceId, g_applied.hasRace);
@@ -909,7 +916,7 @@ namespace kanan {
             return orig(character);
         }
 
-        static void __fastcall hookSetSkinColor(void* renderEntry, void* /*edx*/, uint8_t skin) {
+        static void __fastcall hookSetSkinColor(void* renderEntry, uint8_t skin) {
             auto orig = (SetByteFn)g_setSkinColorHook->getOriginal();
             if (g_applied.hasSkin && isAppliedChar(ownerCharOfRenderEntry(renderEntry))) {
                 skin = g_applied.skinColor;
@@ -917,7 +924,7 @@ namespace kanan {
             orig(renderEntry, skin);
         }
 
-        static void __fastcall hookSetEyeColor(void* renderEntry, void* /*edx*/, uint8_t eyeColor) {
+        static void __fastcall hookSetEyeColor(void* renderEntry, uint8_t eyeColor) {
             auto orig = (SetByteFn)g_setEyeColorHook->getOriginal();
             if (g_applied.hasEyeColor && isAppliedChar(ownerCharOfRenderEntry(renderEntry))) {
                 eyeColor = g_applied.eyeColor;
@@ -925,13 +932,17 @@ namespace kanan {
             orig(renderEntry, eyeColor);
         }
 
-        static void __fastcall hookSetEyeMouth(void* renderEntry, void* /*edx*/, uint8_t eyeType, uint8_t mouthType) {
-            auto orig = (SetEyeMouthFn)g_setEyeMouthHook->getOriginal();
-            if (isAppliedChar(ownerCharOfRenderEntry(renderEntry))) {
-                if (g_applied.hasEyeType)   eyeType   = g_applied.eyeType;
-                if (g_applied.hasMouthType) mouthType = g_applied.mouthType;
+        // 700.2: CCharacterRenderEntry::SetEyeMouth was inlined into the CAppearance_Human
+        // appearance refresh (vtable slot 3, FUN_180250ce0), which takes the eye/mouth types from
+        // the character parameter and stores them at renderEntry+0x52/+0x53. g_pleioneFns.setEyeMouth
+        // is that refresh function; the disguise overrides the two bytes right after it runs.
+        static void __fastcall hookSetEyeMouth(void* renderEntry) {
+            auto orig = (RefreshAppearanceFn)g_setEyeMouthHook->getOriginal();
+            orig(renderEntry);
+            if (renderEntry != nullptr && isAppliedChar(ownerCharOfRenderEntry(renderEntry))) {
+                if (g_applied.hasEyeType)   *(uint8_t*)((uintptr_t)renderEntry + kRenderEntryEyeTypeOff)   = g_applied.eyeType;
+                if (g_applied.hasMouthType) *(uint8_t*)((uintptr_t)renderEntry + kRenderEntryMouthTypeOff) = g_applied.mouthType;
             }
-            orig(renderEntry, eyeType, mouthType);
         }
 
         static float computeDisguiseSpeedRatio(uintptr_t ch, CharFloatFn speedFn) {
@@ -948,7 +959,7 @@ namespace kanan {
             return 1.0f;
         }
 
-        static uint32_t __fastcall hookMoveRun(void* action, void* /*edx*/, float x, float z, char report, char force, char checkCollision) {
+        static uint32_t __fastcall hookMoveRun(void* action, float x, float z, char report, char force, char checkCollision) {
             auto orig = (MoveActionFn)g_moveRunHook->getOriginal();
             uintptr_t ch = ownerCharOfAction(action);
             if (g_applied.hasRace && isAppliedChar(ch)) {
@@ -959,7 +970,7 @@ namespace kanan {
             return orig(action, x, z, report, force, checkCollision);
         }
 
-        static uint32_t __fastcall hookMoveWalk(void* action, void* /*edx*/, float x, float z, char report, char force, char checkCollision) {
+        static uint32_t __fastcall hookMoveWalk(void* action, float x, float z, char report, char force, char checkCollision) {
             auto orig = (MoveActionFn)g_moveWalkHook->getOriginal();
             uintptr_t ch = ownerCharOfAction(action);
             if (g_applied.hasRace && isAppliedChar(ch)) {
@@ -972,7 +983,7 @@ namespace kanan {
 
         // Keep disguised race active during W weapon-set switches so FUN_638ea705 / FUN_638e78f4
         // apply Giant 1.3x weapon scaling and Giant 2H+shield behavior accurately across swaps.
-        static void __fastcall hookSetWeaponSet(void* equip, void* /*edx*/, uint8_t newSet) {
+        static void __fastcall hookSetWeaponSet(void* equip, uint8_t newSet) {
             auto orig = (SetWeaponSetFn)g_setWeaponSetHook->getOriginal();
             if (isAppliedChar(ownerCharOfEquip(equip))) {
                 ScopedVisualRaceSwap swap(g_applied.paramPtr, g_applied.raceId, g_applied.hasRace);
@@ -999,7 +1010,7 @@ namespace kanan {
         // instead of CEquipment. Only during visual motion/stance lookups (g_inVisualMotionLookup), resolve
         // from CEquipment's active weapon set so Set 1 & Set 2 stances/draw/walk/run match simulated gear
         // with zero gameplay or combat side effects.
-        static void* __fastcall hookGetRightHandItemDBDesc(void* character, void* /*edx*/) {
+        static void* __fastcall hookGetRightHandItemDBDesc(void* character) {
             auto orig = (GetItemDBDescFn)g_getRightHandItemDBDescHook->getOriginal();
             if (g_inVisualMotionLookup && isAppliedChar((uintptr_t)character) && g_exp.getItemDescription != nullptr) {
                 return lookupSimulatedEquipWeaponDBDesc((uintptr_t)character, false);
@@ -1007,7 +1018,7 @@ namespace kanan {
             return orig(character);
         }
 
-        static void* __fastcall hookGetLeftHandItemDBDesc(void* character, void* /*edx*/) {
+        static void* __fastcall hookGetLeftHandItemDBDesc(void* character) {
             auto orig = (GetItemDBDescFn)g_getLeftHandItemDBDescHook->getOriginal();
             if (g_inVisualMotionLookup && isAppliedChar((uintptr_t)character) && g_exp.getItemDescription != nullptr) {
                 return lookupSimulatedEquipWeaponDBDesc((uintptr_t)character, true);
@@ -1857,7 +1868,7 @@ namespace kanan {
                     orig.raceId, orig.primarySlots[6].itemClassId, orig.primarySlots[7].itemClassId);
             }
             else {
-                log("[MabiCharSim] Warning: CEquipment slot array not writable at %p+0x08", (void*)appearance);
+                log("[MabiCharSim] Warning: CEquipment slot array not writable at %p+0x10", (void*)appearance);
             }
             m_original = move(orig);
         }
@@ -1948,7 +1959,7 @@ namespace kanan {
                     nextSlots[slot].colors[2]      = kv.second.colors[2];
                     nextSlots[slot].attached       = 0;
 
-                    // Slot 8 (Robe): byte +0x0C (appearance + 0x174) is uncover (1 = hood down, 0 = hood up)
+                    // Slot 8 (Robe): slot byte +0x0C (extraParam) is uncover (1 = hood down, 0 = hood up)
                     if (slot == 8) {
                         nextSlots[slot].extraParam = (payload.hasHoodUp && payload.hoodUp) ? 0u : 1u;
                     }

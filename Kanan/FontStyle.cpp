@@ -32,13 +32,23 @@ namespace kanan {
         m_bitmapPatches{},
         m_style{ DEFAULT }
     {
-        // TrueType: skip the check that only allows it for some client languages.
-        auto isTrueTypeFound = addJumpRemoval(m_trueTypePatches, "Pleione.dll", "83 F8 01 75 ? 8B 44 24 04 33 C9 38 48 ?", 3);
+        // 700.2 x64 re-anchors (all verified: 1 hit each in the 700.2 DLLs). The patch sites and
+        // offsets are unchanged in shape - each new pattern's OFFSET is the 2-byte conditional jump
+        // that the patch NOPs. In the x64 build the bitmap check's sense is inverted (the compilers
+        // test `flag == 1` and jne over the bitmap branch), so the NOP still falls into the bitmap
+        // (CompileSmallFont) path exactly like the old `je` did.
 
-        // Bitmap: the three places the renderer picks between vector and bitmap fonts.
-        auto isBitmapFound = addJumpRemoval(m_bitmapPatches, "Renderer2.dll", "80 7B ? 00 53 FF 75 08 8B CE 74 ?", 10) &&
-            addJumpRemoval(m_bitmapPatches, "Renderer2.dll", "80 BE ? 00 00 00 00 8B CE 74 ?", 9) &&
-            addJumpRemoval(m_bitmapPatches, "Renderer2.dll", "80 BE ? 00 00 00 00 0F B7 C0 8B CE 74 ?", 12);
+        // TrueType: skip the check that only allows it for some client languages
+        // (Pleione _ChangeTextOption: 83 F8 01 75 ? = cmp eax,1 ; jne). Hit at Pleione+0x10B969,
+        // jcc at +3 (0x18010b96c: 75 2A -> 90 90).
+        auto isTrueTypeFound = addJumpRemoval(m_trueTypePatches, "Pleione.dll", "83 F8 01 75 ? 80 7E 74 01 75 ?", 3);
+
+        // Bitmap: the three places the renderer picks between vector and bitmap fonts
+        // (Renderer2 CDefaultCompiler::Compile, CDefaultTagCompiler::Compile, CHTMLCompiler::Compile).
+        // Hits at 0x18006ceef (+4), 0x18006d2d3 (+3), 0x180070b66 (+7).
+        auto isBitmapFound = addJumpRemoval(m_bitmapPatches, "Renderer2.dll", "80 7B 74 01 75 ? 48 89 F1 48 89 FA E8", 4) &&
+            addJumpRemoval(m_bitmapPatches, "Renderer2.dll", "80 F9 01 75 ? 48 89 F1 89 C2 41 89 D8 4C 8D 4D ? E8", 3) &&
+            addJumpRemoval(m_bitmapPatches, "Renderer2.dll", "80 BE 8C 00 00 00 01 75 ? 48 89 F1 89 C2 45 89 F8 E8", 7);
 
         if (!isTrueTypeFound) {
             m_trueTypePatches.clear();

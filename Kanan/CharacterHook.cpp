@@ -30,10 +30,14 @@ namespace kanan {
     static mutex g_callbackRegisterMutex{};
     static bool g_triedHook{ false };
 
-    static void __fastcall hookedUpdate(uintptr_t character, uintptr_t edx, uint32_t a1, uint32_t a2, uint32_t a3, uint32_t a4) {
+    // pleione::CCharacter::Update, 700.2 x64: Pleione.dll 0x1801c0d18 (FUN_1801c0d18, 285 bytes;
+    // old 606.1 x86 FUN_63912b29, 226 bytes). Args: rcx = character, rdx/r8/r9 = a1..a3, a4 on the
+    // stack (the old x86 __fastcall `edx` filler is gone; keep uintptr_t so pointer args in
+    // rdx/r8/r9 are forwarded untruncated to the renderEntry update FUN_1803b3234).
+    static void __fastcall hookedUpdate(uintptr_t character, uintptr_t a1, uintptr_t a2, uintptr_t a3, uintptr_t a4) {
         auto orig = (decltype(hookedUpdate)*)g_updateHook->getOriginal();
 
-        orig(character, edx, a1, a2, a3, a4);
+        orig(character, a1, a2, a3, a4);
 
         const size_t count = g_callbackCount.load(memory_order_acquire);
         for (size_t i = 0; i < count; ++i) {
@@ -47,22 +51,28 @@ namespace kanan {
         if (!g_triedHook) {
             g_triedHook = true;
 
-            auto update = scan("Pleione.dll", "55 8B EC 83 EC ? 56 8B F1 8B 8E ? 01 00 00 85 C9 74 ? FF 75 14 FF 75 10 FF 75 0C FF 75 08");
+            // 700.2 x64 CCharacter::Update pattern — verified 1 hit in Pleione.dll at 0x1801c0d18.
+            // Matches the old x86 Update's shape: reads renderEntry at [rcx+0x2c8] (old 0x198) and
+            // calls the renderEntry update when non-null, calls vtable +0x3c8 (old +0x1e4, twice),
+            // checks CFeatureMatrix id 0x8c (old Ordinal_7725), [char+0x168] (old 0xe8),
+            // [char+0x2d0] (old 0x19c), [char+0x2a8] (old 0x188), calls vtable +0x3a8 (old +0x1d4)
+            // for the out-param and finishes with the world flag byte.
+            constexpr auto updatePattern =
+                "56 57 48 83 EC 48 48 89 CE 48 8B 05 ? ? ? ? 48 31 E0 48 89 44 24 ? 48 8B 89 C8 02 00 00 48 85 C9 74 ? "
+                "48 8B 84 24 80 00 00 00 48 89 44 24 ? E8 ? ? ? ? 48 8B 06 48 89 F1 FF 90 C8 03 00 00 84 C0 74 ?";
 
-            if (update) {
-                log("[CharacterHook] Found character update %p", *update);
-
+            if (auto update = scan("Pleione.dll", updatePattern)) {
                 g_updateHook = make_unique<FunctionHook>(*update, (uintptr_t)&hookedUpdate);
-
                 if (g_updateHook->isValid()) {
-                    log("[CharacterHook] Hooked character update");
+                    log("[CharacterHook] Hooked CCharacter::Update at %p", (void*)*update);
                 }
                 else {
-                    log("[CharacterHook] Failed to hook character update");
+                    log("[CharacterHook] Failed to hook CCharacter::Update at %p", (void*)*update);
+                    g_updateHook.reset();
                 }
             }
             else {
-                log("[CharacterHook] Failed to find character update");
+                log("[CharacterHook] TODO(x64): character update function not located in 700.2; update callbacks disabled.");
             }
         }
 
@@ -87,12 +97,27 @@ namespace kanan {
     // ======================================================================================
     namespace {
         namespace cond_offsets {
-            constexpr uintptr_t getConditionMgr = 0x90;  // 606.1: was 0xA8
-            constexpr uintptr_t sticker = 0x0C;
-            constexpr uintptr_t conditionBalloon = 0x70;
-            constexpr uintptr_t balloonRenderSlot = 0x18; // CConditionBalloon::Render (vtable[6])
-            constexpr uintptr_t balloonOwnerId = 0xD8;    // uint64_t owner entity ID checked against CInterfaceMgr+0xC0
-            constexpr uintptr_t balloonConditions = 0xE8;
+            // 700.2 x64 CCharacter (vtable 0x18089e538): byte offset of the getConditionMgr vtable
+            // slot is 0x120 (slot index 36; x86 was 0x90) -> 0x1801274f8 = mov rax,[rcx+0xe0].
+            constexpr uintptr_t getConditionMgr = 0x120;
+            // 700.2 x64 CCharacter renderEntry (CAppearance_Human*) pointer at [CCharacter+0x2c8]
+            // (was 0x198): read in CCharacter::Update 0x1801c0d18 (mov rcx,[rcx+0x2c8]) and in
+            // FUN_18015a0ca (mov rbx,[rax+0x2c8]; old FUN_638d78d6 did [char+0x198]).
+            constexpr uintptr_t renderEntry = 0x2C8;
+            // 700.2 x64 renderEntry+0x18 = CCharacterSticker* (was renderEntry+0x0C): the
+            // ShowConditions thunk 0x1803b5d2c loads [rcx+0x18], and the renderEntry ctor
+            // FUN_1803b40da stores the CCharacterSticker (FUN_180045b10) at param_1[3] = +0x18.
+            constexpr uintptr_t sticker = 0x18;
+            // 700.2 x64 CCharacterSticker+0x90 = CConditionBalloon* (was 0x70): CCharacterSticker
+            // ctor FUN_180045b10 stores the CConditionBalloon (ctor FUN_1805b4c10) at [this+0x90]
+            // (local_30[0x12]); ShowConditions thunk 0x1803b5d2c loads [rax+0x90].
+            constexpr uintptr_t conditionBalloon = 0x90;
+            // 700.2 x64 CConditionBalloon vtable 0x18092cec8: slot index 6 = byte offset 0x30 ->
+            // FUN_1805b4cec (Render). (x86 was 0x18.)
+            constexpr uintptr_t balloonRenderSlot = 0x30;
+            // 700.2 x64 CConditionBalloon fields (verified in Render 0x1805b4cec / its decompile):
+            constexpr uintptr_t balloonOwnerId = 0x120;    // uint64_t owner entity ID (was 0xD8)
+            constexpr uintptr_t balloonConditions = 0x138; // vector<uint32_t> of condition ids (was 0xE8)
         }
 
         constexpr uint64_t stoneConditionBit = 1ull << 5; // Stone (5) is the only vanilla condition Update shows on others
@@ -161,27 +186,29 @@ namespace kanan {
                 return 0;
             }
             __try {
-                return *reinterpret_cast<const uintptr_t*>(reinterpret_cast<uintptr_t>(character) + 0x198);
+                return *reinterpret_cast<const uintptr_t*>(reinterpret_cast<uintptr_t>(character) + cond_offsets::renderEntry);
             }
             __except (EXCEPTION_EXECUTE_HANDLER) {
                 return 0;
             }
         }
 
-        // Finds the immediate `161` (0xA1) byte in `cmp dword ptr [ebp+??], 0xA1; jl ...` inside
-        // CConditionDescMgr::LoadXML so client rebuilds that shift stack/code offsets still work.
+        // Finds the immediate `161` (0xA1) byte in the LoadXML condition-limit compare.
+        // 700.2 x64 (Standard.dll LoadXML 0x180009412): `81 F9 A1 00 00 00 7C 11` at 0x180009947
+        // (cmp ecx, 0xA1; jl ...) — the limit immediate byte is at code[i+2].
+        // (x86 was `81 7D ?? A1 00 00 00 7C` with the byte at i+3.)
         static uint8_t* findLoadXmlLimitByte(uintptr_t loadXmlAddr) {
             if (loadXmlAddr == 0) {
                 return nullptr;
             }
             const auto* code = reinterpret_cast<const uint8_t*>(loadXmlAddr);
-            for (size_t i = 0; i < 0x900; ++i) {
-                if (code[i] == 0x81 && code[i + 1] == 0x7D &&
-                    code[i + 3] == (uint8_t)vanillaConditionLimit &&
-                    code[i + 4] == 0x00 && code[i + 5] == 0x00 && code[i + 6] == 0x00 &&
-                    code[i + 7] == 0x7C)
+            for (size_t i = 0; i < 0xC00; ++i) {
+                if (code[i] == 0x81 && code[i + 1] == 0xF9 &&
+                    code[i + 2] == (uint8_t)vanillaConditionLimit &&
+                    code[i + 3] == 0x00 && code[i + 4] == 0x00 && code[i + 5] == 0x00 &&
+                    code[i + 6] == 0x7C)
                 {
-                    return const_cast<uint8_t*>(&code[i + 3]);
+                    return const_cast<uint8_t*>(&code[i + 2]);
                 }
             }
             return nullptr;
@@ -196,25 +223,31 @@ namespace kanan {
             if (auto standard = GetModuleHandleA("Standard.dll")) {
                 g_condApi.conditionDescMgr = (uintptr_t)GetProcAddress(standard, "?g_cConditionMgrBlock@core@@3PAEA");
                 g_condApi.conditionFind = (ConditionDescFindFn)GetProcAddress(standard,
-                    "?Find@CConditionDescMgr@core@@QAEPBUSConditionDesc@2@W4ECharacterCondition@@@Z");
+                    "?Find@CConditionDescMgr@core@@QEAAPEBUSConditionDesc@2@W4ECharacterCondition@@@Z");
                 g_condApi.conditionLoadXml = (ConditionLoadXmlFn)GetProcAddress(standard,
-                    "?LoadXML@CConditionDescMgr@core@@AAE_NABV?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@@Z");
+                    "?LoadXML@CConditionDescMgr@core@@AEAA_NAEBV?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@@Z");
                 g_condApi.conditionGetFlag = (ConditionGetFlagFn)GetProcAddress(standard,
-                    "?GetFlag@IConditionMgr@core@@QBE_KK@Z");
+                    "?GetFlag@IConditionMgr@core@@QEBA_KK@Z");
             }
 
             if (auto esl = GetModuleHandleA("ESL.dll")) {
                 g_condApi.stringConstruct = (StringConstructFn)GetProcAddress(esl,
-                    "??0?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@QAE@PB_W@Z");
+                    "??0?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@QEAA@PEB_W@Z");
                 g_condApi.stringDestruct = (StringDestructFn)GetProcAddress(esl,
-                    "??1?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@QAE@XZ");
+                    "??1?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@QEAA@XZ");
                 g_condApi.fileSystem = (uintptr_t)GetProcAddress(esl, "?g_cFileSystemBlock@esl@@3PAEA");
                 g_condApi.fileLoad = (FileLoadFn)GetProcAddress(esl,
-                    "?LoadImmediate@CFileSystem@esl@@QAEPBEABV?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@2@AAKPAUfile_desc@2@@Z");
-                g_condApi.fileFree = (FileFreeFn)GetProcAddress(esl, "?FreeImmediate@CFileSystem@esl@@QAEXPBE@Z");
+                    "?LoadImmediate@CFileSystem@esl@@QEAAPEBEAEBV?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@2@AEAKPEAUfile_desc@2@@Z");
+                g_condApi.fileFree = (FileFreeFn)GetProcAddress(esl, "?FreeImmediate@CFileSystem@esl@@QEAAXPEBE@Z");
             }
 
-            if (auto showConditions = scan("Pleione.dll", "8B 41 ? 85 C0 74 ? 8B 48 ? E9 ? ? ? ? C2 04 00 55 8B EC")) {
+            // 700.2 x64 ShowConditions wrapper (Pleione 0x1803b5d2c, 22 bytes; old x86 0x63a3a205):
+            // renderEntry (CAppearance_Human*, rcx) -> +0x18 CCharacterSticker -> +0x90
+            // CConditionBalloon, tail-jump to CConditionBalloon::ShowConditions 0x1805b5180 (rebuilds
+            // balloon+0x138 conditions from the flag vector, filtering by ownerId == localId like the
+            // old 0x63b61bf2). Called the same way by FUN_18015a0ca (old FUN_638d78d6).
+            // Pattern verified: 1 hit in Pleione.dll at 0x1803b5d2c.
+            if (auto showConditions = scan("Pleione.dll", "48 8B 41 18 48 85 C0 74 ? 48 8B 88 90 00 00 00 E9 ? ? ? ? C3")) {
                 g_condApi.showConditions = (ShowConditionsFn)*showConditions;
             }
 
@@ -487,11 +520,13 @@ namespace kanan {
         // Stone (5) and Mana Shield (59). When another character's balloon contains a showOnOthers
         // custom condition (e.g. Restoration 163), temporarily match its ownerId to localId so the
         // client renders the icon and tooltip natively, then restore ownerId immediately.
-        static uint32_t __fastcall hookedBalloonRender(uintptr_t balloon, uintptr_t edx, uint32_t param1, uintptr_t pick) {
+        // 700.2 x64 CConditionBalloon::Render decompiles as (balloon, param_2, param_3) -> 3 args
+        // (the old x86 `edx` filler argument is gone).
+        static uint32_t __fastcall hookedBalloonRender(uintptr_t balloon, uintptr_t param2, uintptr_t param3) {
             auto orig = (decltype(hookedBalloonRender)*)g_balloonRenderHook->getOriginal();
 
             if (!g_hasOtherCustomConds.load(memory_order_relaxed) || balloon == 0) {
-                return orig(balloon, edx, param1, pick);
+                return orig(balloon, param2, param3);
             }
 
             const uint64_t othersMask = g_showOnOthersMask.load(memory_order_relaxed);
@@ -505,7 +540,7 @@ namespace kanan {
                 }
             }
 
-            const uint32_t result = orig(balloon, edx, param1, pick);
+            const uint32_t result = orig(balloon, param2, param3);
 
             if (spoofed) {
                 writeBalloonOwnerIdSafe(balloon, savedOwnerId);

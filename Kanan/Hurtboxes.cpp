@@ -121,9 +121,9 @@ namespace kanan {
         // Loaded: from here on a miss is the game's code having moved.
         m_isSettled = true;
 
-        g_isNpc = (CharacterCheckFn)GetProcAddress(standard, "?IsNPC@ICharacter@core@@QBE_NXZ");
-        g_isGoodNpc = (CharacterCheckFn)GetProcAddress(standard, "?IsGoodNPC@ICharacter@core@@QBE_NXZ");
-        g_relationWith = (RelationFn)GetProcAddress(standard, "?GetRelationWith@ICharacter@core@@QAE?AW4ECRelation@@_K@Z");
+        g_isNpc = (CharacterCheckFn)GetProcAddress(standard, "?IsNPC@ICharacter@core@@QEBA_NXZ");
+        g_isGoodNpc = (CharacterCheckFn)GetProcAddress(standard, "?IsGoodNPC@ICharacter@core@@QEBA_NXZ");
+        g_relationWith = (RelationFn)GetProcAddress(standard, "?GetRelationWith@ICharacter@core@@QEAA?AW4ECRelation@@_K@Z");
 
         if (g_isNpc == nullptr || g_isGoodNpc == nullptr || g_relationWith == nullptr) {
             log("[Hurtboxes] Optional exports missing: IsNPC %d, IsGoodNPC %d, GetRelationWith %d",

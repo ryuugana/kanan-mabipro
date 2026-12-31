@@ -1,4 +1,5 @@
 #include <cstdint>
+#include <cstring>
 
 #include <Windows.h>
 #include <imgui.h>
@@ -15,15 +16,17 @@ namespace kanan {
         // core::ESkillProgress::Waiting (2): stance active and accumulating charges.
         constexpr int progressWaiting = 2;
 
-        // Verified offsets in pleione::CSkillBalloon (Pleione.dll):
-        //   +0xE0: CCharacter* owner
-        //   +0xE8: uint16_t skillId
-        //   +0xEC: uint8_t ready
-        constexpr uintptr_t balloonOwnerOffset = 0xE0;
-        constexpr uintptr_t balloonSkillIdOffset = 0xE8;
-        // CCharacter vtable slot -> core::ISkillMgr* (605.0: +0x60). Read from the matched game code,
-        // which calls that same slot on the balloon's owner, so a slot that moves is followed.
-        uintptr_t g_characterSkillMgrSlot{ 0x60 };
+        // Verified offsets in pleione::CSkillBalloon (Pleione.dll, 700.2 x64):
+        //   +0x128: CCharacter* owner      (old x86: +0xE0)
+        //   +0x134: uint16_t skillId       (old x86: +0xE8)
+        //   +0x138: uint8_t ready          (old x86: +0xEC)
+        constexpr uintptr_t balloonOwnerOffset = 0x128;
+        constexpr uintptr_t balloonSkillIdOffset = 0x134;
+
+        // CCharacter vtable slot -> core::ISkillMgr*: 0x90 byte offset in 700.2 (index 18, 8-byte
+        // slots; old 605/606 x86: 0x60 byte offset / index 24). Read back from the matched game
+        // code, which calls that same slot on the balloon's owner, so a slot that moves is followed.
+        uintptr_t g_characterSkillMgrSlot{ 0x90 / 8 };
 
         // core::SSkillContext layout (verified in Standard.dll & SkillRange.cpp).
         struct SkillContext {
@@ -32,12 +35,12 @@ namespace kanan {
             void* state;
         };
 
-        using GetSkillMgrFn = void* (__thiscall*)(void* character);
-        using GetProgressFn = int(__thiscall*)(void* skillMgr, uint16_t skill);
-        using FindHandlerFn = void* (__thiscall*)(void* skillMgr, uint16_t skill);
-        using FindSkillFn = void* (__thiscall*)(void* skillMgr, uint16_t skill);
-        using GetPrepareTimeFn = uint64_t(__thiscall*)(void* handler, SkillContext* context);
-        using GetCurrentPhaseFn = uint8_t(__thiscall*)(void* handler, SkillContext* context);
+        using GetSkillMgrFn = void* (__fastcall*)(void* character);
+        using GetProgressFn = int(__fastcall*)(void* skillMgr, uint16_t skill);
+        using FindHandlerFn = void* (__fastcall*)(void* skillMgr, uint16_t skill);
+        using FindSkillFn = void* (__fastcall*)(void* skillMgr, uint16_t skill);
+        using GetPrepareTimeFn = uint64_t(__fastcall*)(void* handler, SkillContext* context);
+        using GetCurrentPhaseFn = uint8_t(__fastcall*)(void* handler, SkillContext* context);
 
         GetProgressFn g_getProgress{ nullptr };
         FindHandlerFn g_findHandler{ nullptr };
@@ -45,13 +48,15 @@ namespace kanan {
         GetPrepareTimeFn g_getPrepareTime{ nullptr };
         GetCurrentPhaseFn g_getCurrentPhase{ nullptr };
 
-        uintptr_t g_drawAddr{ 0 };
+        // The relay stub (allocated within +-2 GB of Pleione) and what it needs.
+        uint8_t* g_relay{ nullptr };
+        uintptr_t g_continueAddr{ 0 };
         uintptr_t g_skipAddr{ 0 };
     }
 
-    // External linkage + noinline prevents MSVC /GL (LTCG) from altering the __stdcall ABI
-    // when invoked from the naked asm stub below.
-    extern "C" __declspec(noinline) uint8_t __stdcall hailstormResolveBalloonChargeCount(
+    // External linkage + noinline keeps the C++ resolver as a plain callable target for the relay
+    // stub (x64: balloon in RCX, nativeStackCount in DL, result in AL).
+    extern "C" __declspec(noinline) uint8_t __fastcall hailstormResolveBalloonChargeCount(
         void* skillBalloon, uint8_t nativeStackCount)
     {
         if (skillBalloon == nullptr) {
@@ -81,7 +86,7 @@ namespace kanan {
                 return 0;
             }
 
-            auto skillMgr = ((GetSkillMgrFn)vtable[g_characterSkillMgrSlot / 4])(owner);
+            auto skillMgr = ((GetSkillMgrFn)vtable[g_characterSkillMgrSlot])(owner);
             if (skillMgr == nullptr) {
                 return 0;
             }
@@ -114,43 +119,103 @@ namespace kanan {
         }
     }
 
-    // Mid-function trampoline at Pleione.dll CSkillBalloon::Render (+0x42D from function start),
-    // replacing the 11-byte sequence:
-    //   88 45 DF             mov byte ptr [ebp - 0x21], al
-    //   3C 01                cmp al, 1
-    //   0F 86 C4 00 00 00    jbe skip_draw
-    //
-    // Live registers on entry:
-    //   al  = ISkillMgr::GetCurrentStackCount(skillMgr, 0)
-    //   esi = pleione::CSkillBalloon* this
-    //   ebx = icon size (must be preserved for movsx edi, bx)
-    //   edi = 0 (must be preserved for skip_draw path)
-    //   ebp = frame pointer ([ebp - 0x21] receives the byte count to render)
-    static __declspec(naked) void hailstormBalloonStub() {
-        __asm {
-            push ebx
-            push ecx
-            push edx
-            push esi
-            push edi
+    namespace {
+        // Allocates SIZE bytes of RWX memory within +-2 GB of TARGET (so a `E9 rel32` from the
+        // patched Pleione code can reach it).
+        uint8_t* allocateNear(uintptr_t target, size_t size) {
+            SYSTEM_INFO si{};
+            GetSystemInfo(&si);
 
-            movzx eax, al
-            push eax
-            push esi
-            call hailstormResolveBalloonChargeCount
+            const uintptr_t granularity = si.dwAllocationGranularity;
+            const uintptr_t reach = 0x7FFF0000;
+            const uintptr_t lowLimit = target > reach ? target - reach : 0x10000;
+            const uintptr_t highLimit = target + reach;
+            const uintptr_t base = target & ~(granularity - 1);
 
-            pop edi
-            pop esi
-            pop edx
-            pop ecx
-            pop ebx
+            // Down from the target first, then up from it.
+            for (uintptr_t addr = base; addr >= lowLimit; addr -= granularity) {
+                if (auto mem = VirtualAlloc((LPVOID)addr, size, MEM_RESERVE | MEM_COMMIT, PAGE_EXECUTE_READWRITE)) {
+                    return (uint8_t*)mem;
+                }
 
-            mov byte ptr [ebp - 0x21], al
-            test al, al
-            jz skip_draw
-            jmp dword ptr [g_drawAddr]
-        skip_draw:
-            jmp dword ptr [g_skipAddr]
+                if (addr < granularity) {
+                    break;
+                }
+            }
+
+            for (uintptr_t addr = base + granularity; addr < highLimit; addr += granularity) {
+                if (auto mem = VirtualAlloc((LPVOID)addr, size, MEM_RESERVE | MEM_COMMIT, PAGE_EXECUTE_READWRITE)) {
+                    return (uint8_t*)mem;
+                }
+            }
+
+            return nullptr;
+        }
+
+        void emitU64(uint8_t*& p, uint64_t v) {
+            memcpy(p, &v, sizeof(v));
+            p += sizeof(v);
+        }
+
+        // Builds the x64 relay stub (no inline asm). R10 is a volatile register and dead at the
+        // patch site; RAX must keep the count byte in AL until the jump back to `movzx ebx, al`:
+        //     movzx edx, al                 ; nativeStackCount
+        //     mov   rcx, rdi                ; CSkillBalloon* this (RDI survives the call)
+        //     mov   r10, hailstormResolveBalloonChargeCount
+        //     call  r10                     ; AL = resolved count
+        //     test  al, al
+        //     jz    skip
+        //     mov   r10, continueAddr       ; site+0x39 (movzx ebx, al) -> normal Format("%d")
+        //     jmp   r10
+        // skip:
+        //     mov   r10, skipAddr           ; site+0x13A (past the draw)
+        //     jmp   r10
+        bool emitRelayStub() {
+            auto relay = allocateNear(g_continueAddr, 64);
+
+            if (relay == nullptr) {
+                log("[HailstormCharges] Couldn't allocate a relay stub near Pleione.dll.");
+                return false;
+            }
+
+            auto resolver = (uint64_t)(uintptr_t)&hailstormResolveBalloonChargeCount;
+            auto p = relay;
+
+            const uint8_t head[] = {
+                0x0F, 0xB6, 0xD0,               // movzx edx, al
+                0x48, 0x89, 0xF9,               // mov rcx, rdi
+                0x49, 0xBA,                     // mov r10, imm64
+            };
+            memcpy(p, head, sizeof(head));
+            p += sizeof(head);
+            emitU64(p, resolver);
+
+            const uint8_t callTail[] = {
+                0x41, 0xFF, 0xD2,               // call r10
+                0x84, 0xC0,                     // test al, al
+                0x74, 0x0D,                     // jz +0x0D (to skip block, offset 36)
+                0x49, 0xBA,                     // mov r10, imm64
+            };
+            memcpy(p, callTail, sizeof(callTail));
+            p += sizeof(callTail);
+            emitU64(p, (uint64_t)g_continueAddr);
+
+            const uint8_t jmpTail[] = {
+                0x41, 0xFF, 0xE2,               // jmp r10
+                0x49, 0xBA,                     // mov r10, imm64
+            };
+            memcpy(p, jmpTail, sizeof(jmpTail));
+            p += sizeof(jmpTail);
+            emitU64(p, (uint64_t)g_skipAddr);
+
+            const uint8_t end[] = { 0x41, 0xFF, 0xE2 }; // jmp r10
+            memcpy(p, end, sizeof(end));
+            p += sizeof(end);
+
+            FlushInstructionCache(GetCurrentProcess(), relay, (SIZE_T)(p - relay));
+            g_relay = relay;
+
+            return true;
         }
     }
 
@@ -192,38 +257,39 @@ namespace kanan {
         // Both are loaded: from here on a miss is the game's code having moved.
         m_isSettled = true;
 
-        g_getProgress = (GetProgressFn)GetProcAddress(standard, "?GetProgress@ISkillMgr@core@@QBE?AW4ESkillProgress@2@G@Z");
-        g_findHandler = (FindHandlerFn)GetProcAddress(standard, "?FindHandler@ISkillMgr@core@@QBEPBVISkillHandler@2@G@Z");
-        g_findSkill = (FindSkillFn)GetProcAddress(standard, "?FindSkill@ISkillMgr@core@@QBEPBUSSkillState@2@G@Z");
-        g_getPrepareTime = (GetPrepareTimeFn)GetProcAddress(skill, "?_GetPrepareTime@CSkillBlizzardStrike@core@@ABE_KAAUSSkillContext@2@@Z");
-        g_getCurrentPhase = (GetCurrentPhaseFn)GetProcAddress(skill, "?_GetCurrentPhase@CSkillBlizzardStrike@core@@ABEEAAUSSkillContext@2@@Z");
+        // 700.2 x64 export mangling: old x86 QBE/QBEPBV/ABE -> QEBA/QEBAPEBV/AEBA.
+        g_getProgress = (GetProgressFn)GetProcAddress(standard, "?GetProgress@ISkillMgr@core@@QEBA?AW4ESkillProgress@2@G@Z");
+        g_findHandler = (FindHandlerFn)GetProcAddress(standard, "?FindHandler@ISkillMgr@core@@QEBAPEBVISkillHandler@2@G@Z");
+        g_findSkill = (FindSkillFn)GetProcAddress(standard, "?FindSkill@ISkillMgr@core@@QEBAPEBUSSkillState@2@G@Z");
+        g_getPrepareTime = (GetPrepareTimeFn)GetProcAddress(skill, "?_GetPrepareTime@CSkillBlizzardStrike@core@@AEBA_KAEAUSkillContext@2@@Z");
+        g_getCurrentPhase = (GetCurrentPhaseFn)GetProcAddress(skill, "?_GetCurrentPhase@CSkillBlizzardStrike@core@@AEBAEAEAUSkillContext@2@@Z");
 
         if (g_getProgress == nullptr || g_findHandler == nullptr || g_findSkill == nullptr ||
             g_getPrepareTime == nullptr || g_getCurrentPhase == nullptr) {
             log("[HailstormCharges] Missing required Skill/Standard exports (prog=%p handler=%p skill=%p prep=%p phase=%p).",
-                g_getProgress, g_findHandler, g_findSkill, g_getPrepareTime, g_getCurrentPhase);
+                (void*)g_getProgress, (void*)g_findHandler, (void*)g_findSkill, (void*)g_getPrepareTime, (void*)g_getCurrentPhase);
             return false;
         }
 
-        // Unique 52-byte signature inside pleione::CSkillBalloon::Render (Pleione.dll):
-        //   +0x00: 80 BE EC 00 00 00 00  cmp byte ptr [esi+0xEC], 0     (ready)
-        //   +0x07: 0F 84 EB 00 00 00     je skip
-        //   +0x0D: 8B 8E E0 00 00 00     mov ecx, [esi+0xE0]            (owner)
-        //   +0x13: 3B CF                 cmp ecx, edi
-        //   +0x15: 0F 84 DD 00 00 00     je skip
-        //   +0x1B: 8B 01                 mov eax, [ecx]
-        //   +0x1D: 57                    push edi
-        //   +0x1E: FF 50 60              call [eax+0x60]                (SkillMgr)
-        //   +0x21: 8B C8                 mov ecx, eax
-        //   +0x23: ? ? ? ? ? ?           call ISkillMgr::GetCurrentStackCount (6 bytes)
-        //   +0x29: 88 45 DF              mov [ebp-0x21], al             <-- patchSite
-        //   +0x2C: 3C 01                 cmp al, 1
-        //   +0x2E: 0F 86 C4 00 00 00     jbe skip                       (skip = +0x34 + rel32)
-        // 605.0: only the three jcc displacements moved (100->FF, F2->F1, D9->D8), and the SkillMgr
-        // vtable slot (FF 50 60) is wildcarded and read back from the match for our own call; the
-        // struct offsets (+0xEC ready, +0xE0 owner) stay fixed because the code below reads them.
+        // 700.2 x64 signature inside pleione::CSkillBalloon::Render (Pleione.dll, FUN_1805B320A,
+        // size 1746; verified 1 hit at 0x1805B3661):
+        //   +0x00: 80 BF 38 01 00 00 01  cmp byte [rdi+0x138], 1      (ready; RDI = this)
+        //   +0x07: 0F 85 2D 01 00 00     jne skip (site+0x13A)
+        //   +0x0D: 48 8B 8F 28 01 00 00  mov rcx, [rdi+0x128]         (owner)
+        //   +0x14: 48 85 C9 / +0x17: 0F 84 ..  test rcx, rcx ; je skip
+        //   +0x1D: 48 8B 01              mov rax, [rcx]
+        //   +0x20: FF 90 90 00 00 00     call [rax+0x90]              (ISkillMgr*; slot index 18)
+        //   +0x26: 48 89 C1              mov rcx, rax
+        //   +0x29: 31 D2                 xor edx, edx
+        //   +0x2B: FF 15 ..              call ISkillMgr::GetCurrentStackCount (6 bytes)
+        //   +0x31: 3C 02                 cmp al, 2                     <-- patchSite (8 bytes)
+        //   +0x33: 0F 82 01 01 00 00     jb skip (site+0x13A)
+        //   +0x39: 0F B6 D8              movzx ebx, al                 <-- continue
+        // We replace the 8 bytes at +0x31 with `E9 rel32` to the relay stub (+ 3 NOPs); the stub
+        // computes the displayed count and jumps back to +0x39 (nonzero) or to skip (+0x13A).
         auto match = scan("Pleione.dll",
-            "80 BE ? ? ? ? 00 0F 84 ? ? ? ? 8B 8E ? ? ? ? 3B CF 0F 84 ? ? ? ? 8B 01 57 FF 50 ? 8B C8 ? ? ? ? ? ? 88 45 ? 3C 01 0F 86 ? ? ? ?");
+            "80 BF ? ? ? ? 01 0F 85 ? ? ? ? 48 8B 8F ? ? ? ? 48 85 C9 0F 84 ? ? ? ? 48 8B 01 "
+            "FF 90 ? ? ? ? 48 89 C1 31 D2 FF 15 ? ? ? ? 3C 02 0F 82 ? ? ? ?");
 
         if (!match) {
             log("[HailstormCharges] Failed to find CSkillBalloon::Render stack counter pattern in Pleione.dll.");
@@ -231,29 +297,45 @@ namespace kanan {
         }
 
         auto site = *match;
-        auto patchSite = site + 0x29;
-        g_drawAddr = site + 0x34;
-        g_skipAddr = g_drawAddr + *(const int32_t*)(site + 0x30);
+        auto patchSite = site + 0x31;
+        auto continueAddr = site + 0x39;
+        // jb at +0x33 (6 bytes, rel32 at +0x35), next instruction at +0x39 -> the skip target.
+        auto skipAddr = site + 0x39 + (uintptr_t)(intptr_t)*(const int32_t*)(site + 0x35);
 
-        // The slot the game's own call uses (at +0x20 in the match), and the skip target has to be
-        // in this function, not somewhere random.
-        auto skillMgrSlot = *(const uint8_t*)(site + 0x20);
-
-        if (skillMgrSlot == 0 || (skillMgrSlot & 3) != 0 || skillMgrSlot >= 0x400) {
-            log("[HailstormCharges] The SkillMgr vtable slot in the matched code (+0x%X) doesn't look right; not patching.",
-                (uint32_t)skillMgrSlot);
+        // Sanity checks on the matched code before patching anything.
+        if (*(const uint8_t*)patchSite != 0x3C || *(const uint8_t*)(patchSite + 1) != 0x02) {
+            log("[HailstormCharges] The matched code at %p doesn't look like the stack count test; not patching.", (void*)site);
             return false;
         }
 
-        if (g_skipAddr <= patchSite || g_skipAddr > site + 0x2000) {
+        auto skillMgrSlotByte = *(const uint32_t*)(site + 0x22);
+
+        if (skillMgrSlotByte == 0 || (skillMgrSlotByte & 7) != 0 || skillMgrSlotByte >= 0x400) {
+            log("[HailstormCharges] The SkillMgr vtable slot in the matched code (+0x22: 0x%X) doesn't look right; not patching.",
+                skillMgrSlotByte);
+            return false;
+        }
+
+        if (skipAddr <= patchSite || skipAddr > site + 0x2000) {
             log("[HailstormCharges] The skip jump at %p goes to %p, outside CSkillBalloon::Render; not patching.",
-                (void*)site, (void*)g_skipAddr);
+                (void*)site, (void*)skipAddr);
             return false;
         }
 
-        g_characterSkillMgrSlot = skillMgrSlot;
+        g_characterSkillMgrSlot = skillMgrSlotByte / 8;
+        g_continueAddr = continueAddr;
+        g_skipAddr = skipAddr;
 
-        auto rel = (intptr_t)&hailstormBalloonStub - (intptr_t)(patchSite + 5);
+        if (!emitRelayStub()) {
+            return false;
+        }
+
+        auto rel = (intptr_t)g_relay - (intptr_t)(patchSite + 5);
+
+        if (rel < INT32_MIN || rel > INT32_MAX) {
+            log("[HailstormCharges] Relay stub %p is out of reach of %p; not patching.", (void*)g_relay, (void*)patchSite);
+            return false;
+        }
 
         m_patch.address = patchSite;
         m_patch.bytes = {
@@ -262,12 +344,12 @@ namespace kanan {
             (int16_t)((rel >> 8) & 0xFF),
             (int16_t)((rel >> 16) & 0xFF),
             (int16_t)((rel >> 24) & 0xFF),
-            0x90, 0x90, 0x90, 0x90, 0x90, 0x90
+            0x90, 0x90, 0x90
         };
         m_isAvailable = true;
 
-        log("[HailstormCharges] Ready (site=%p patch=%p draw=%p skip=%p).",
-            (void*)site, (void*)patchSite, (void*)g_drawAddr, (void*)g_skipAddr);
+        log("[HailstormCharges] Ready (site=%p patch=%p continue=%p skip=%p relay=%p).",
+            (void*)site, (void*)patchSite, (void*)g_continueAddr, (void*)g_skipAddr, (void*)g_relay);
 
         // Enabled in the config before it was available (Skill.dll loaded late): put the patch in now.
         if (m_enabled) {

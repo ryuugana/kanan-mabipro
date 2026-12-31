@@ -5,6 +5,7 @@
 #include <sstream>
 #include <ctime>
 #include <cwchar>
+#include <intrin.h>
 #include <String.hpp>
 
 #include <Scan.hpp>
@@ -20,11 +21,12 @@ namespace kanan {
 	// instead of changing chat packets, so the game's own handling of the messages (speech bubbles,
 	// name colors) sees them unchanged. The function is pleione::CInterfaceMgr's "add a line to the
 	// chat window" (the one UserCommands prints with); every kind of chat line goes through it.
-	using ChatLineFn = void(__fastcall*)(void* interfaceMgr, void* edx, const void* name, const void* message,
+	// 700.2 x64: Pleione 0x18049c16a (FUN_18049c16a, 307 bytes). No `edx` filler argument on x64.
+	using ChatLineFn = void(__fastcall*)(void* interfaceMgr, const void* name, const void* message,
 		unsigned long unknown1, unsigned long type, const void* extra, unsigned long unknown2);
-	using StringCtorFn = void*(__thiscall*)(void* str, const wchar_t* text);
-	using StringDtorFn = void(__thiscall*)(void* str);
-	using StringContentFn = const wchar_t*(__thiscall*)(const void* str);
+	using StringCtorFn = void* (__fastcall*)(void* str, const wchar_t* text);
+	using StringDtorFn = void (__fastcall*)(void* str);
+	using StringContentFn = const wchar_t*(__fastcall*)(const void* str);
 
 	static ChatLog* g_chatLog{ nullptr };
 	static bool g_lineTextPatched{ false };
@@ -33,88 +35,64 @@ namespace kanan {
 	static StringDtorFn g_stringDtor{ nullptr };
 	static StringContentFn g_stringContent{ nullptr };
 
-	// In front of the name: the chat window's add-line code (Pleione.dll) first builds the name
-	// part of a line in a stack string (the chat type's tag, if any, then the name), then looks up
-	// the name's color from the name itself when the caller gave none. On older builds that is the
-	// add-line function itself ([ebp-10h], color [ebp+74h]); 605.0 moved it into the helper the
-	// add-line function calls ([ebp-18h], color [ebp+14h]). The stack offsets are read from the
-	// matched code (see the constructor):
-	//   lea ecx, [ebp-N] / call CStringT::operator= / cmp dword ptr [ebp+C], 0 / jne ...
-	// The cmp/jne is replaced with a jump here, which puts the time in front of that string, so it
-	// comes before the name while the color lookup still sees the name as it is.
-	using StringAssignFn = void*(__thiscall*)(void* str, const wchar_t* text);
+	// In front of the name: the chat window's add-line helper (Pleione 0x180456c62) first builds
+	// the name part of a line in a stack string (the chat type's tag, if any, then the name):
+	//   180457023  lea rcx, [rbp+0x50]        ; name-part esl::CStringT local
+	//   18045702a  call qword ptr [rip+..]    ; CStringT::operator= (IAT slot)
+	//   180457030  mov r14d, [rbp+0xD0]       ; colour argument
+	//   180457037  test r14d, r14d
+	//   18045703a  jne 0x18045704e            ; colour given
+	//   180457046  call <colour lookup from name>
+	// On x86 the mod patched the cmp/jne to prefix the stack string. On x64 there is no naked asm
+	// available, so instead the CStringT::operator= IAT slot is temporarily swapped for a hook
+	// that only rewrites the call made from 0x180457030 (return address), putting the time in
+	// front of the built name while the colour lookup still sees the raw name argument.
+	using StringAssignFn = void* (__fastcall*)(void* str, const wchar_t* text);
+	using LineAssignFn = void* (__fastcall*)(void* str, const void* rhs);
 
 	static StringAssignFn g_stringAssign{ nullptr };
-	static uintptr_t g_lineContinue{ 0 };      // after the cmp/jne, when the caller gave no color
-	static uintptr_t g_lineColorGiven{ 0 };    // the jne's target
-	static int32_t g_nameOffset{ 0x10 };       // stack offset of raw name pointer ([ebp+10h] on rebuilt Pleione, [ebp+14h] on older)
-	static int32_t g_colorOffset{ 0x74 };      // stack offset of the colour argument (read from the matched code)
-	static int32_t g_nameLocalOffset{ -0x10 }; // ebp offset of the name-part string (read from the matched code)
+	static LineAssignFn g_originalLineAssign{ nullptr };
+	static void** g_lineAssignSlot{ nullptr };
+	static uintptr_t g_lineAssignReturn{ 0 };
 
-	// The line being added: its name as it came (the add-line function's first argument, at
-	// [ebp+14h] where the patch is) and its text, and that name with the time in front, for the chat
-	// log window and the chat's history (see hookedLogLine).
+	// The line being added: its name as it came and its text, and that name with the time in
+	// front, for the chat log window and the chat's history (see hookedLogLine).
 	static const void* g_liveName{ nullptr };
 	static std::wstring g_liveNameText{};
 	static std::wstring g_liveTimedName{};
 
-	static void __stdcall prefixLine(void* line, const void* name) {
-		g_liveName = nullptr;
+	static void* __fastcall hookedLineAssign(void* str, const void* rhs) {
+		if ((uintptr_t)_ReturnAddress() == g_lineAssignReturn && g_chatLog != nullptr &&
+			g_stringAssign != nullptr && g_stringContent != nullptr) {
+			g_liveName = nullptr;
 
-		// The time goes in front of the name part here even when the line text patch is in;
-		// the chat-line hook only adds it to the message as a fallback (see hookedChatLine).
-		auto prefix = g_chatLog != nullptr ? g_chatLog->timePrefix() : std::wstring{};
+			auto prefix = g_chatLog->timePrefix();
+			auto text = rhs != nullptr ? g_stringContent(rhs) : nullptr;
 
-		if (prefix.empty()) {
-			return;
+			if (!prefix.empty() && text != nullptr) {
+				std::wstring timed = prefix + text;
+
+				g_stringAssign(str, timed.c_str());
+
+				g_liveName = rhs;
+				g_liveNameText = text;
+				g_liveTimedName = timed;
+				return str;
+			}
 		}
 
-		auto text = g_stringContent(line);
-		auto timed = prefix + (text != nullptr ? text : L"");
-
-		g_stringAssign(line, timed.c_str());
-
-		auto nameText = name != nullptr ? g_stringContent(name) : nullptr;
-
-		if (nameText != nullptr) {
-			g_liveName = name;
-			g_liveNameText = nameText;
-			g_liveTimedName = prefix + g_liveNameText;
-		}
-	}
-
-	static __declspec(naked) void hookLineText() {
-		__asm {
-			pushad
-			pushfd
-			mov     eax, g_nameOffset
-			push    dword ptr [ebp + eax]
-			mov     eax, g_nameLocalOffset
-			add     eax, ebp
-			push    eax
-			call    prefixLine
-			popfd
-			popad
-			mov     eax, g_colorOffset
-			cmp     dword ptr [ebp + eax], 0
-			jne     given
-			jmp     g_lineContinue
-
-		given:
-			jmp     g_lineColorGiven
-		}
+		return g_originalLineAssign != nullptr ? g_originalLineAssign(str, rhs) : str;
 	}
 
 	// After it builds the line for the chat at the bottom of the screen, the add-line function gives
-	// the name as it came to the chat log window (CChatLogView, the window that can be opened and
-	// expanded: name, message, extra, color, tab, and a flag) and to the chat's history, which that
-	// window is filled from when it's opened (name, message, extra, color, tab). The color is already
-	// worked out, so these never look it up from the name. When it's the line being added, they get
-	// the name with the time; lines filled in from the history already have it.
-	using LogLineFn = void(__fastcall*)(void* view, void* edx, const void* name, const void* message, const void* extra,
+	// the name as it came to the chat log window (CChatLogView) and to the chat's history. The
+	// colour is already worked out, so these never look it up from the name. When it's the line
+	// being added, they get the name with the time; lines filled in from the history already have it.
+	// 700.2 x64: logLine = Pleione 0x180498de8 (7 args), historyLine = Pleione 0x180418686 (5 args).
+	using LogLineFn = void(__fastcall*)(void* view, const void* name, const void* message, const void* extra,
 		unsigned long color, unsigned long tab, unsigned long flag);
-	using HistoryLineFn = void(__fastcall*)(void* view, void* edx, const void* name, const void* message, const void* extra,
-		unsigned long color, unsigned long tab);
+	using HistoryLineFn = void(__fastcall*)(void* view, const void* name, const void* message,
+		unsigned long color, unsigned long flag);
 
 	static LogLineFn g_originalLogLine{ nullptr };
 	static HistoryLineFn g_originalHistoryLine{ nullptr };
@@ -135,52 +113,54 @@ namespace kanan {
 		return true;
 	}
 
-	static void __fastcall hookedLogLine(void* view, void* edx, const void* name, const void* message, const void* extra,
+	static void __fastcall hookedLogLine(void* view, const void* name, const void* message, const void* extra,
 		unsigned long color, unsigned long tab, unsigned long flag) {
 		uintptr_t str[4]{};     // an esl::CStringT is a single pointer
 
 		if (!makeTimedName(name, str)) {
-			g_originalLogLine(view, edx, name, message, extra, color, tab, flag);
+			g_originalLogLine(view, name, message, extra, color, tab, flag);
 			return;
 		}
 
-		g_originalLogLine(view, edx, str, message, extra, color, tab, flag);
+		g_originalLogLine(view, str, message, extra, color, tab, flag);
 		g_stringDtor(str);
 	}
 
-	static void __fastcall hookedHistoryLine(void* view, void* edx, const void* name, const void* message, const void* extra,
-		unsigned long color, unsigned long tab) {
+	// 700.2 x64 historyLine (Pleione 0x180418686) takes the per-tab view directly and no longer
+	// takes the `extra` / `tab` arguments the x86 version had: (view, name, message, color, flag).
+	static void __fastcall hookedHistoryLine(void* view, const void* name, const void* message,
+		unsigned long color, unsigned long flag) {
 		uintptr_t str[4]{};
 
 		if (!makeTimedName(name, str)) {
-			g_originalHistoryLine(view, edx, name, message, extra, color, tab);
+			g_originalHistoryLine(view, name, message, color, flag);
 			return;
 		}
 
-		g_originalHistoryLine(view, edx, str, message, extra, color, tab);
+		g_originalHistoryLine(view, str, message, color, flag);
 		g_stringDtor(str);
 	}
 
-	static void __fastcall hookedChatLine(void* interfaceMgr, void* edx, const void* name, const void* message,
+	static void __fastcall hookedChatLine(void* interfaceMgr, const void* name, const void* message,
 		unsigned long unknown1, unsigned long type, const void* extra, unsigned long unknown2) {
 		if (g_chatLog != nullptr) {
 			g_chatLog->onGameChatLine(name, message, type);
 		}
 
-		// With the line text patch in place the time is already in front of the name (prefixLine);
+		// With the line text patch in place the time is already in front of the name (hookedLineAssign);
 		// only when that patch could not be installed does it go in front of the message instead.
 		auto prefix = g_chatLog != nullptr && !g_lineTextPatched ? g_chatLog->timePrefix() : std::wstring{};
 		auto text = prefix.empty() || message == nullptr ? nullptr : g_stringContent(message);
 
 		if (text == nullptr || text[0] == L'\0') {
-			g_originalChatLine(interfaceMgr, edx, name, message, unknown1, type, extra, unknown2);
+			g_originalChatLine(interfaceMgr, name, message, unknown1, type, extra, unknown2);
 			return;
 		}
 
 		auto timed = prefix + text;
 		uintptr_t str[4]{};     // an esl::CStringT is a single pointer
 		g_stringCtor(str, timed.c_str());
-		g_originalChatLine(interfaceMgr, edx, name, str, unknown1, type, extra, unknown2);
+		g_originalChatLine(interfaceMgr, name, str, unknown1, type, extra, unknown2);
 		g_stringDtor(str);
 	}
 
@@ -319,10 +299,10 @@ namespace kanan {
 		auto esl = GetModuleHandleA("ESL.dll");
 
 		if (esl != nullptr) {
-			g_stringCtor = (StringCtorFn)GetProcAddress(esl, "??0?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@QAE@PB_W@Z");
-			g_stringDtor = (StringDtorFn)GetProcAddress(esl, "??1?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@QAE@XZ");
-			g_stringContent = (StringContentFn)GetProcAddress(esl, "?GetSafeContent@?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@QBEPB_WXZ");
-			g_stringAssign = (StringAssignFn)GetProcAddress(esl, "??4?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@QAEAAV01@PB_W@Z");
+			g_stringCtor = (StringCtorFn)GetProcAddress(esl, "??0?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@QEAA@PEB_W@Z");
+			g_stringDtor = (StringDtorFn)GetProcAddress(esl, "??1?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@QEAA@XZ");
+			g_stringContent = (StringContentFn)GetProcAddress(esl, "?GetSafeContent@?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@QEBAPEB_WXZ");
+			g_stringAssign = (StringAssignFn)GetProcAddress(esl, "??4?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@QEAAAEAV01@PEB_W@Z");
 		}
 
 		// The name part of a line is built in a stack string, then the name's colour is looked up
@@ -332,28 +312,35 @@ namespace kanan {
 		// only needs the pattern to hit:
 		//   lea ecx, [ebp-18h] / call [CStringT::operator=] / cmp dword ptr [ebp+14h], 0 / jne +11h /
 		//   push dword ptr [ebp+8] / mov ecx, [CWindowMgr instance] / call <colour lookup>
-		auto lineText = scan("Pleione.dll", "8D 4D ? FF 15 ? ? ? ? 83 7D ? 00 75 11 FF 75 ? 8B 0D ? ? ? ? E8");
+		// 700.2 x64 (Pleione 0x180456c62, the add-line helper): the name-part assign at 0x180457023:
+		//   lea rcx,[rbp+0x50] / mov rdx,rbx / call qword ptr [rip+disp] (CStringT::operator=)
+		//   mov r14d,[rbp+0xD0] / test r14d,r14d / jne <colour given>
+		// instead of patching the cmp/jne (no naked asm on x64), the call's IAT slot is swapped for a
+		// hook that prefixes only the call whose return address is 0x180457030.
+		auto lineText = scan("Pleione.dll",
+			"48 8D 4D 50 48 89 DA FF 15 ? ? ? ? 44 8B B5 D0 00 00 00 45 85 F6 75 ? 48 8B 0D ? ? ? ? 48 89 DA E8");
 
 		if (!lineText) {
 			log("[ChatLog] Couldn't find the chat window's line text code; the time goes in front of messages instead");
 		}
 
 		if (lineText && g_stringContent != nullptr && g_stringAssign != nullptr) {
-			auto at = *lineText + 9;    // the cmp dword ptr [ebp+..], 0 (4 bytes) and jne (2 bytes)
-			g_lineContinue = at + 6;
-			g_lineColorGiven = at + 6 + *(int8_t*)(*lineText + 14);
-			g_nameOffset = *(int8_t*)(*lineText + 17);
-			g_colorOffset = *(int8_t*)(*lineText + 11);
-			g_nameLocalOffset = *(int8_t*)(*lineText + 2);
+			// call qword ptr [rip+disp32] at *lineText+7 (FF 15 xx xx xx xx): the slot address is
+			// next-instruction (*lineText+13) + disp, and the call returns to *lineText+13.
+			const auto callSite = *lineText + 7;
+			const auto disp = *(int32_t*)(*lineText + 9);
+			auto slot = reinterpret_cast<void**>(*lineText + 13 + disp);
+			DWORD oldProtect{};
 
-			auto rel = (int32_t)((uintptr_t)&hookLineText - (at + 5));
+			if (VirtualProtect(slot, sizeof(void*), PAGE_EXECUTE_READWRITE, &oldProtect)) {
+				g_originalLineAssign = reinterpret_cast<LineAssignFn>(*slot);
+				g_lineAssignReturn = *lineText + 13;
+				g_lineAssignSlot = slot;
+				*slot = reinterpret_cast<void*>(&hookedLineAssign);
+				VirtualProtect(slot, sizeof(void*), oldProtect, &oldProtect);
 
-			m_linePatch.address = at;
-			m_linePatch.bytes = { 0xE9, (int16_t)(rel & 0xFF), (int16_t)((rel >> 8) & 0xFF), (int16_t)((rel >> 16) & 0xFF),
-				(int16_t)((rel >> 24) & 0xFF), 0x90 };
-
-			if (patch(m_linePatch)) {
-				log("[ChatLog] Patched the chat window's line text at %p", (void*)at);
+				log("[ChatLog] Hooked the chat window's line text at %p (assign slot %p)", (void*)callSite, (void*)slot);
+				m_linePatch.address = callSite;
 				g_lineTextPatched = true;
 				hookLogWindow();
 			}
@@ -365,14 +352,15 @@ namespace kanan {
 		// The chat window function is hooked even when the line text patch is in place: the Kanan
 		// chat log gets its lines from it.
 
-		// The entry pattern only matches while the prologue is untouched: another mod's hook on
-		// this function covers the first bytes with a jmp at runtime. Fall back to the body
-		// (0x0C past the push-frame / seh-prolog entry) and step back to the entry.
-		auto chatLine = scan("Pleione.dll", "6A ? B8 ? ? ? ? E8 ? ? ? ? 8B F9 33 DB 38 5F ? 0F 85 ? ? ? ? A1 ? ? ? ? 38 98 ? ? 00 00");
+		// 700.2 x64 (Pleione 0x18049c16a): entry pattern; if another mod's hook covers the entry,
+		// fall back to the body pattern (0x19 past the entry: cmp byte ptr [rcx+0x48],0 / jne ...)
+		// and step back to the entry.
+		auto chatLine = scan("Pleione.dll",
+			"55 41 57 41 56 56 57 53 48 83 EC 58 48 8D 6C 24 50 48 C7 45 00 FE FF FF FF 80 79 48 00 0F 85");
 
 		if (!chatLine) {
-			if (auto body = scan("Pleione.dll", "8B F9 33 DB 38 5F ? 0F 85 ? ? ? ? A1 ? ? ? ? 38 98 ? ? 00 00")) {
-				chatLine = *body - 0x0C;
+			if (auto body = scan("Pleione.dll", "80 79 48 00 0F 85 ? ? ? ? 48 8B 05 ? ? ? ? 80 B8 91 04 00 00 01")) {
+				chatLine = *body - 0x19;
 			}
 		}
 
@@ -394,7 +382,16 @@ namespace kanan {
 	}
 
 	ChatLog::~ChatLog() {
-		undoPatch(m_linePatch);
+		if (g_lineAssignSlot != nullptr && g_originalLineAssign != nullptr) {
+			DWORD oldProtect{};
+			if (VirtualProtect(g_lineAssignSlot, sizeof(void*), PAGE_EXECUTE_READWRITE, &oldProtect)) {
+				*g_lineAssignSlot = reinterpret_cast<void*>(g_originalLineAssign);
+				VirtualProtect(g_lineAssignSlot, sizeof(void*), oldProtect, &oldProtect);
+			}
+			g_lineAssignSlot = nullptr;
+			g_originalLineAssign = nullptr;
+		}
+		m_linePatch.address = 0;
 		g_lineTextPatched = false;
 		m_chatLineHook.reset();
 		m_logLineHook.reset();
@@ -402,10 +399,14 @@ namespace kanan {
 		g_chatLog = nullptr;
 	}
 
-	// The chat log window's add-line (CChatLogView) and the chat's history add-line (CMainChatView).
+	// The chat log window's add-line (CChatLogView, 700.2 Pleione 0x180498de8) and the chat's
+	// history add-line (700.2 Pleione 0x180418686).
 	void ChatLog::hookLogWindow() {
-		auto logLine = scan("Pleione.dll", "55 8B EC 56 57 8B 7D ? 57 8B F1 E8 ? ? ? ? 59 84 C0 74 ? FF 75 1C 8B 8C BE ? ? ? ?");
-		auto historyLine = scan("Pleione.dll", "6A ? B8 ? ? ? ? E8 ? ? ? ? 8B F9 8D 4D ? E8 ? ? ? ? FF 75 08 8B 35 ? ? ? ? 83 65 ? 00 8D 4D ? FF D6 FF 75 0C 8D 4D ? FF D6 FF 75 10 8D 4D ? FF D6 8B 45 14 89 45 ? 8B 45 18 8D B4 C7 ? ? 00 00");
+		auto logLine = scan("Pleione.dll",
+			"41 56 56 57 55 53 48 83 EC 30 4C 89 CE 4C 89 C7 48 89 D3 49 89 CE 8B AC 24 88 00 00 00 89 E9 E8 ? ? ? ? 84 C0 74 ?");
+		auto historyLine = scan("Pleione.dll",
+			"55 41 57 41 56 41 55 41 54 56 57 53 48 81 EC A8 01 00 00 48 8D AC 24 80 00 00 00 "
+			"48 C7 85 20 01 00 00 FE FF FF FF 44 89 8D 1C 01 00 00");
 
 		if (!logLine || !historyLine || g_stringCtor == nullptr || g_stringDtor == nullptr) {
 			log("[ChatLog] Couldn't find the chat log window's lines; it won't show the time");

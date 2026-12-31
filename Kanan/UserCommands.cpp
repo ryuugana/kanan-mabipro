@@ -2,12 +2,15 @@
 #include <cctype>
 #include <cstring>
 #include <cwctype>
+#include <memory>
 #include <mutex>
 #include <sstream>
 #include <vector>
 
+#include <Windows.h>
 #include <imgui.h>
 
+#include <FunctionHook.hpp>
 #include <Scan.hpp>
 
 #include "Log.hpp"
@@ -19,13 +22,17 @@
 using namespace std;
 
 namespace kanan {
-    // esl (ESL.dll)
-    using StringCtorFn = void*(__thiscall*)(void* str, const wchar_t* text);
-    using StringDefaultCtorFn = void*(__thiscall*)(void* str);
-    using StringDtorFn = void(__thiscall*)(void* str);
-    using StringContentFn = const wchar_t*(__thiscall*)(const void* str);
+    // esl (ESL.dll). 700.2 x64 export mangling: ...QEAA@PEB_W@Z / ...QEBAPEB_WXZ (x86: QAE@PB_W@Z /
+    // QBEPB_WXZ), and the CStringT functions are plain x64 member functions (rcx = this).
+    using StringCtorFn = void*(__fastcall*)(void* str, const wchar_t* text);
+    using StringDefaultCtorFn = void*(__fastcall*)(void* str);
+    using StringDtorFn = void(__fastcall*)(void* str);
+    using StringContentFn = const wchar_t*(__fastcall*)(const void* str);
     // pleione::CInterfaceMgr's "add a line to the chat window" (not exported).
-    using ShowChatLineFn = void(__thiscall*)(void* interfaceMgr, const void* name, const void* message, unsigned long unknown1, unsigned long type, const void* extra, unsigned long unknown2);
+    using ShowChatLineFn = void(__fastcall*)(void* interfaceMgr, const void* name, const void* message, unsigned long unknown1, unsigned long type, const void* extra, unsigned long unknown2);
+    // The game's chat input function (the one that handles "/" commands): bool f(?, esl::CStringT
+    // message). 700.2 passes the by-value message as a pointer in rdx and destroys it itself.
+    using ChatInputFn = bool(__fastcall*)(void* unused, void* message);
 
     static StringCtorFn g_stringCtor{ nullptr };
     static StringDefaultCtorFn g_stringDefaultCtor{ nullptr };
@@ -274,80 +281,31 @@ namespace kanan {
         return now + L" for another " + formatDuration(remaining) + L", then " + then + L" for " + formatDuration(length) + L".";
     }
 
-    // The start of the game's chat input function: push 0Ch / mov eax, <handler>.
-    static uintptr_t g_chatHandler{ 0 };
-    static uintptr_t g_chatReturn{ 0 };
-    static bool g_chatHandled{ false };
+    // The game's chat input function (700.2: Pleione 0x1800C2F34, 329 bytes) is hooked at its
+    // entry with a C++ detour. Its one caller is the chat send path (Pleione FUN_1800C2E3C,
+    // 0x1800C2E3C), which copies the message, calls this function first, and returns without
+    // sending anything when it returns true:
+    //   1800C2E87  lea r15,[rsp+0x38] / mov rcx,r15 / mov rdx,rdi / call [CStringT copy ctor]
+    //   1800C2E98  mov rdx,r15 / call 0x1800c2f34        ; rdx = the by-value message copy
+    //   1800C2EA0  test al,al / jne <done>               ; handled: nothing is sent
+    //   1800C2EA4  ... FUN_1800c317a (profanity), FUN_1800c3450 (flood/repeat checks) ... then
+    //              FUN_1802046be (send to server)
+    // So commands are caught here before any of the game's checks see them; the old x86 mod's
+    // separate chat send filter hook (606.1 FUN_63c4a015) is no longer needed and is gone.
+    static ChatInputFn g_originalChatInput{ nullptr };
 
-    static bool __stdcall handleChatInput(const void* message) {
-        if (g_userCommands == nullptr) {
-            return false;
+    // bool ChatInput(esl::CStringT message): the message is passed by value (a pointer in rdx) and
+    // the function destroys it. For a command, destroy it here and return true (handled, not sent)
+    // like the game does for "/" commands; otherwise run the game's function.
+    static bool __fastcall hookChatInput(void* unused, void* message) {
+        if (g_userCommands != nullptr && message != nullptr && g_stringContent != nullptr && g_stringDtor != nullptr) {
+            if (g_userCommands->onChatInput(g_stringContent(message))) {
+                g_stringDtor(message);
+                return true;
+            }
         }
 
-        return g_userCommands->onChatInput(g_stringContent(message));
-    }
-
-    // bool ChatInput(esl::CStringT message): the message is passed by value and the function
-    // destroys it. For a command, destroy it here and return true (handled, not sent) like the
-    // game does for "/" commands; otherwise run the game's function.
-    static __declspec(naked) void hookChatInput() {
-        __asm {
-            lea     eax, [esp + 4]
-            pushad
-            pushfd
-            push    eax
-            call    handleChatInput
-            mov     g_chatHandled, al
-            popfd
-            popad
-            cmp     byte ptr g_chatHandled, 0
-            jne     handled
-
-            push    0Ch
-            mov     eax, g_chatHandler
-            jmp     g_chatReturn
-
-        handled:
-            lea     ecx, [esp + 4]
-            call    g_stringDtor
-            mov     al, 1
-            ret     4
-        }
-    }
-
-    // The start of the chat send filter that runs before the chat input function: push <frameSize> /
-    // mov eax, <handler>.
-    static uint32_t g_filterFrameSize{ 0 };
-    static uintptr_t g_filterHandler{ 0 };
-    static uintptr_t g_filterReturn{ 0 };
-
-    // bool SendFilter(esl::CStringT message, x, y, z): the chat send filter that runs before the
-    // chat input function. 606.1 removed the repeated-message/timing code from this function; it
-    // still converts and destroys the message. Commands are answered here, before the rest of the
-    // chat path sees them, the same way as in hookChatInput: destroy the message and return true.
-    static __declspec(naked) void hookChatFilter() {
-        __asm {
-            lea     eax, [esp + 4]
-            pushad
-            pushfd
-            push    eax
-            call    handleChatInput
-            mov     g_chatHandled, al
-            popfd
-            popad
-            cmp     byte ptr g_chatHandled, 0
-            jne     handled
-
-            push    g_filterFrameSize
-            mov     eax, g_filterHandler
-            jmp     g_filterReturn
-
-        handled:
-            lea     ecx, [esp + 4]
-            call    g_stringDtor
-            mov     al, 1
-            ret     10h
-        }
+        return g_originalChatInput != nullptr ? g_originalChatInput(unused, message) : false;
     }
 
     UserCommands::UserCommands()
@@ -355,8 +313,7 @@ namespace kanan {
         m_enabled{ false },
         m_isAvailable{ false },
         m_prefixBuf{ '.', '\0' },
-        m_patch{},
-        m_filterPatch{}
+        m_chatInputHook{}
     {
         log("[UserCommands] Entering constructor...");
 
@@ -369,11 +326,20 @@ namespace kanan {
             return;
         }
 
-        g_stringCtor = (StringCtorFn)GetProcAddress(esl, "??0?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@QAE@PB_W@Z");
-        g_stringDefaultCtor = (StringDefaultCtorFn)GetProcAddress(esl, "??0?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@QAE@XZ");
-        g_stringDtor = (StringDtorFn)GetProcAddress(esl, "??1?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@QAE@XZ");
-        g_stringContent = (StringContentFn)GetProcAddress(esl, "?GetSafeContent@?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@QBEPB_WXZ");
-        g_interfaceMgr = (void**)GetProcAddress(pleione, "?s_pInstanceBlock@?$TSingleton@VCInterfaceMgr@pleione@@@esl@@0PAEA");
+        // 700.2 x64 export names (x86: ...QAE@PB_W@Z / ...QAE@XZ / ...QBEPB_WXZ).
+        g_stringCtor = (StringCtorFn)GetProcAddress(esl, "??0?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@QEAA@PEB_W@Z");
+        g_stringDefaultCtor = (StringDefaultCtorFn)GetProcAddress(esl, "??0?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@QEAA@XZ");
+        g_stringDtor = (StringDtorFn)GetProcAddress(esl, "??1?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@QEAA@XZ");
+        g_stringContent = (StringContentFn)GetProcAddress(esl, "?GetSafeContent@?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@QEBAPEB_WXZ");
+
+        // ?s_pInstanceBlock@?$TSingleton@VCInterfaceMgr@pleione@@@esl@@0PAEA is no longer exported
+        // by 700.2 Pleione.dll (it exports only 48 symbols). The interface-manager singleton block
+        // still sits between TSingleton<CPleione>'s slot (Pleione+0xD300A8) and TSingleton<CAccount>'s
+        // (Pleione+0xD300C0), at Pleione+0xD300B0 (VA 0x180D300B0); 700.2 code reads it the same way:
+        //   180018D61  mov rdi, qword ptr [rip+0xD17348]   ; CInterfaceMgr instance
+        //   180018DB1  mov rcx, rdi  / call 0x18049c16a    ; the chat line function below
+        // so it is still a pointer variable, dereferenced like the old export.
+        g_interfaceMgr = (void**)((uintptr_t)pleione + 0xD300B0);
 
         // Only needed by .price, which says so when it's missing.
         auto standard = GetModuleHandleA("Standard.dll");
@@ -382,25 +348,41 @@ namespace kanan {
             g_getGlobalTime = (GetGlobalTimeFn)GetProcAddress(standard, "?stdapi_GetGlobalTime@core@@YA_KXZ");
         }
 
-        // CInterfaceMgr's chat line function:
-        //   push 0Ch / mov eax, <handler> / call <prolog> / mov edi, ecx / xor ebx, ebx /
-        //   cmp [edi+48h], bl / jne ... / mov eax, [CWindowMgr instance] / cmp [eax+489h], bl
-        auto showChatLine = scan("Pleione.dll", "6A ? B8 ? ? ? ? E8 ? ? ? ? 8B F9 33 DB 38 5F ? 0F 85 ? ? ? ? A1 ? ? ? ? 38 98 ? ? 00 00");
+        // CInterfaceMgr's chat line function (700.2: Pleione 0x18049C16A, 307 bytes; the one
+        // ChatLog.cpp and ChatTranslator.cpp use too, 606.1 FUN_63abfc23):
+        //   18049C183  80 79 48 00           cmp byte ptr [rcx+0x48], 0 / jne <return>
+        //   18049C18D  48 8B 05 ..           mov rax, [rip+disp]        ; CWindowMgr instance block
+        //   18049C194  80 B8 91 04 00 00 01  cmp byte ptr [rax+0x491], 1
+        // (606.1: [this+0x48], CWindowMgr block +0x489, [this+0x58]; 700.2: +0x48, +0x491, +0x60.)
+        auto showChatLine = scan("Pleione.dll", "55 41 57 41 56 56 57 53 48 83 EC 58 48 8D 6C 24 50 48 C7 45 00 FE FF FF FF 80 79 48 00 0F 85");
 
-        // The entry pattern stops matching once another mod has hooked the function (the hook
-        // overwrites the prologue with a jmp), so fall back to the body 0x0C in and step back.
+        // The entry pattern stops matching once another mod has hooked the function (ChatLog hooks
+        // the same entry, and its hook overwrites the prologue with a jmp), so fall back to the
+        // body 0x19 in and step back.
         if (!showChatLine) {
-            if (auto body = scan("Pleione.dll", "8B F9 33 DB 38 5F ? 0F 85 ? ? ? ? A1 ? ? ? ? 38 98 ? ? 00 00")) {
-                showChatLine = *body - 0x0C;
+            if (auto body = scan("Pleione.dll", "80 79 48 00 0F 85 ? ? ? ? 48 8B 05 ? ? ? ? 80 B8 91 04 00 00 01")) {
+                showChatLine = *body - 0x19;
             }
         }
 
-        // The chat input function (605.0: the `mov esi,[CStringT::~CStringT]` load is gone; the
-        // dtor is called through its IAT slot at +0x28 instead of +29h):
-        //   push 0Ch / mov eax, <handler> / call <prolog> / and [ebp-4], 0 / push 0 /
-        //   lea ecx, [ebp+8] / call [CStringT::GetAt] / cmp ax, '/' / je ... /
-        //   or [ebp-4], -1 / lea ecx,[ebp+8] / call [CStringT::~CStringT] <-- +0x28
-        auto chatInput = scan("Pleione.dll", "6A ? B8 ? ? ? ? E8 ? ? ? ? 83 65 ? 00 6A ? 8D 4D ? FF 15 ? ? ? ? 66 83 F8 2F 74");
+        // The chat input function (700.2: Pleione 0x1800C2F34, 329 bytes):
+        //   1800C2F34  55 56 57 48 83 EC 50        push rbp/rsi/rdi, sub rsp,0x50
+        //   1800C2F3B  48 8D 6C 24 50              lea rbp,[rsp+0x50]
+        //   1800C2F40  48 C7 45 F8 FE FF FF FF     mov qword ptr [rbp-8], -2
+        //   1800C2F48  48 89 D1 / 48 89 55 D8      mov rcx,rdx / mov [rbp-0x28],rdx  ; rdx = message
+        //   1800C2F4F  31 D2                       xor edx,edx
+        //   1800C2F51  FF 15 ..                    call [CStringT::GetAt](message, 0)
+        //   1800C2F57  66 83 F8 2F                 cmp ax, '/'
+        //   1800C2F5B  0F 85 ..                    jne <return false>
+        // (606.1 had the same GetAt(0)/cmp '/' test; still passed by value, still destroyed by the
+        // function itself: `mov rcx,[rbp-0x28] / call [~CStringT]` at +0x139.)
+        auto chatInput = scan("Pleione.dll", "55 56 57 48 83 EC 50 48 8D 6C 24 50 48 C7 45 F8 FE FF FF FF 48 89 D1 48 89 55 D8 31 D2 FF 15 ? ? ? ? 66 83 F8 2F 0F 85");
+
+        if (!chatInput) {
+            if (auto body = scan("Pleione.dll", "48 89 D1 48 89 55 D8 31 D2 FF 15 ? ? ? ? 66 83 F8 2F 0F 85")) {
+                chatInput = *body - 0x14;
+            }
+        }
 
         if (g_stringCtor == nullptr || g_stringDefaultCtor == nullptr || g_stringDtor == nullptr ||
             g_stringContent == nullptr || g_interfaceMgr == nullptr || !showChatLine || !chatInput) {
@@ -409,66 +391,43 @@ namespace kanan {
             return;
         }
 
-        // The chat input function must destroy its message with the CStringT destructor
-        // (605.0: call [dtor] at +0x28, 6 bytes FF 15 <addr>).
-        if (*(uint16_t*)(*chatInput + 0x28) != 0x15FF || **(uintptr_t**)(*chatInput + 0x2A) != (uintptr_t)g_stringDtor) {
-            log("[UserCommands] Unexpected code at %p, not patching.", *chatInput);
+        // The chat input function must destroy its message with the CStringT destructor: in 700.2
+        // that is `FF 15 <slot>` (call qword ptr [rip+disp]) at +0x139, through the ESL import slot,
+        // which must hold the destructor this mod calls.
+        const auto dtorCall = *chatInput + 0x139;
+        const auto dtorSlot = (uintptr_t*)(dtorCall + 6 + *(int32_t*)(dtorCall + 2));
+
+        if (*(uint16_t*)dtorCall != 0x15FF || *dtorSlot != (uintptr_t)g_stringDtor) {
+            log("[UserCommands] Unexpected code at %p, not patching.", (void*)*chatInput);
             log("[UserCommands] Leaving constructor.");
             return;
         }
 
         g_showChatLine = (ShowChatLineFn)*showChatLine;
-        g_chatHandler = *(uintptr_t*)(*chatInput + 3);
-        g_chatReturn = *chatInput + 7;
-
-        auto rel = (uintptr_t)&hookChatInput - (*chatInput + 5);
-
-        m_patch.address = *chatInput;
-        m_patch.bytes = { 0xE9, (int16_t)(rel & 0xFF), (int16_t)((rel >> 8) & 0xFF), (int16_t)((rel >> 16) & 0xFF), (int16_t)((rel >> 24) & 0xFF), 0x90, 0x90 };
-        m_isAvailable = true;
         g_userCommands = this;
 
-        // The chat send filter, which passes messages on to the chat input function. Commands are
-        // caught here before anything else sees them; without it chatInput still handles them.
-        // 606.1 (the rate-limit/GetCodePageId preamble is gone; the frame size is now 0):
-        //   push <frameSize> / mov eax, <handler> / call <prolog> / and [ebp-4], 0 /
-        //   cmp byte ptr [ebp+10h], 0 / je ... / cmp dword ptr [ebp+14h], 1 / lea eax, [ebp+8] /
-        //   jne ... / push eax / call / jmp ... / push [ebp+0Ch] / push eax / call / pop ecx / pop ecx /
-        //   or [ebp-4], -1 / lea ecx, [ebp+8] / call [~CStringT] / mov al, 1 / ret 10h
-        auto chatFilter = scan("Pleione.dll", "6A ? B8 ? ? ? ? E8 ? ? ? ? 83 65 ? 00 80 7D ? 00 74 ? 83 7D ? 01 8D 45 ? 75 ? 50 E8 ? ? ? ? EB ? FF 75 ? 50 E8 ? ? ? ? 59 59 83 4D ? FF 8D 4D ? FF 15 ? ? ? ? B0 01 E8 ? ? ? ? C2 10 00");
+        m_chatInputHook = make_unique<FunctionHook>(*chatInput, (uintptr_t)&hookChatInput);
 
-        // It must also destroy its message with the CStringT destructor: call [~CStringT] at +39h
-        // (606.1; the call was at +90h in 605.0 and the matched pattern ends at it).
-        if (chatFilter && *(uint16_t*)(*chatFilter + 0x39) == 0x15FF && **(uintptr_t**)(*chatFilter + 0x3B) == (uintptr_t)g_stringDtor) {
-            g_filterFrameSize = *(uint8_t*)(*chatFilter + 1);
-            g_filterHandler = *(uintptr_t*)(*chatFilter + 3);
-            g_filterReturn = *chatFilter + 7;
-
-            auto filterRel = (uintptr_t)&hookChatFilter - (*chatFilter + 5);
-
-            m_filterPatch.address = *chatFilter;
-            m_filterPatch.bytes = { 0xE9, (int16_t)(filterRel & 0xFF), (int16_t)((filterRel >> 8) & 0xFF), (int16_t)((filterRel >> 16) & 0xFF), (int16_t)((filterRel >> 24) & 0xFF), 0x90, 0x90 };
-
-            log("[UserCommands] Found the chat send filter at %p", *chatFilter);
-        }
-        else {
-            log("[UserCommands] Failed to find the chat send filter; repeated commands may be skipped by the game.");
+        if (!m_chatInputHook->isValid()) {
+            log("[UserCommands] Failed to hook the chat input at %p", (void*)*chatInput);
+            m_chatInputHook.reset();
+            g_userCommands = nullptr;
+            log("[UserCommands] Leaving constructor.");
+            return;
         }
 
-        log("[UserCommands] Found the chat input at %p and the chat window at %p", *chatInput, *showChatLine);
+        g_originalChatInput = (ChatInputFn)m_chatInputHook->getOriginal();
+        m_isAvailable = true;
+
+        log("[UserCommands] Found the chat input at %p and the chat window at %p", (void*)*chatInput, (void*)*showChatLine);
         log("[UserCommands] Leaving constructor.");
     }
 
     UserCommands::~UserCommands() {
-        if (m_filterPatch.address != 0) {
-            undoPatch(m_filterPatch);
-        }
-        if (m_patch.address != 0) {
-            undoPatch(m_patch);
-        }
         if (g_userCommands == this) {
             g_userCommands = nullptr;
         }
+        g_originalChatInput = nullptr;
     }
 
     void UserCommands::setCombatSwapQuery(function<int()> query) {
@@ -732,20 +691,8 @@ namespace kanan {
 
         log("[UserCommands] Toggling %s", m_enabled ? "on" : "off");
 
-        if (m_enabled) {
-            patch(m_patch);
-
-            if (m_filterPatch.address != 0) {
-                patch(m_filterPatch);
-            }
-        }
-        else {
-            if (m_filterPatch.address != 0) {
-                undoPatch(m_filterPatch);
-            }
-
-            undoPatch(m_patch);
-        }
+        // 700.2: the chat input hook is always in place (a FunctionHook detour); onChatInput
+        // returns false while m_enabled is off, so the game's own chat input runs unchanged.
     }
 
     void UserCommands::onPatchUI() {

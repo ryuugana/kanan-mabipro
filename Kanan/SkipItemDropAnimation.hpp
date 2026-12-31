@@ -27,10 +27,11 @@ namespace kanan {
     private:
         // Renderer2's animation add: the animation's name and its .ani file's contents read into
         // memory, which CAnimation::Read then parses. Every .ani the game loads comes through it.
-        using AddAnimationFn = bool(__thiscall*)(void* self, const void* name, const void* data,
+        // 700.2 (x64): rcx = self, rdx = name (esl::CStringT*), r8 = data, r9d = size, [rsp+28h] = flag.
+        using AddAnimationFn = bool(*)(void* self, const void* name, const void* data,
             uint32_t size, int flag);
 
-        static bool __fastcall addAnimation(void* self, void* edx, const void* name, const void* data,
+        static bool addAnimation(void* self, const void* name, const void* data,
             uint32_t size, int flag);
 
         bool m_isEnabled;

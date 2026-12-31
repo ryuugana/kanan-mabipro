@@ -108,9 +108,9 @@ namespace kanan {
         // the balloon is drawn.
         struct BalloonRaw {
             int16_t anchorX, anchorY;   // the name tag's screen position
-            uint8_t created, visible;   // CBalloon +0x98, +0x99
-            int16_t window[8];          // +0x3C..+0x4A (the CWindow position and pick rects)
-            int16_t balloon[8];         // +0xEC..+0xFA (+0xEC/+0xEE are its left/right x)
+            uint8_t created, visible;   // CBalloon window +0xC4, +0xC5 (700.2)
+            int16_t window[8];          // CWindow +0x68..+0x76: x, y, width, height and the pick rect
+            uint16_t cbWord;            // CBalloon +0x14E (16-bit field zeroed by the CBalloon ctor)
             DWORD tick;
         };
 

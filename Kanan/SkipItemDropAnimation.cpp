@@ -15,29 +15,28 @@ using namespace std;
 
 namespace kanan {
     namespace {
-        // G13 client (Renderer2.dll), the animation manager's add. It wraps the .ani file the game read
-        // into memory in a CFixedMemoryFile, names it, and hands it to pleione::CAnimation::Read:
-        //   lea ecx, [ebp-40h] / call CFixedMemoryFile::CFixedMemoryFile
-        //   push 1 / push [ebp+10h] / push [ebp+0Ch] / call CFixedMemoryFile::Open
-        //   push [ebp+8] / lea ecx, [ebp-40h] / call CFileBase::SetName
+        // 700.2 (x64), Renderer2.dll: the animation manager's add. It wraps the .ani file the game
+        // read into memory in a CFixedMemoryFile, names it, and hands it to pleione::CAnimation::Read:
+        //   lea rcx, [rbp-60h]      / call CFixedMemoryFile::CFixedMemoryFile
+        //   lea rcx, [rbp-10h]      / call CStringT::CStringT (default)
+        //   mov rdx, data / mov r8d, size / mov r9d, 1 / call CFixedMemoryFile::Open
+        //   mov rdx, name / call CFileBase::SetName
         // Every .ani the game loads comes through it, the item appearance ones too.
         //
-        // Re-derived for client release 603.2 (Renderer2.dll, 2026-12-25; it no longer matched the
-        // 603.1 bytes: EH frame 0x34, CFixedMemoryFile at [ebp-40h], `and dword ptr [ebp-4], 0` /
-        // `xor bl, bl` in place of the 603.1 register spills). Four resource manager template
-        // instantiations now share these bytes (603.2: 0x1012df2e, 0x1012e03d, 0x1012e14c,
-        // 0x1013de49); we identify the animation one by checking that its call at +0xD6 targets the
-        // exported pleione::CAnimation::Read (0x1013c16a - only 0x1013de49 does).
+        // The x86 pattern (a `push 10h / mov eax, cookie / call __EH_prolog` frame around the
+        // CFixedMemoryFile calls) is gone in 700.2. The x64 build has the same template with seven
+        // instantiations sharing one prologue (the 603.2 build had four):
+        //   functions\18016662e_FUN_18016662e.c (394 bytes), one caller.
+        // The animation one is identified the same way as before: its call at +0xCF (old +0xD6)
+        // targets the exported pleione::CAnimation::Read (0x1800CB41E) - only 0x18016662E does.
         constexpr auto addAnimationPattern =
-            "6A 34 B8 ? ? ? ? E8 ? ? ? ? 8B F1 8D 4D C0 FF 15 ? ? ? ? 83 65 FC 00 8D 4D F0 FF 15 ? ? ? ? "
-            "83 65 EC 00 6A 01 FF 75 10 8D 4D C0 FF 75 0C C6 45 FC 01 32 DB FF 15 ? ? ? ? FF 75 08 "
-            "8D 4D C0 FF 15 ? ? ? ? FF 75 08 8D 4D F0 FF 15 ? ? ? ? 8B 06 8D 4D F0 51 8B CE FF 50 0C "
-            "8D 45 F0 50 8D 45 08 8D 7E 24 50 8B CF E8";
-        constexpr uintptr_t readCallOffset = 0xD6;
+            "55 41 56 56 57 53 48 81 EC 80 00 00 00 48 8D AC 24 80 00 00 00 48 C7 45 F8 FE FF FF FF "
+            "44 89 CB 4D 89 C6 48 89 D7 48 89 CE";
+        constexpr uintptr_t readCallOffset = 0xCF;
 
         // esl::CStringT<wchar_t>: a single pointer. GetSafeContent is what the game itself uses to read
-        // one, so the animation's name arrives as a plain string.
-        using StringContentFn = const wchar_t* (__thiscall*)(const void* str);
+        // one, so the animation's name arrives as a plain string. (700.2 ESL.dll: 0x180002E7E.)
+        using StringContentFn = const wchar_t* (*)(const void* str);
         static StringContentFn g_stringContent{ nullptr };
 
         // The animations in data/gfx/char/item/anim: item_appear, item_appear02 and their _from_prop
@@ -60,8 +59,9 @@ namespace kanan {
         }
     }
 
-    bool __fastcall SkipItemDropAnimation::addAnimation(void* self, void* edx, const void* name,
-        const void* data, uint32_t size, int flag) {
+    // x64: rcx = self, rdx = name (esl::CStringT*), r8 = data, r9d = size, [rsp+28h] = flag.
+    bool SkipItemDropAnimation::addAnimation(void* self, const void* name, const void* data,
+        uint32_t size, int flag) {
         auto original = g_mod != nullptr && g_mod->m_hook != nullptr
             ? (AddAnimationFn)g_mod->m_hook->getOriginal()
             : nullptr;
@@ -92,7 +92,7 @@ namespace kanan {
 
         if (auto esl = GetModuleHandleA("ESL.dll")) {
             g_stringContent = (StringContentFn)GetProcAddress(esl,
-                "?GetSafeContent@?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@QBEPB_WXZ");
+                "?GetSafeContent@?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@QEBAPEB_WXZ");
         }
 
         if (g_stringContent == nullptr) {
@@ -103,7 +103,7 @@ namespace kanan {
         int candidateCount{ 0 };
         auto renderer2 = GetModuleHandleA("Renderer2.dll");
         auto animationRead = renderer2
-            ? (uintptr_t)GetProcAddress(renderer2, "?Read@CAnimation@pleione@@QAE_NPAVCFileBase@esl@@@Z")
+            ? (uintptr_t)GetProcAddress(renderer2, "?Read@CAnimation@pleione@@QEAA_NPEAVCFileBase@esl@@@Z")
             : 0;
 
         if (animationRead != 0) {
@@ -115,7 +115,7 @@ namespace kanan {
                 auto readCall = *candidate + readCallOffset;
 
                 if (*(uint8_t*)readCall == 0xE8 &&
-                    readCall + 5 + *(int32_t*)(readCall + 1) == animationRead) {
+                    (uintptr_t)readCall + 5 + *(int32_t*)(readCall + 1) == animationRead) {
                     animationAdd = *candidate;
                     break;
                 }
@@ -134,8 +134,7 @@ namespace kanan {
             log("[SkipItemDropAnimation] Failed to find pleione::CAnimation::Read in Renderer2.dll");
         }
         else if (candidateCount != 0) {
-            log("[SkipItemDropAnimation] Failed to find the animation add (%d pattern hits, none calls CAnimation::Read)",
-                candidateCount);
+            log("[SkipItemDropAnimation] Failed to find the animation add (%d pattern hits, none calls CAnimation::Read)", candidateCount);
         }
         else {
             log("[SkipItemDropAnimation] Failed to find the animation add");

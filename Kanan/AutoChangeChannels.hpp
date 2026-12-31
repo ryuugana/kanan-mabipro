@@ -21,12 +21,10 @@ private:
     int m_channel{1};
     std::unique_ptr<FunctionHook> m_add_condition_hook{};
 
-    struct ConditionInfo {
-        char pad[0x10];
-        uint32_t id;
-    };
-
-    static int __fastcall hooked_add_condition(CCharacter::CConditionMgr::CCondition* condition, uint32_t EDX, int a2,
-        char a3, int a4, int a5, ConditionInfo* info);
+    // 700.2 x64: hooked core::IConditionMgr::OnAdd (Standard.dll 0x1801e9596):
+    //   void OnAdd(IConditionMgr* this /*rcx*/, ECharacterCondition id /*edx*/, bool flag /*r8b*/)
+    // (The old x86 anchor scanned Client.exe for a call to CConditionMgr::AddCondition with a
+    // ConditionInfo*; that code is not in 700.2 Client.exe or Pleione.dll.)
+    static void __fastcall hooked_on_add(void* condMgr, int conditionId, bool flag);
 };
 }

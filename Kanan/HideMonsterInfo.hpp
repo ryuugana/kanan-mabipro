@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <memory>
 
 #include <FunctionHook.hpp>
@@ -29,10 +30,11 @@ namespace kanan {
         // the "WEAKEST / ..." information only for those (buildRankPrefix's checks).
         static bool isMonster(void* character);
 
-        // CCatchBox::SetName(box, character) (Pleione): the client fills the ALT name tag here.
-        static void __fastcall setName(void* box, uintptr_t edx, void* character);
+        // Called from the relay before the tag's SetText: true when the tag must be left set up
+        // with no text at all (the old x86 mod returned early from the tag builder for monsters).
+        static bool shouldHideTag(void* character);
 
         bool m_isEnabled;
-        std::unique_ptr<FunctionHook> m_hook;
+        bool m_isHooked{ false };
     };
 }

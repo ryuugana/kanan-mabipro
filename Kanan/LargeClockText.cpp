@@ -1,4 +1,5 @@
 #include <cwchar>
+#include <limits>
 
 #include <imgui.h>
 
@@ -10,15 +11,27 @@
 using namespace std;
 
 namespace kanan {
-    // G13 client (Pleione.dll), where the clock's text is formatted:
-    //   push offset "{1}:{2} {0} "
-    //   lea ecx, [ebp+50h]
-    //   mov dword ptr [ebp-4], 4
-    // The pushed format is swapped for the same format wrapped in the client's <large> tag.
+    // 700.2 x64 client (Pleione.dll), CGameClockView::UpdateWindow, where the clock's text is
+    // formatted with the wide format string L"{1}:{2} {0} ":
+    //   ...
+    //   lea     rdx, [rip+disp32]          ; -> "{1}:{2} {0} "
+    //   lea     rcx, [rbp-0x18]            ; local esl::CStringT<wchar_t>
+    //   call    qword ptr [rip+...]        ; esl::CStringT<wchar_t>::CStringT(const wchar_t*)
+    //   lea     rcx, [rbp+0x18]
+    //   lea     rdx, [rbp-0x18]
+    //   call    qword ptr [rip+...]        ; esl::CFormatter::Build
+    // (the old x86 build pushed the format with "push imm32"). The x64 operand is a RIP-relative
+    // displacement, so the patch rewrites that 4-byte disp32 to point at our own format string:
+    // disp = newFormat - (leaAddress + 7). Our string must land within +/-2 GB of Pleione.dll; if
+    // it doesn't, the patch is refused (logged) and the mod stays off.
     namespace {
-        // 605.0 (CGameClockView::UpdateWindow recompiled: frame +0x50 -> +0x60, call ebx -> IAT calls):
-        //   push "{1}:{2} {0} " / call [esl ctor 0x63dae02c] / and [ebp-4], 0 / lea ecx,[ebp+0x60] / call [...]
-        constexpr auto clockPattern = "68 ? ? ? ? FF 15 ? ? ? ? 83 65 ? 00 8D 4D ? FF 15 ? ? ? ?";
+        // Keeps the language-branch prefix so the pattern is unique (the two other format
+        // branches use the same tail shape): hit = 0x180623360 in 700.2.
+        constexpr auto clockPattern =
+            "48 8B 9E A8 01 00 00 48 8D 4D 18 83 F8 02 0F 85 ? ? ? ? FF 15 ? ? ? ? "
+            "48 8D 15 ? ? ? ? 48 8D 4D E8 FF 15 ? ? ? ? 48 8D 4D 18 48 8D 55 E8";
+        constexpr uintptr_t formatLeaOffset = 0x1a;       // "48 8D 15 disp32" inside the pattern
+        constexpr uintptr_t formatDispOffset = 0x1d;      // its disp32 (7-byte instruction: +3)
         constexpr auto originalFormat = L"{1}:{2} {0} ";
     }
 
@@ -27,7 +40,7 @@ namespace kanan {
     // Kept free of C++ objects so the SEH guard can protect it.
     static bool isOriginalFormat(const wchar_t* format) {
         __try {
-            return wcscmp(format, originalFormat) == 0;
+            return format != nullptr && wcscmp(format, originalFormat) == 0;
         }
         __except (EXCEPTION_EXECUTE_HANDLER) {
             return false;
@@ -50,24 +63,37 @@ namespace kanan {
             return;
         }
 
-        auto format = *(const wchar_t**)(*address + 1);
+        auto leaAddress = *address + formatLeaOffset;
+        auto dispAddress = *address + formatDispOffset;
+        auto leaEnd = leaAddress + 7;
+        auto format = (const wchar_t*)(leaEnd + *(const int32_t*)dispAddress);
 
         if (!isOriginalFormat(format)) {
-            log("[LargeClockText] The clock format at %p isn't the one expected", *address);
+            log("[LargeClockText] The clock format at %p isn't the one expected", (void*)dispAddress);
             log("[LargeClockText] Leaving constructor");
             return;
         }
 
+        // The new string must be reachable with a 32-bit RIP-relative displacement.
         auto newFormat = (uintptr_t)&g_largeClockFormat[0];
+        auto delta = (int64_t)newFormat - (int64_t)leaEnd;
 
-        m_patch.address = *address + 1;
+        if (delta < std::numeric_limits<int32_t>::min() || delta > std::numeric_limits<int32_t>::max()) {
+            log("[LargeClockText] The new clock format is out of reach of the clock code (%p vs %p)", (void*)newFormat, (void*)leaEnd);
+            log("[LargeClockText] Leaving constructor");
+            return;
+        }
+
+        auto disp = (uint32_t)(int32_t)delta;
+
+        m_patch.address = dispAddress;
         m_patch.bytes = {
-            (int16_t)(newFormat & 0xFF), (int16_t)((newFormat >> 8) & 0xFF),
-            (int16_t)((newFormat >> 16) & 0xFF), (int16_t)((newFormat >> 24) & 0xFF)
+            (int16_t)(disp & 0xFF), (int16_t)((disp >> 8) & 0xFF),
+            (int16_t)((disp >> 16) & 0xFF), (int16_t)((disp >> 24) & 0xFF)
         };
         m_isReady = true;
 
-        log("[LargeClockText] Found the clock format at %p", *address);
+        log("[LargeClockText] Found the clock format at %p", (void*)dispAddress);
         log("[LargeClockText] Leaving constructor");
     }
 

@@ -56,40 +56,49 @@ namespace kanan {
         };
 
         // ESL.dll CStringT<wchar_t> exports
-        using EslStrCtorWFn       = EslStringW* (__thiscall*)(EslStringW* self, const wchar_t* text);
-        using EslStrDtorWFn       = void (__thiscall*)(EslStringW* self);
-        using EslStrSafeContentFn = const wchar_t* (__thiscall*)(const EslStringW* self);
+        using EslStrCtorWFn       = EslStringW* (__fastcall*)(EslStringW* self, const wchar_t* text);
+        using EslStrDtorWFn       = void (__fastcall*)(EslStringW* self);
+        using EslStrSafeContentFn = const wchar_t* (__fastcall*)(const EslStringW* self);
 
         // Renderer2.dll exports
-        using ResMgrEffectMgrFn       = void* (__thiscall*)(void* resMgr);
-        using EffMgrLoadXmlStrFn      = bool (__thiscall*)(void* effMgr, const EslStringW* xmlStr, bool overwrite);
-        using EffMgrGetEmitterTypeFn  = void* (__thiscall*)(void* effMgr, const EslStringW* name);
-        using EffBaseMakeRefFn        = uint32_t (__thiscall*)(void* effBase);
-        using EffBaseDestroyFn        = void (__thiscall*)(void* effBase);
-        using TexMgrFindTexFn         = void* (__thiscall*)(void* texMgr, const EslStringW* name);
-        using TexMgrLoadImmFn         = bool (__thiscall*)(void* texMgr, const EslStringW* name, const EslStringW* path);
-        using TexMgrLoadImmMemFn      = bool (__thiscall*)(void* texMgr, const EslStringW* name, const uint8_t* bytes, uint32_t len);
-        using TexMgrInvOrderFn        = void (__thiscall*)(void* texMgr);
-        using MatMgrGetMatIdFn        = uint32_t (__thiscall*)(void* matMgr, const EslStringW* matName);
-        using MatMgrFindFn            = const void* (__thiscall*)(void* matMgr, const EslStringW* matName);
-        using MatMgrGetMatIdFromTexFn = uint32_t (__thiscall*)(void* matMgr, const EslStringW* texName);
-        using MatMgrRegisterTexFn     = bool (__thiscall*)(void* matMgr, const EslStringW* texName, uint32_t matId);
-        using EffPlayerAddEffectFn    = bool (__thiscall*)(void* ep, const EslStringW* emitterName, const EslStringW* instName, uint32_t* outIdx, bool flag);
-        using EffPlayerPlayFn         = void (__thiscall*)(void* ep, uint32_t idx, uint32_t time, bool restart, bool flag);
-        using EffPlayerSetSizeRateFn  = void (__thiscall*)(void* ep, uint32_t idx, float rate);
-        using EffPlayerGetPlayLenFn   = uint32_t (__thiscall*)(void* ep, uint32_t idx);
-        using EffPlayerSetPlayLenFn   = void (__thiscall*)(void* ep, uint32_t idx, uint32_t lengthMs);
+        using ResMgrEffectMgrFn       = void* (__fastcall*)(void* resMgr);
+        using EffMgrLoadXmlStrFn      = bool (__fastcall*)(void* effMgr, const EslStringW* xmlStr, bool overwrite);
+        using EffMgrGetEmitterTypeFn  = void* (__fastcall*)(void* effMgr, const EslStringW* name);
+        using EffBaseMakeRefFn        = uint32_t (__fastcall*)(void* effBase);
+        using EffBaseDestroyFn        = void (__fastcall*)(void* effBase);
+        using TexMgrFindTexFn         = void* (__fastcall*)(void* texMgr, const EslStringW* name);
+        using TexMgrLoadImmFn         = bool (__fastcall*)(void* texMgr, const EslStringW* name, const EslStringW* path);
+        using TexMgrLoadImmMemFn      = bool (__fastcall*)(void* texMgr, const EslStringW* name, const uint8_t* bytes, uint32_t len);
+        using TexMgrInvOrderFn        = void (__fastcall*)(void* texMgr);
+        using MatMgrGetMatIdFn        = uint32_t (__fastcall*)(void* matMgr, const EslStringW* matName);
+        using MatMgrFindFn            = const void* (__fastcall*)(void* matMgr, const EslStringW* matName);
+        using MatMgrGetMatIdFromTexFn = uint32_t (__fastcall*)(void* matMgr, const EslStringW* texName);
+        using MatMgrRegisterTexFn     = bool (__fastcall*)(void* matMgr, const EslStringW* texName, uint32_t matId);
+        using EffPlayerAddEffectFn    = bool (__fastcall*)(void* ep, const EslStringW* emitterName, const EslStringW* instName, uint32_t* outIdx, bool flag);
+        using EffPlayerPlayFn         = void (__fastcall*)(void* ep, uint32_t idx, uint32_t time, bool restart, bool flag);
+        using EffPlayerSetSizeRateFn  = void (__fastcall*)(void* ep, uint32_t idx, float rate);
+        using EffPlayerGetPlayLenFn   = uint32_t (__fastcall*)(void* ep, uint32_t idx);
+        using EffPlayerSetPlayLenFn   = void (__fastcall*)(void* ep, uint32_t idx, uint32_t lengthMs);
 
         // Verified vtable helpers
-        using RendererIsInitFn         = bool (__thiscall*)(void* rendererObj);
-        using RendererGetCtxFn         = void* (__thiscall*)(void* rendererObj);
-        using CtxGetSubMgrFn           = void* (__thiscall*)(void* ctx);
-        using EmitterTypeDestroyPrimFn = void (__thiscall*)(void* emitterType, void* primitive);
+        using RendererIsInitFn         = bool (__fastcall*)(void* rendererObj);
+        using RendererGetCtxFn         = void* (__fastcall*)(void* rendererObj);
+        using CtxGetSubMgrFn           = void* (__fastcall*)(void* ctx);
+        using EmitterTypeDestroyPrimFn = void (__fastcall*)(void* emitterType, void* primitive);
 
-        // Verified 1-of-1 unique pattern in MabiPro G13 Pleione.dll for Fireball projectile tick/boom.
-        // __thiscall: uint8_t FireballTick(void* controller, int param1); propId is uint64_t at controller+0x30.
-        constexpr auto kFireballTickPattern = "6A ? B8 ? ? ? ? E8 ? ? ? ? 8B D9 80 7B ? 00 0F 85 ? ? ? ? 8D 4D ? FF 15 ? ? ? ? FF 15 ? ? ? ? 2B 43 ?";
-        using FireballTickFn = uint8_t (__thiscall*)(void* controller, int param1);
+        // 700.2 (x64) Pleione.dll fireball boom tick handler: FUN_18031bdb0 (0x18031BDB0, 1197
+        // bytes), slot [3] of the fireball_effect_handler vtable (vtable 0x1808BFEA8, slot pointer
+        // at 0x1808BFEC0, RTTI .?AVfireball_effect_handler@?A0x65A775AF@@). 1-of-1 pattern; the
+        // old x86 pattern (6A ? B8 ? ? ? ? E8 ... 2B 43 ?) no longer exists.
+        //
+        // x64: void FireballTick(void* controller /*rcx, this*/, void* owner /*rdx*/); returns void.
+        // The done byte is at controller+0x30 and the propId (uint64_t) the mod reads is at
+        // controller+0x38 (old x86 +0x30; +0x30 is now the flag byte).
+        constexpr auto kFireballTickPattern =
+            "55 41 57 41 56 41 54 56 57 53 48 81 EC ? ? ? ? 48 8D AC 24 ? ? ? ? 44 0F 29 45 ? "
+            "0F 29 7D ? 0F 29 75 ? 48 C7 45 ? FE FF FF FF 80 79 30 00 0F 85 ? ? ? ? "
+            "48 89 D7 48 89 CE FF 15 ? ? ? ? 2B 46 2C";
+        using FireballTickFn = void (__fastcall*)(void* controller, void* owner);
 
         // Resolved exports
         EslStrCtorWFn           g_strCtorW = nullptr;
@@ -126,7 +135,10 @@ namespace kanan {
                 return 0;
             }
 
-            const uint8_t* holder = *reinterpret_cast<const uint8_t* const*>(material + 0x30);
+            // 700.2: material + 0x58 is the pointer to the id holder (was +0x30 in 606.1);
+            // verified in CMaterialMgr::GetMaterialIdFromTextureName (0x1800026F6), which reads
+            // **(uint32_t**)(material + 0x58); 606.1 read material + 8 -> +0x30.
+            const uint8_t* holder = *reinterpret_cast<const uint8_t* const*>(material + 0x58);
             return holder != nullptr ? *reinterpret_cast<const uint32_t*>(holder) : 0u;
         }
         MatMgrGetMatIdFromTexFn g_matMgrGetMatIdFromTex = nullptr;
@@ -313,55 +325,51 @@ namespace kanan {
             outMatMgr = nullptr;
             outEffMgr = nullptr;
 
+            // 700.2 (x64) Renderer2 walk, verified against the 700.2 export table and vtables:
+            //   * ?g_cRendererBlock@pleione@@3PEAEEA (0x1802A0DD0) is the pointer variable that
+            //     Renderer2 startup (FUN_180089d82) fills with &g_cRendererContextBlock
+            //     (0x1802A0DD8, the CRendererContext object); dereference it once.
+            //   * CRendererContext vtable 0x1801BAFD8: slot 3 = IsInitialized (0x18008A736),
+            //     slot 7 = Device() returning the CDeviceContext (0x18008B4D8; old x86 byte
+            //     offsets 0x0C / 0x1C were slots 3 / 7, so the slot indices are unchanged and
+            //     the x64 byte offsets are 0x18 / 0x38).
+            //   * CDeviceContext vtable 0x1801BEBE8: slot 48 = TextureMgr (0x18004B6BE), slot 49 =
+            //     MaterialMgr (0x18004B6C4); old x86 byte offsets 0xC0 / 0xC4 were the same
+            //     slots 48 / 49 (x64 byte offsets 0x180 / 0x188).
+            //   * ?g_cResourceMgrBlock@pleione@@3PAEA (0x1802A1620) is still an in-place object;
+            //     EffectMgr comes from the same CResourceMgr::EffectMgr call as before (the
+            //     returned EffectMgr is the CEffectMgr behind g_cResourceMgrBlock).
             if (g_rendererBlockPtr == nullptr || g_resourceMgrBlock == nullptr || g_resMgrEffectMgr == nullptr) {
                 return false;
             }
 
-            // Verified from Renderer2.dll machine code:
-            //   mov ecx, dword ptr [g_cRendererBlock]
-            //   605.0: call [vtable + 0x0C] (IsInitialized); call [vtable + 0x1C] (Device/GetContext,
-            //   was 0x20); ctx->[vtable + 0xC0] (TextureMgr, was 0xD4); ctx->[vtable + 0xC4]
-            //   (MaterialMgr, was 0xD8). The old slots are now PreRender / TextRenderer / ImageRenderer.
-            void* rendererObj = *reinterpret_cast<void**>(g_rendererBlockPtr);
-            if (rendererObj == nullptr) {
+            void* rendererContext = *reinterpret_cast<void**>(g_rendererBlockPtr);
+            if (rendererContext == nullptr) {
                 return false;
             }
 
-            auto** rVtbl = *reinterpret_cast<void***>(rendererObj);
-            if (rVtbl == nullptr) {
+            auto** contextVtbl = *reinterpret_cast<void***>(rendererContext);
+            if (contextVtbl == nullptr || contextVtbl[3] == nullptr || contextVtbl[7] == nullptr) {
                 return false;
             }
 
-            auto isInit = reinterpret_cast<RendererIsInitFn>(rVtbl[0x0C / 4]);
-            if (isInit == nullptr || !isInit(rendererObj)) {
+            if (!reinterpret_cast<RendererIsInitFn>(contextVtbl[3])(rendererContext)) {
                 return false;
             }
 
-            auto getCtx = reinterpret_cast<RendererGetCtxFn>(rVtbl[0x1C / 4]);
-            if (getCtx == nullptr) {
+            void* deviceContext = reinterpret_cast<RendererGetCtxFn>(contextVtbl[7])(rendererContext);
+            if (deviceContext == nullptr) {
                 return false;
             }
 
-            void* ctx = getCtx(rendererObj);
-            if (ctx == nullptr) {
+            auto** deviceVtbl = *reinterpret_cast<void***>(deviceContext);
+            if (deviceVtbl == nullptr || deviceVtbl[48] == nullptr || deviceVtbl[49] == nullptr) {
                 return false;
             }
 
-            auto** ctxVtbl = *reinterpret_cast<void***>(ctx);
-            if (ctxVtbl == nullptr) {
-                return false;
-            }
-
-            auto getTexMgr = reinterpret_cast<CtxGetSubMgrFn>(ctxVtbl[0xC0 / 4]);
-            auto getMatMgr = reinterpret_cast<CtxGetSubMgrFn>(ctxVtbl[0xC4 / 4]);
-            if (getTexMgr == nullptr || getMatMgr == nullptr) {
-                return false;
-            }
-
-            outTexMgr = getTexMgr(ctx);
-            outMatMgr = getMatMgr(ctx);
+            outTexMgr = reinterpret_cast<CtxGetSubMgrFn>(deviceVtbl[48])(deviceContext);
+            outMatMgr = reinterpret_cast<CtxGetSubMgrFn>(deviceVtbl[49])(deviceContext);
             outEffMgr = g_resMgrEffectMgr(g_resourceMgrBlock);
-
             return outTexMgr != nullptr && outMatMgr != nullptr && outEffMgr != nullptr;
         }
 
@@ -387,24 +395,26 @@ namespace kanan {
         }
 
         // ---- Static Hook Trampolines ----
-        bool __fastcall hookEffectPlayerAddEffect(void* ep, void* /*edx*/, const void* emitterName, const void* instanceName, uint32_t* outIdx, bool flag) {
+        // x64 MSVC member ABI: rcx = this (effectplayer*), then rdx, r8, r9, then stack. There is no
+        // edx/this split, so the old dummy `edx` parameters are gone.
+        bool __fastcall hookEffectPlayerAddEffect(void* ep, const void* emitterName, const void* instanceName, uint32_t* outIdx, bool flag) {
             if (g_instance != nullptr) {
                 return g_instance->handleAddEffect(ep, emitterName, instanceName, outIdx, flag);
             }
             return false;
         }
 
-        void __fastcall hookEffectPlayerPlay(void* ep, void* /*edx*/, uint32_t idx, uint32_t time, bool restart, bool flag) {
+        void __fastcall hookEffectPlayerPlay(void* ep, uint32_t idx, uint32_t time, bool restart, bool flag) {
             if (g_instance != nullptr) {
                 g_instance->handlePlay(ep, idx, time, restart, flag);
             }
         }
 
-        uint8_t __fastcall hookFireballTick(void* controller, void* /*edx*/, int param1) {
+        // 700.2: void (controller in rcx, owner context in rdx).
+        void __fastcall hookFireballTick(void* controller, void* owner) {
             if (g_instance != nullptr) {
-                return g_instance->handleFireballTick(controller, param1);
+                g_instance->handleFireballTick(controller, owner);
             }
-            return 0;
         }
     } // anonymous namespace
 
@@ -450,31 +460,38 @@ namespace kanan {
             return false;
         }
 
-        g_strCtorW   = reinterpret_cast<EslStrCtorWFn>(GetProcAddress(esl, "??0?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@QAE@PB_W@Z"));
-        g_strDtorW   = reinterpret_cast<EslStrDtorWFn>(GetProcAddress(esl, "??1?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@QAE@XZ"));
-        g_strGetSafe = reinterpret_cast<EslStrSafeContentFn>(GetProcAddress(esl, "?GetSafeContent@?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@QBEPB_WXZ"));
+        // 700.2 (x64) mangling: QAE -> QEAA/QEBA, UBE -> UEBA, ABV -> AEBV, AAV -> AEAV, AAK -> AEAK,
+        // PAV -> PEAV, PB_W -> PEB_W, PBE -> PEBE, data 3PAEA -> 3PEAEEA (g_cRendererBlock only).
+        g_strCtorW   = reinterpret_cast<EslStrCtorWFn>(GetProcAddress(esl, "??0?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@QEAA@PEB_W@Z"));
+        g_strDtorW   = reinterpret_cast<EslStrDtorWFn>(GetProcAddress(esl, "??1?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@QEAA@XZ"));
+        g_strGetSafe = reinterpret_cast<EslStrSafeContentFn>(GetProcAddress(esl, "?GetSafeContent@?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@QEBAPEB_WXZ"));
 
-        g_rendererBlockPtr      = reinterpret_cast<void*>(GetProcAddress(r2, "?g_cRendererBlock@pleione@@3PAEA"));
+        // 700.2: ?g_cRendererBlock@pleione@@3PEAEEA is a pointer export (unsigned char*), not the
+        // block itself (see getRendererSubManagers); ?g_cResourceMgrBlock is unchanged (3PAEA).
+        g_rendererBlockPtr      = reinterpret_cast<void*>(GetProcAddress(r2, "?g_cRendererBlock@pleione@@3PEAEEA"));
         g_resourceMgrBlock      = reinterpret_cast<void*>(GetProcAddress(r2, "?g_cResourceMgrBlock@pleione@@3PAEA"));
-        g_resMgrEffectMgr       = reinterpret_cast<ResMgrEffectMgrFn>(GetProcAddress(r2, "?EffectMgr@CResourceMgr@pleione@@QAEAAVCEffectMgr@2@XZ"));
-        g_effMgrLoadXmlStr      = reinterpret_cast<EffMgrLoadXmlStrFn>(GetProcAddress(r2, "?LoadEmitterXMLString@CEffectMgr@pleione@@QAE_NABV?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@_N@Z"));
-        g_effMgrGetEmitterType  = reinterpret_cast<EffMgrGetEmitterTypeFn>(GetProcAddress(r2, "?GetEmitterType@CEffectMgr@pleione@@QAEPAVCEmitterType@2@ABV?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@@Z"));
-        g_effBaseMakeRef        = reinterpret_cast<EffBaseMakeRefFn>(GetProcAddress(r2, "?MakeReference@CEffectBase@pleione@@QAEKXZ"));
-        g_effBaseDestroy        = reinterpret_cast<EffBaseDestroyFn>(GetProcAddress(r2, "?Destroy@CEffectBase@pleione@@QAEXXZ"));
-        g_texMgrFindTex         = reinterpret_cast<TexMgrFindTexFn>(GetProcAddress(r2, "?FindTexture@CTextureMgrContext@pleione@@UBEQAUtexture@2@ABV?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@@Z"));
-        g_texMgrLoadImm         = reinterpret_cast<TexMgrLoadImmFn>(GetProcAddress(r2, "?_LoadImmediate@CTextureMgrContext@pleione@@AAE_NABV?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@0@Z"));
-        g_texMgrLoadImmMem      = reinterpret_cast<TexMgrLoadImmMemFn>(GetProcAddress(r2, "?_LoadImmediateFromMemory@CTextureMgrContext@pleione@@AAE_NABV?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@PBEK@Z"));
-        g_texMgrInvOrder        = reinterpret_cast<TexMgrInvOrderFn>(GetProcAddress(r2, "?InvalidateRenderingOrder@CTextureMgrContext@pleione@@QAEXXZ"));
+        g_resMgrEffectMgr       = reinterpret_cast<ResMgrEffectMgrFn>(GetProcAddress(r2, "?EffectMgr@CResourceMgr@pleione@@QEAAAEAVCEffectMgr@2@XZ"));
+        g_effMgrLoadXmlStr      = reinterpret_cast<EffMgrLoadXmlStrFn>(GetProcAddress(r2, "?LoadEmitterXMLString@CEffectMgr@pleione@@QEAA_NAEBV?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@_N@Z"));
+        g_effMgrGetEmitterType  = reinterpret_cast<EffMgrGetEmitterTypeFn>(GetProcAddress(r2, "?GetEmitterType@CEffectMgr@pleione@@QEAAPEAVCEmitterType@2@AEBV?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@@Z"));
+        g_effBaseMakeRef        = reinterpret_cast<EffBaseMakeRefFn>(GetProcAddress(r2, "?MakeReference@CEffectBase@pleione@@QEAAKXZ"));
+        g_effBaseDestroy        = reinterpret_cast<EffBaseDestroyFn>(GetProcAddress(r2, "?Destroy@CEffectBase@pleione@@QEAAXXZ"));
+        g_texMgrFindTex         = reinterpret_cast<TexMgrFindTexFn>(GetProcAddress(r2, "?FindTexture@CTextureMgrContext@pleione@@UEBAQEAUtexture@2@AEBV?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@@Z"));
+        g_texMgrLoadImm         = reinterpret_cast<TexMgrLoadImmFn>(GetProcAddress(r2, "?_LoadImmediate@CTextureMgrContext@pleione@@AEAA_NAEBV?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@0@Z"));
+        g_texMgrLoadImmMem      = reinterpret_cast<TexMgrLoadImmMemFn>(GetProcAddress(r2, "?_LoadImmediateFromMemory@CTextureMgrContext@pleione@@AEAA_NAEBV?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@PEBEK@Z"));
+        g_texMgrInvOrder        = reinterpret_cast<TexMgrInvOrderFn>(GetProcAddress(r2, "?InvalidateRenderingOrder@CTextureMgrContext@pleione@@QEAAXXZ"));
+        // 700.2: GetMaterialId is still not exported (unchanged x86 name kept on purpose; the lookup
+        // just returns null and materialIdForName falls back to ?Find).
         g_matMgrGetMatId        = reinterpret_cast<MatMgrGetMatIdFn>(GetProcAddress(r2, "?GetMaterialId@CMaterialMgr@pleione@@QAEKABV?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@@Z"));
-        // 605.0 no longer exports GetMaterialId; ?Find is the same lookup without the id read.
-        g_matMgrFind            = reinterpret_cast<MatMgrFindFn>(GetProcAddress(r2, "?Find@CMaterialMgr@pleione@@QAEPBUmaterial@2@ABV?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@@Z"));
-        g_matMgrGetMatIdFromTex = reinterpret_cast<MatMgrGetMatIdFromTexFn>(GetProcAddress(r2, "?GetMaterialIdFromTextureName@CMaterialMgr@pleione@@QAEKABV?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@@Z"));
-        g_matMgrRegisterTex     = reinterpret_cast<MatMgrRegisterTexFn>(GetProcAddress(r2, "?RegisterTexture@CMaterialMgr@pleione@@QAE_NABV?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@K@Z"));
-        g_addEffectAddr         = reinterpret_cast<void*>(GetProcAddress(r2, "?AddEffect@effectplayer@pleione@@QAE_NABV?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@0AAK_N@Z"));
-        g_playAddr              = reinterpret_cast<void*>(GetProcAddress(r2, "?Play@effectplayer@pleione@@QAEXKK_N0@Z"));
-        g_epSetSizeRate         = reinterpret_cast<EffPlayerSetSizeRateFn>(GetProcAddress(r2, "?SetSizeRate@effectplayer@pleione@@QAEXKM@Z"));
-        g_epGetPlayLen          = reinterpret_cast<EffPlayerGetPlayLenFn>(GetProcAddress(r2, "?GetPlayLength@effectplayer@pleione@@QAEKK@Z"));
-        g_epSetPlayLen          = reinterpret_cast<EffPlayerSetPlayLenFn>(GetProcAddress(r2, "?SetPlayLength@effectplayer@pleione@@QAEXKK@Z"));
+        // 605.0+ no longer exports GetMaterialId; ?Find returns the material and the id is read
+        // from the material+0x58 -> holder -> uint32 pair (700.2; 606.1 was material+0x30).
+        g_matMgrFind            = reinterpret_cast<MatMgrFindFn>(GetProcAddress(r2, "?Find@CMaterialMgr@pleione@@QEAAPEBUmaterial@2@AEBV?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@@Z"));
+        g_matMgrGetMatIdFromTex = reinterpret_cast<MatMgrGetMatIdFromTexFn>(GetProcAddress(r2, "?GetMaterialIdFromTextureName@CMaterialMgr@pleione@@QEAAKAEBV?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@@Z"));
+        g_matMgrRegisterTex     = reinterpret_cast<MatMgrRegisterTexFn>(GetProcAddress(r2, "?RegisterTexture@CMaterialMgr@pleione@@QEAA_NAEBV?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@K@Z"));
+        g_addEffectAddr         = reinterpret_cast<void*>(GetProcAddress(r2, "?AddEffect@effectplayer@pleione@@QEAA_NAEBV?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@0AEAK_N@Z"));
+        g_playAddr              = reinterpret_cast<void*>(GetProcAddress(r2, "?Play@effectplayer@pleione@@QEAAXKK_N0@Z"));
+        g_epSetSizeRate         = reinterpret_cast<EffPlayerSetSizeRateFn>(GetProcAddress(r2, "?SetSizeRate@effectplayer@pleione@@QEAAXKM@Z"));
+        g_epGetPlayLen          = reinterpret_cast<EffPlayerGetPlayLenFn>(GetProcAddress(r2, "?GetPlayLength@effectplayer@pleione@@QEAAKK@Z"));
+        g_epSetPlayLen          = reinterpret_cast<EffPlayerSetPlayLenFn>(GetProcAddress(r2, "?SetPlayLength@effectplayer@pleione@@QEAAXKK@Z"));
 
         m_exportsReady =
             g_strCtorW && g_strDtorW && g_strGetSafe &&
@@ -508,7 +525,7 @@ namespace kanan {
         if (fbTickAddr) {
             m_fbTickHook = make_unique<FunctionHook>(*fbTickAddr, reinterpret_cast<uintptr_t>(&hookFireballTick));
             if (m_fbTickHook->isValid()) {
-                log("[FireballEffect] Hooked Pleione Fireball tick @ 0x%X.", static_cast<unsigned int>(*fbTickAddr));
+                log("[FireballEffect] Hooked Pleione Fireball tick @ %p.", (void*)*fbTickAddr);
             }
         }
         else {
@@ -1523,17 +1540,19 @@ namespace kanan {
         }
     }
 
-    uint8_t FireballEffect::handleFireballTick(void* controller, int param1) {
+    // 700.2 (x64): void FireballTick(controller /*rcx*/, owner /*rdx*/). The propId the mod wants
+    // (uint64) moved from controller+0x30 to controller+0x38 (+0x30 is now the done flag byte).
+    void FireballEffect::handleFireballTick(void* controller, void* owner) {
         auto orig = reinterpret_cast<FireballTickFn>(m_fbTickHook->getOriginal());
         if (controller == nullptr) {
-            return orig(controller, param1);
+            orig(controller, owner);
+            return;
         }
 
         const uint64_t prevPropId = g_activeFireballPropId;
-        g_activeFireballPropId = *reinterpret_cast<const uint64_t*>(reinterpret_cast<uintptr_t>(controller) + 0x30);
-        uint8_t res = orig(controller, param1);
+        g_activeFireballPropId = *reinterpret_cast<const uint64_t*>(reinterpret_cast<uintptr_t>(controller) + 0x38);
+        orig(controller, owner);
         g_activeFireballPropId = prevPropId;
-        return res;
     }
 
     bool FireballEffect::handleAddEffect(void* ep, const void* emitterName, const void* instanceName, uint32_t* outIdx, bool flag) {
@@ -1620,28 +1639,28 @@ namespace kanan {
             return;
         }
 
-        // The emitter array lives inline in effectplayer: begin at +0x08, end at +0x0C, 0x70 bytes
-        // per unit (GetEmitterUnit and PlayAll read it there in both 604.0 and 605.0). The old code
-        // read `*(void**)(ep + 0x14)` as a pointer to the vector, but +0x14 is an unrelated object
-        // pointer, so the count/unit came out garbage and the instance-name CStringT at unit+8
-        // yielded a wild wchar_t* -> crash in _wcsicmp.
+        // The emitter array lives inline in effectplayer: begin at +0x08, end at +0x10, 0x80 bytes
+        // per unit (700.2 x64: GetEmitterUnit 0x1800CFF18 shifts the index by 7 and Play 0x1800D007C
+        // reads [rcx+8] .. [rcx+0x10]; the old x86 build had the end at +0x0C and a 0x70 stride).
+        // The unit's instance-name CStringT is at unit+0x10 (FindEffectByName 0x1800CFD34 compares
+        // `unit + 0x10`; old x86 unit+0x08).
         const uintptr_t epBase = reinterpret_cast<uintptr_t>(ep);
         const uintptr_t begin = *reinterpret_cast<const uintptr_t*>(epBase + 0x08);
-        const uintptr_t end = *reinterpret_cast<const uintptr_t*>(epBase + 0x0C);
+        const uintptr_t end = *reinterpret_cast<const uintptr_t*>(epBase + 0x10);
 
         if (begin == 0 || end <= begin) {
             orig(ep, idx, time, restart, flag);
             return;
         }
 
-        const uint32_t count = static_cast<uint32_t>((end - begin) / 0x70);
+        const uint32_t count = static_cast<uint32_t>((end - begin) / 0x80);
         if (idx >= count) {
             orig(ep, idx, time, restart, flag);
             return;
         }
 
-        const uintptr_t unit = begin + static_cast<uintptr_t>(idx) * 0x70;
-        const wchar_t* instName = safeEslContent(reinterpret_cast<const void*>(unit + 0x08));
+        const uintptr_t unit = begin + static_cast<uintptr_t>(idx) * 0x80;
+        const wchar_t* instName = safeEslContent(reinterpret_cast<const void*>(unit + 0x10));
 
         // Stage 3 projectile latency safety buffer:
         // Pleione (FUN_639f4a23) sets SetPlayLength(flightMs), while CFactory lives flightMs + 1000
@@ -1712,34 +1731,51 @@ namespace kanan {
                 if (applyCustom) {
                     m_everAppliedCustomCast = true;
                 }
+                // 700.2 x64 unit layout: +0x00 emitter type*, +0x08 primitive* (was +0x04),
+                // +0x10 instance-name CStringT, +0x1C start time, +0x20 accumulated time,
+                // +0x28 state, +0x74 scale (SetSizeRate 0x1800D08C8 stores there), +0x78 flags.
+                // The type vtable's destroy-primitive slot is [4] (byte offset 0x20; see
+                // RemoveAllEffects 0x1800CFA4D).
                 void* oldType = *reinterpret_cast<void**>(unit + 0x00);
                 if (oldType != desiredType) {
-                    void* oldPrim = *reinterpret_cast<void**>(unit + 0x04);
+                    void* oldPrim = *reinterpret_cast<void**>(unit + 0x08);
                     if (oldPrim != nullptr && oldType != nullptr) {
                         auto** typeVtbl = *reinterpret_cast<void***>(oldType);
                         if (typeVtbl != nullptr && typeVtbl[4] != nullptr) {
                             auto destroyPrim = reinterpret_cast<EmitterTypeDestroyPrimFn>(typeVtbl[4]);
                             destroyPrim(oldType, oldPrim);
                         }
-                        *reinterpret_cast<void**>(unit + 0x04) = nullptr;
+                        *reinterpret_cast<void**>(unit + 0x08) = nullptr;
                     }
                     if (oldType != nullptr) {
                         g_effBaseDestroy(oldType);
                     }
                     g_effBaseMakeRef(desiredType);
                     *reinterpret_cast<void**>(unit + 0x00) = desiredType;
+                    // Old x86 zeroed the two timing dwords at unit+0x10/+0x14; in the 700.2 unit
+                    // layout those are start time at +0x1C and accumulated time at +0x20 (Play
+                    // 0x1800D007C reads [unit+0x1C] / [unit+0x20]; old Play 0x1008D07F read +0x10
+                    // / +0x14). Reset both when swapping the emitter type.
                     *reinterpret_cast<int*>(unit + 0x1C) = 0;
-                    *reinterpret_cast<uint32_t*>(unit + 0x10) = 0;
-                    *reinterpret_cast<uint32_t*>(unit + 0x14) = 0;
+                    *reinterpret_cast<int*>(unit + 0x20) = 0;
                 }
 
                 if (isRegularCast) {
-                    auto* mat = reinterpret_cast<float*>(unit + 0x20);
-                    mat[3] = applyCustom ? preset->castingOffset[0] : 0.0f;
-                    mat[7] = applyCustom ? preset->castingOffset[1] : 0.0f;
-                    mat[11] = applyCustom ? preset->castingOffset[2] : 0.0f;
+                    // Casting-offset matrix: old x86 wrote translation entries mat[3]/[7]/[11]
+                    // at unit+0x20 (the old local transform matrix); in 700.2
+                    // GetLocalTransform (0x1800CFF88) / SetLocalTransform (0x1800D084A) use
+                    // unit+0x2C (old unit+0x20). Keep the preset offset for a selected pack, or
+                    // the 100/0/0 default (preset struct default) for the vanilla cast.
+                    std::array<float, 3> offset{ 100.0f, 0.0f, 0.0f };
+                    if (applyCustom && preset != nullptr) {
+                        offset = preset->castingOffset;
+                    }
+                    auto* matrix = reinterpret_cast<float*>(unit + 0x2C);
+                    matrix[3] = offset[0];
+                    matrix[7] = offset[1];
+                    matrix[11] = offset[2];
                 }
-                *reinterpret_cast<float*>(unit + 0x68) = desiredScale;
+                *reinterpret_cast<float*>(unit + 0x74) = desiredScale;  // 700.2: was unit+0x68
             }
         }
 

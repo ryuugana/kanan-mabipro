@@ -9,15 +9,18 @@ namespace kanan {
     // function, so every mod that adds an entry to the character menu goes through here (the
     // same idea as CharacterHook).
     //
-    // One node of the popup's menu list: a std::list node (0x14 bytes) holding the shared menu
-    // description { flags(4), label(4), id(4) }; the label is an esl::CStringT<wchar_t>.
+    // One node of the popup's menu list (700.2 x64: 0x28 bytes, allocated by Pleione 0x180744592)
+    // holding the shared menu description { flags(1+pad), esl::CStringT label (8-byte pointer), id }.
     struct CharacterMenuItem {
-        CharacterMenuItem* next;
-        CharacterMenuItem* prev;
-        uint32_t flags;
-        uint32_t label;
-        uint32_t id;
+        CharacterMenuItem* next;   // 0x00
+        CharacterMenuItem* prev;   // 0x08
+        uint32_t flags;            // 0x10
+        uint32_t pad;              // 0x14
+        uintptr_t label;           // 0x18  esl::CStringT<wchar_t> (single pointer on x64)
+        uint32_t id;               // 0x20
+        uint32_t pad2;             // 0x24
     };
+    static_assert(sizeof(CharacterMenuItem) == 0x28, "CharacterMenuItem must match the 0x28-byte x64 list node");
 
     // True when both popup hooks are installed.
     bool characterMenuAvailable();

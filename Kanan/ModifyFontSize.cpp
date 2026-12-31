@@ -10,16 +10,18 @@
 using namespace std;
 
 namespace kanan {
-    // G13 client (Pleione.dll), where the text options are set up for the TrueType font. The code
-    // only runs when the client uses its TrueType font settings (its language, or the
-    // "Enable TrueType Font" patch):
-    //   mov dword ptr [eax+9Ch], 0Bh         (text size 11)
-    //   mov dword ptr [eax+0A0h], ecx
-    //   mov byte ptr [eax+5Dh], 1
-    // The size is the immediate's low byte.
+    // 700.2 x64 (Pleione.dll): pleione::CWindowMgr::_ChangeTextOption(text_option&, long&) =
+    // FUN_18010b950 (0x18010b950, 79 bytes). Same body as the old x86 _ChangeTextOption
+    // (0x638a7147 in 606.1); the compiler merged the two dword stores into one qword store, so the
+    // text size lives at text_option+0x98 and the immediate is 32 bits wide:
+    //   mov qword ptr [rsi+98h], 0Bh         (text size 11, +9Ch = 0)
+    //   mov byte ptr [rsi+51h], 1
+    //   mov byte ptr [rsi+74h], 0
+    //   -> 48 C7 86 98 00 00 00 0B 00 00 00 C6 46 51 01 C6 46 74 00   @0x18010b985
+    // The size is the immediate's low byte (the low byte of the imm32 at instruction+7).
     namespace {
-        constexpr auto sizePattern = "C7 80 ? 00 00 00 ? 00 00 00 89 88 ? 00 00 00 C6 40 ? 01";
-        constexpr uintptr_t sizeOffset = 6;
+        constexpr auto sizePattern = "48 C7 ? ? ? ? ? 0B 00 00 00 C6 ? ? 01 C6 ? ? 00";
+        constexpr uintptr_t sizeOffset = 7;
         constexpr int defaultSize = 11;
         constexpr int minSize = 1;
         constexpr int maxSize = 30;

@@ -65,12 +65,21 @@ namespace kanan {
         constexpr int kMaxAtlasDim = 4096;
         constexpr int kAtlasGutter = 2;
 
-        // Verified 1-of-1 unique byte patterns in MabiPro G13 Pleione.dll (non-ASLR, 0 Bexon conflicts, 0 90 E8 hazards).
-        // 1) ShowCombatDamage @ 0x63a1180e: custom MSVC LTCG __usercall (ECX=ICombatant*, [esp+4]=CCharacter*,
-        //    [esp+8]=bool forceShowZero, [esp+0xC]=int xOffset; returns via plain `ret` 0 bytes — caller cleans stack).
-        constexpr auto showCombatDamagePattern = "6A ? B8 ? ? ? ? E8 ? ? ? ? 8B F1 33 C0 89 45 ? 39 45 08 0F 84 ? ? ? ? 3B F0";
-        // 2) pleione::CCharacterSticker::ShowDamage @ 0x63aef588: standard __thiscall (5 args, tail-jumps to AddDamage).
-        constexpr auto stickerShowDamagePattern = "55 8B EC 8B 49 ? 5D E9 ? ? ? ?";
+        // 700.2 x64 (Pleione.dll) patterns. Both verified 1 hit in Test\Pleione.dll.
+        // 1) ShowCombatDamage: Pleione.dll 0x18030EEB4 (FUN_18030eeb4, 777 bytes; old 606.1 x86 fn
+        //    FUN_639db756, 795 bytes). __fastcall void(void* combatant /*rcx*/, CCharacter* target /*rdx*/,
+        //    int xOffset /*r8d*/). The old 606.1 forceShowZero argument is gone (folded away; callers
+        //    always passed 0) and there are 3 arguments now. Returns void.
+        constexpr auto showCombatDamagePattern = "55 41 57 41 56 41 55 41 54 56 57 53 48 83 EC 78 48 8D 6C 24 70 48 C7 45 00 FE FF FF FF 48 85 D2 0F 84 ? ? ? ? 45 89 C6 48 89 D6 48 89 CB FF 15 ? ? ? ?";
+        // 2) pleione::CCharacterSticker::ShowDamage: Pleione.dll 0x1803B5D42 (FUN_1803b5d42, 26 bytes;
+        //    old 606.1 x86 stub FUN_6382f17d, 12 bytes). 700.2 takes CAppearance_Human* in rcx, does
+        //    rcx = [rcx+18h] (the CCharacterSticker*) and tail-jumps to 0x180047B9E, which does
+        //    rcx = [rcx+0A8h] and jumps to AddDamage (0x18078E558). The hooked stub receives the
+        //    CAppearance_Human*; hookedStickerShowDamage reads the sticker from +0x18 (see below).
+        constexpr auto stickerShowDamagePattern = "48 8B 49 18 48 85 C9 0F 85 ? ? ? ? C3 C3 CC 55 56 57 48 83 EC 40";
+        // 700.2: CAppearance_Human* -> CCharacterSticker* (the old 0x6382f17d stub's mov ecx,[ecx+7Ch]
+        // became [rcx+0A8h] for the caption list, and the sticker pointer lives at CAppearance+0x18).
+        constexpr uintptr_t appearanceStickerOffset = 0x18;
 
         // Verified core::ICombatant offsets (Standard/core__ICombatant.cpp).
         namespace combatantOffsets {
@@ -86,32 +95,61 @@ namespace kanan {
             constexpr uintptr_t attackerId = 0x88;          // uint64_t
         }
 
-        // Verified pleione::CCharacterSticker offsets (Pleione/pleione__CCharacterSticker.cpp).
+        // Verified pleione::CCharacterSticker offsets (700.2 x64; 606.1 x86 values in the comments).
         namespace stickerOffsets {
-            constexpr uintptr_t objectId = 0x28;            // uint64_t
-            constexpr uintptr_t character = 0x30;           // CCharacter*
-            constexpr uintptr_t headWorldPos = 0x34;        // float[4] (x, y, z, w)
-            constexpr uintptr_t bodyWorldPos = 0x44;        // float[4] (x, y, z, w)
-            constexpr uintptr_t damageAnchorX = 0x5C;       // int16_t
-            constexpr uintptr_t damageAnchorY = 0x60;       // int16_t
+            constexpr uintptr_t objectId = 0x38;            // uint64_t (was 0x28)
+            constexpr uintptr_t character = 0x40;           // CCharacter* (was 0x30)
+            constexpr uintptr_t headWorldPos = 0x48;        // float[4] (x, y, z, w) (was 0x34)
+            constexpr uintptr_t bodyWorldPos = 0x58;        // float[4] (x, y, z, w) (was 0x44)
+            constexpr uintptr_t damageAnchorX = 0x70;       // int16_t (was 0x5C)
+            constexpr uintptr_t damageAnchorY = 0x74;       // int16_t (was 0x60)
         }
 
-        // Verified pleione::CCharacter & CWindowMgr offsets (ShiftPetAttack.cpp / EntityHP.cpp).
+        // pleione::CCharacter offsets (700.2 x64; 606.1 x86 values in the comments).
         namespace charOffsets {
-            constexpr uintptr_t summonMaster = 0x114;       // core::ISummonMaster*
+            constexpr uintptr_t summonMaster = 0x1C0;       // core::ISummonMaster* (was 0x114)
         }
 
+        // pleione::CWindowMgr / pleione::CWindow layout offsets, re-anchored for 700.2 x64 (606.1 x86
+        // values are in the comments). Evidence (Pleione.dll corpus, 700.2):
+        //
+        // CWindow (polymorphic; RTTI COL 0x18088FC00 -> vtable 0x18088D528, ctor FUN_180127A6C):
+        //   - rect x1/y1/x2/y2: 0x70/0x72/0x74/0x76 (int16). CWindow::Render, vtable slot 6 =
+        //     FUN_180128084, tests `*(short*)(this+0x70) <= pickX <= *(short*)(this+0x74)` and
+        //     `*(short*)(this+0x72) <= pickY <= *(short*)(this+0x76)` (old: 0x44/0x46/0x48/0x4A);
+        //     FUN_180127D1A (SetRect) writes those four shorts; the ctor sets them to 0x4000.
+        //   - color0/color1: 0x7C/0x80 (0xAARRGGBB). FUN_1801282C8 (vtable slot 15) fills them from
+        //     the parent's gradient, FUN_180128730 blends 0x7C -> 0x80 by depth using FUN_180128774
+        //     (the 4-byte gradient mix), FUN_1801282B4 (slot 14) sets color0; the ctor zeroes
+        //     0x68..0x84 (old: 0x50/0x54).
+        //   - visible byte: 0xC5. FUN_180128084 tests `*(byte*)(this+0xC5) == 1` (old `this[0x99]`);
+        //     the ctor stores dword 0x00010100 at +0xC4 (so byte +0xC5 defaults to 1) (old: 0x99).
+        //   - baseImage: 0xC8, now an 8-byte pointer (old: 4-byte 0x9C). Ctor: `mov qword ptr
+        //     [rax+0xC8],0`; dtor FUN_180127D32 reads `*(qword*)(this+0xC8)`, frees it if non-null and
+        //     zeroes it (the base-panel image object).
+        //   - Other fields seen on the same walk, for reference: id at +0xC (old +8), x/y/w/h at
+        //     0x68/0x6A/0x6C/0x6E (old 0x3C..0x42), layer float at 0x78 (old 0x4C), flags dword at
+        //     +0x24 (old +0x18), +0x144 (old +0xE8).
+        //
+        // CWindowMgr (non-polymorphic; singleton pointer variable at Pleione+0xD300C8):
+        //   - firstWindow: 0x4E0 (old: 0x4B4). FUN_18010AFE2 (460 B) prepends a window:
+        //     `*(qword*)(wnd+0x120) = *(qword*)(mgr+0x4E0); *(qword*)(mgr+0x4E0) = wnd;`.
+        //   - nextWindow: 0x120 (old: 0xD4). The window-list walkers FUN_18010F660 (1032 B) and
+        //     FUN_18010FA68 (1388 B) — the 700.2 counterparts of the 606.1 x86 FUN_638a5AEF /
+        //     FUN_638A5D7E — loop `for (w = *(qword*)(mgr+0x4E0); w; w = *(qword*)(w+0x120))` and
+        //     read visible at +0xC5, rect at 0x68..0x6E, id at +0xC. FUN_180111322 (19 callers) and
+        //     FUN_180112B02 iterate the same list the same way.
         namespace windowOffsets {
-            constexpr uintptr_t firstWindow = 0x4B4;
-            constexpr uintptr_t nextWindow = 0xD4;
-            constexpr uintptr_t rectX1 = 0x44;
-            constexpr uintptr_t rectY1 = 0x46;
-            constexpr uintptr_t rectX2 = 0x48;
-            constexpr uintptr_t rectY2 = 0x4A;
-            constexpr uintptr_t color0 = 0x50;
-            constexpr uintptr_t color1 = 0x54;
-            constexpr uintptr_t visible = 0x99;
-            constexpr uintptr_t baseImage = 0x9C;
+            constexpr uintptr_t firstWindow = 0x4E0;
+            constexpr uintptr_t nextWindow = 0x120;
+            constexpr uintptr_t rectX1 = 0x70;
+            constexpr uintptr_t rectY1 = 0x72;
+            constexpr uintptr_t rectX2 = 0x74;
+            constexpr uintptr_t rectY2 = 0x76;
+            constexpr uintptr_t color0 = 0x7C;
+            constexpr uintptr_t color1 = 0x80;
+            constexpr uintptr_t visible = 0xC5;
+            constexpr uintptr_t baseImage = 0xC8;
         }
 
         static const char* const g_solidHudWindows[] = {
@@ -143,9 +181,13 @@ namespace kanan {
         using FileFreeFn = void(__thiscall*)(uintptr_t fs, const uint8_t* data);
         using IsMySlaveFn = bool(__thiscall*)(void* summonMaster, uint64_t id);
         using GetPetCharFn = uint64_t(__thiscall*)(void* summonMaster);
-        using GetWindowMgrFn = uintptr_t(__cdecl*)();
-        using StickerShowDamageFn = void(__fastcall*)(void* sticker, uintptr_t edx, int32_t damage, uint32_t flags,
+        // 700.2 x64: the hooked CCharacterSticker::ShowDamage stub takes CAppearance_Human* in rcx;
+        // damage = edx, flags = r8d, xOffset = r9d, color = [rsp+28h], delayMs = [rsp+30h].
+        using StickerShowDamageFn = void(__fastcall*)(void* appearance, int32_t damage, uint32_t flags,
             int32_t xOffset, uint32_t color, uint32_t delayMs);
+        // 700.2 x64 ShowCombatDamage: (core::ICombatant* combatant /*rcx*/, CCharacter* target /*rdx*/,
+        // int xOffset /*r8d*/), void return.
+        using ShowCombatDamageFn = void(__fastcall*)(void* combatant, void* targetChar, int32_t xOffset);
 
         struct GameApis {
             bool resolved{ false };
@@ -156,7 +198,11 @@ namespace kanan {
             FileFreeFn fileFree{ nullptr };
             IsMySlaveFn isMySlave{ nullptr };
             GetPetCharFn getPetChar{ nullptr };
-            GetWindowMgrFn getWindowMgr{ nullptr };
+            // 700.2: esl::TSingleton<CWindowMgr>::GetInstance is no longer exported from Pleione.dll
+            // (only 48 symbols are). Its s_pInstanceBlock slot is still a CWindowMgr* pointer
+            // variable at Pleione+0xD300C8 (VA 0x180D300C8); read *windowMgrSlot to get the manager.
+            uintptr_t* windowMgrSlot{ nullptr };
+            uintptr_t pleioneBase{ 0 };
         };
 
         static GameApis g_apis{};
@@ -169,24 +215,38 @@ namespace kanan {
             g_apis.resolved = true;
 
             if (auto esl = GetModuleHandleA("ESL.dll")) {
+                // 700.2 x64 mangled names (QAE... -> QEAA..., PB_W -> PEB_W, ABV -> AEBV, PAU -> PEAU).
                 constexpr auto eslTmpl = "?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@";
                 const string t = eslTmpl;
-                g_apis.stringFromText = (StringFromTextFn)GetProcAddress(esl, ("??0" + t + "@esl@@QAE@PB_W@Z").c_str());
-                g_apis.stringFree = (StringFreeFn)GetProcAddress(esl, ("??1" + t + "@esl@@QAE@XZ").c_str());
+                g_apis.stringFromText = (StringFromTextFn)GetProcAddress(esl, ("??0" + t + "@esl@@QEAA@PEB_W@Z").c_str());
+                g_apis.stringFree = (StringFreeFn)GetProcAddress(esl, ("??1" + t + "@esl@@QEAA@XZ").c_str());
                 g_apis.fileSystem = (uintptr_t)GetProcAddress(esl, "?g_cFileSystemBlock@esl@@3PAEA");
                 g_apis.fileLoad = (FileLoadFn)GetProcAddress(esl,
-                    "?LoadImmediate@CFileSystem@esl@@QAEPBEABV?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@2@AAKPAUfile_desc@2@@Z");
-                g_apis.fileFree = (FileFreeFn)GetProcAddress(esl, "?FreeImmediate@CFileSystem@esl@@QAEXPBE@Z");
+                    "?LoadImmediate@CFileSystem@esl@@QEAAPEBEAEBV?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@2@AEAKPEAUfile_desc@2@@Z");
+                g_apis.fileFree = (FileFreeFn)GetProcAddress(esl, "?FreeImmediate@CFileSystem@esl@@QEAAXPEBE@Z");
             }
 
             if (auto standard = GetModuleHandleA("Standard.dll")) {
-                g_apis.isMySlave = (IsMySlaveFn)GetProcAddress(standard, "?IsMySlave@ISummonMaster@core@@QBE_N_K@Z");
-                g_apis.getPetChar = (GetPetCharFn)GetProcAddress(standard, "?GetPetCharacter@ISummonMaster@core@@QBE_KXZ");
+                g_apis.isMySlave = (IsMySlaveFn)GetProcAddress(standard, "?IsMySlave@ISummonMaster@core@@QEBA_N_K@Z");
+                g_apis.getPetChar = (GetPetCharFn)GetProcAddress(standard, "?GetPetCharacter@ISummonMaster@core@@QEBA_KXZ");
             }
 
             if (auto pleione = GetModuleHandleA("Pleione.dll")) {
-                g_apis.getWindowMgr = (GetWindowMgrFn)GetProcAddress(pleione,
-                    "?GetInstance@?$TSingleton@VCWindowMgr@pleione@@@esl@@SAAAVCWindowMgr@pleione@@XZ");
+                // 700.2: TSingleton<CWindowMgr>::GetInstance is no longer exported (Pleione.dll
+                // exports only 48 symbols; 606.1 had 346). The singleton pointer variable
+                // (TSingleton<CWindowMgr>::s_pInstanceBlock, a pleione::CWindowMgr*) is still in
+                // Pleione's .data at Pleione+0xD300C8 (RVA 0xD300C8, VA 0x180D300C8, between the
+                // exported CPleione slot 0x180D300A8 and CAccount slot 0x180D300C0; the
+                // TSingleton<CWindowMgr> RTTI name is at 0x180D1AC40). Pleione's own code loads it
+                // as `this` for CWindowMgr methods: the 12-byte thunks `mov rcx,[rip+d]; jmp ...`,
+                // the name-tag text path (FUN_18011009C MeasureString / FUN_180111E96 RenderString
+                // called from FUN_180111874 / FUN_180112110 with *(void**)0x180D300C8), and the
+                // CWindowMgr::GetBackBufferExtent/SetBackBufferExtent callers (FUN_18010F092 /
+                // FUN_180112332). The window-list walkers FUN_18010F660 / FUN_18010FA68 read the
+                // first CWindow from [mgr+0x4E0]. The variable (not the pointer it holds) is valid
+                // as soon as Pleione is loaded, so store its address and dereference on each use.
+                g_apis.pleioneBase = (uintptr_t)pleione;
+                g_apis.windowMgrSlot = (uintptr_t*)(g_apis.pleioneBase + 0xD300C8);
             }
         }
 
@@ -345,13 +405,25 @@ namespace kanan {
             return false;
         }
 
+        // 700.2 x64 RTTI layout (was x86-specific): the vtable is preceded by the 8-byte
+        // CompleteObjectLocator pointer; the COL holds 32-bit RVAs (signature, offset, cdOffset,
+        // pTypeDescriptor, pClassDescriptor, pSelf) so the type descriptor is at
+        // ImageBase + *(uint32_t*)(COL+12), and TypeDescriptor is { void* pVFTable; void* spare;
+        // char name[]; } so the class name is inline at TD+0x10.
+        // Verified in Test\Pleione.dll: CWindow COL 0x18088FC00 -> TD RVA 0xD13450 -> name at
+        // 0x180D13460 = ".?AVCWindow@pleione@@"; CMiniMapView COL 0x180926610 -> name at
+        // 0x180D13220 = ".?AVCMiniMapView@pleione@@" (the strings g_solidHudWindows compares).
         static void readClassNameSafe(uintptr_t window, char* out, int size) {
             out[0] = '\0';
+            if (g_apis.pleioneBase == 0) {
+                return;
+            }
+
             __try {
-                auto vtable = *(uintptr_t*)window;
-                auto locator = *(uintptr_t*)(vtable - 4);
-                auto type = *(uintptr_t*)(locator + 12);
-                auto name = (const char*)(type + 8);
+                auto vtable = *(const uintptr_t*)window;
+                auto locator = *(const uintptr_t*)(vtable - sizeof(uintptr_t));
+                auto typeRva = *(const uint32_t*)(locator + 12);
+                auto name = (const char*)(g_apis.pleioneBase + typeRva + 0x10);
                 int i = 0;
                 for (; i < size - 1 && name[i] != '\0'; ++i) {
                     out[i] = name[i];
@@ -365,12 +437,12 @@ namespace kanan {
 
         static int readUiOccludersSafe(float interfaceScale, UiOccluder* out, int maxOut) {
             int n = 0;
-            if (g_apis.getWindowMgr == nullptr) {
+            if (g_apis.windowMgrSlot == nullptr) {
                 return 0;
             }
 
             __try {
-                auto mgr = g_apis.getWindowMgr();
+                auto mgr = *g_apis.windowMgrSlot;
                 if (mgr == 0) {
                     return 0;
                 }
@@ -395,7 +467,9 @@ namespace kanan {
                     auto c0 = *(const uint32_t*)(current + windowOffsets::color0);
                     auto c1 = *(const uint32_t*)(current + windowOffsets::color1);
                     auto alpha = (c0 >> 24) > (c1 >> 24) ? (c0 >> 24) : (c1 >> 24);
-                    bool transparent = alpha < 0x20 && *(const uint32_t*)(current + windowOffsets::baseImage) == 0;
+                    // 700.2: baseImage is an 8-byte pointer (CWindow+0xC8; ctor stores a qword 0 and
+                    // the dtor frees it as a pointer), so test the full pointer, not a dword.
+                    bool transparent = alpha < 0x20 && *(const uintptr_t*)(current + windowOffsets::baseImage) == 0;
 
                     if (transparent) {
                         char className[64]{};
@@ -2713,7 +2787,7 @@ namespace kanan {
 
         // Global singleton bridge for hooks
         static DamageSkins::Impl* g_impl{ nullptr };
-        static uintptr_t g_origShowCombatDamage{ 0 };
+        static ShowCombatDamageFn g_origShowCombatDamage{ nullptr };
         static StickerShowDamageFn g_origStickerShowDamage{ nullptr };
 
         static double nowSeconds() {
@@ -2880,7 +2954,7 @@ namespace kanan {
             g_impl = nullptr;
             showCombatDamageHook.reset();
             stickerShowDamageHook.reset();
-            g_origShowCombatDamage = 0;
+            g_origShowCombatDamage = nullptr;
             g_origStickerShowDamage = nullptr;
             activeSkin.releaseTexture();
             if (ftLib != nullptr) {
@@ -5432,7 +5506,7 @@ namespace kanan {
 
     // ---- Native Hook Trampolines ----
 
-    static void __stdcall onEnterShowCombatDamage(void* combatant, void* targetChar, uint32_t /*forceShowZero*/, int32_t /*xOffset*/) noexcept {
+    static void onEnterShowCombatDamage(void* combatant, void* targetChar) noexcept {
         if (tl_combatStack.depth < CombatContextStack::kMaxDepth) {
             auto& slot = tl_combatStack.items[tl_combatStack.depth];
             readCombatantSafe(combatant, targetChar, slot);
@@ -5440,56 +5514,46 @@ namespace kanan {
         }
     }
 
-    static void __stdcall onLeaveShowCombatDamage() noexcept {
+    static void onLeaveShowCombatDamage() noexcept {
         if (tl_combatStack.depth > 0) {
             --tl_combatStack.depth;
             tl_combatStack.items[tl_combatStack.depth].valid = false;
         }
     }
 
-    // Verified MSVC LTCG __usercall at Pleione.dll 0x63a1180e:
-    //   ECX = core::ICombatant*, [esp+4] = CCharacter*, [esp+8] = bool forceShowZero, [esp+0xC] = int xOffset
-    //   Returns via plain `ret` (0 bytes) — caller cleans 0xC bytes on stack!
-    __declspec(naked) static void hookedShowCombatDamage() {
-        __asm {
-            push ebp
-            mov ebp, esp
-            push ecx
-            push edx
+    // 700.2 x64: pleione::ShowCombatDamage, Pleione.dll 0x18030EEB4 (FUN_18030eeb4, 777 bytes).
+    // __fastcall void(void* combatant /*rcx*/, CCharacter* target /*rdx*/, int xOffset /*r8d*/).
+    // The old 606.1 __usercall had an extra bool forceShowZero ([esp+8]) that 700.2 no longer takes,
+    // and the function returns void. The old naked asm trampoline is a plain C++ detour now.
+    static void __fastcall hookedShowCombatDamage(void* combatant, void* targetChar, int32_t xOffset) noexcept {
+        onEnterShowCombatDamage(combatant, targetChar);
 
-            push dword ptr [ebp + 0x10]
-            push dword ptr [ebp + 0x0C]
-            push dword ptr [ebp + 0x08]
-            push ecx
-            call onEnterShowCombatDamage
-
-            mov ecx, dword ptr [ebp - 4]
-            push dword ptr [ebp + 0x10]
-            push dword ptr [ebp + 0x0C]
-            push dword ptr [ebp + 0x08]
-            call dword ptr [g_origShowCombatDamage]
-            add esp, 0x0C
-
-            push eax
-            call onLeaveShowCombatDamage
-            pop eax
-
-            pop edx
-            pop ecx
-            pop ebp
-            ret
+        if (g_origShowCombatDamage != nullptr) {
+            g_origShowCombatDamage(combatant, targetChar, xOffset);
         }
+
+        onLeaveShowCombatDamage();
     }
 
-    static void __fastcall hookedStickerShowDamage(void* sticker, uintptr_t edx,
-        int32_t damage, uint32_t flags, int32_t xOffset, uint32_t color, uint32_t delayMs)
+    // 700.2 x64: hooked CCharacterSticker::ShowDamage stub, Pleione.dll 0x1803B5D42. It receives the
+    // CAppearance_Human* in rcx (the old 606.1 stub received the CCharacterSticker* itself); the
+    // sticker is at [appearance+18h]. damage = edx, flags = r8d, xOffset = r9d, color = [rsp+28h],
+    // delayMs = [rsp+30h].
+    static void __fastcall hookedStickerShowDamage(void* appearance, int32_t damage, uint32_t flags,
+        int32_t xOffset, uint32_t color, uint32_t delayMs)
     {
-        if (g_impl != nullptr && g_impl->handleNativeShowDamage(sticker, damage, flags, xOffset, color, delayMs)) {
+        if (appearance == nullptr) {
+            return;
+        }
+
+        auto sticker = *(void**)(reinterpret_cast<char*>(appearance) + appearanceStickerOffset);
+
+        if (sticker != nullptr && g_impl != nullptr && g_impl->handleNativeShowDamage(sticker, damage, flags, xOffset, color, delayMs)) {
             return; // Cleanly suppressed — no CDamageCaption::_caption_ node inserted or leaked
         }
 
         if (g_origStickerShowDamage != nullptr) {
-            g_origStickerShowDamage(sticker, edx, damage, flags, xOffset, color, delayMs);
+            g_origStickerShowDamage(appearance, damage, flags, xOffset, color, delayMs);
         }
     }
 
@@ -5503,7 +5567,7 @@ namespace kanan {
         if (auto addr = scan("Pleione.dll", showCombatDamagePattern)) {
             auto hook = make_unique<FunctionHook>(*addr, (uintptr_t)&hookedShowCombatDamage);
             if (hook->isValid()) {
-                g_origShowCombatDamage = hook->getOriginal();
+                g_origShowCombatDamage = (ShowCombatDamageFn)hook->getOriginal();
                 showCombatDamageHook = move(hook);
                 log("[DamageSkins] Hooked ShowCombatDamage @ %p", (void*)*addr);
             }

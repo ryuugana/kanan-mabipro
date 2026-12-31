@@ -15,26 +15,37 @@ namespace kanan {
         m_quality{ GAME_QUALITY },
         m_patches{}
     {
-        // Pleione.dll passes a hard-coded JPEG quality of 90 (PUSH 5Ah) down to
+        // Pleione.dll passes a hard-coded JPEG quality of 90 down to
         // pleione::CRendererContext::CaptureScreen, which hands it to esl::CIJL::WriteJPEG (EXL.dll).
-        // We change that PUSH imm8 instead of hooking the JPEG writer.
+        // We change that immediate instead of hooking the JPEG writer.
         // The 50% quality used for the "report a player" screenshot upload is left alone.
+        //
+        // 700.2 x64: the quality is no longer `push 5Ah` but the 4th integer argument:
+        //   41 B9 5A 00 00 00   mov r9d, 5Ah
+        // passed to the full-screen capture helper FUN_18001182e (Pleione 0x18001182e) or straight
+        // into the renderer's capture vtable (slot +0x208 / +0x210 / +0x218, was +0x10C/+0x110).
+        // Each site below was verified to match once in the 700.2 Pleione.dll; the offset is the
+        // position of the quality byte (the low byte of the r9d immediate) from the match.
         struct Site {
             const char* pattern;
             int offset;
         };
 
         const Site sites[] = {
-            // 605.0 patterns (registers/frame slots/state bytes changed; the capture vtable slot moved
-            // 0x148 -> 0x110).
-            // Capture of part of the screen: PUSH 5Ah / PUSH [ESI+8] / PUSH EDI / CALL [EAX+110h]
-            { "6A 5A FF 76 08 57 FF 90 ? ? ? ?", 1 },
-            // The three callers that pass quality 90 to the full-screen capture helper:
-            // two in a network message handler, one elsewhere.
-            { "8B 4E 24 6A 5A 50 8D 45 ? 50 C6 45 ? 02 E8", 4 },
-            { "8B 4E 24 6A 5A 50 8D 45 ? 50 C6 45 ? 01 E8", 4 },
-            { "8B 4D ? 6A 5A 50 8D 45 ? 50 C7 45 ? 07 00 00 00 E8", 4 },
+            // FUN_18000189e (649 B, was FUN_638019fa): the two full-screen call sites.
+            { "4C 8D 45 F8 48 89 F1 41 B9 5A 00 00 00 E8 ? ? ? ? 48 8D 4D E8 FF 15", 9 },
+            { "4C 8D 45 F8 48 89 F9 41 B9 5A 00 00 00 E8 ? ? ? ? 48 8D 4D E0 FF 15", 9 },
+            // FUN_180010e1e (2047 B, was OnKeyDown): one full-screen call site.
+            { "48 89 F1 49 89 F8 41 B9 5A 00 00 00 E8 ? ? ? ? 48 8D 4D E8", 8 },
+            // FUN_18001208c (138 B, was FUN_6380cbcb): region capture wrapper (vtable +0x218).
+            { "48 8B 55 F0 41 B9 5A 00 00 00 41 FF D2 48 8B 45 F0", 6 },
+            // FUN_1800123c4 (85 B): second region capture wrapper (vtable +0x210). New path in
+            // 700.2 - not one of the 4 old sites, but the same hard-coded 90.
+            { "4D 89 D8 41 B9 5A 00 00 00 FF 97 10 02 00 00 90 48 83 C4 48", 5 },
         };
+
+        // The 50% report-a-player path (FUN_180650404, `mov r9d,32h` at 0x180650498) is not in
+        // this list on purpose.
 
         for (const auto& site : sites) {
             auto address = scan("Pleione.dll", site.pattern);
@@ -75,7 +86,7 @@ namespace kanan {
             log("[ScreenshotQuality] Setting screenshot quality to %d", m_quality);
 
             for (auto& p : m_patches) {
-                // PUSH imm8 is sign-extended, 1..100 always fits.
+                // Only the low byte of the r9d imm32 is written; 1..100 always fits.
                 p.bytes = { (int16_t)m_quality };
                 patch(p);
             }
