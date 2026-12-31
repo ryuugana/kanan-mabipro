@@ -48,26 +48,41 @@ namespace kanan {
         // FUN_180226eec reads *(this+0x48) and passes it as the sound's 3D-position character.
         constexpr uintptr_t actionOwnerOffset = 0x48;
 
-        // core::SConditionDesc offsets (Standard.dll).
-        constexpr uintptr_t condEngNameOffset = 0x0C;
-        constexpr uintptr_t condLocalNameOffset = 0x10;
-        constexpr uintptr_t condDescOffset = 0x14;
-        constexpr uintptr_t condImageFileOffset = 0x18;
-        constexpr uintptr_t condPosXOffset = 0x1C;
-        constexpr uintptr_t condPosYOffset = 0x20;
-        constexpr uintptr_t condDurationTypeOffset = 0x30;
-        constexpr uintptr_t condDefaultDurationOffset = 0x34;
+        // core::SConditionDesc offsets (Standard.dll), 700.2 x64. esl::CStringT<wchar_t> is a
+        // single pointer (8 bytes) on x64, so each string field is 8-byte spaced. Verified in
+        // CConditionDescMgr::LoadXML (Standard.dll 0x180009412): ConditionEngName -> [desc+0x10]
+        // (lea rcx,[rax+0x10] @ 0x180009663), ConditionLocalName -> +0x18 (@ 0x18000969f),
+        // Description -> +0x20 (@ 0x1800096d7), ImageFile -> +0x28 (@ 0x18000970f),
+        // PositionX -> dword +0x30 (@ 0x180009750), PositionY -> dword +0x34 (@ 0x180009787),
+        // DurationType -> dword +0x50 (@ 0x18000986a), DefaultDurationTime -> dword +0x54 (@ 0x1800098a1).
+        // (606.1 x86 values were 0x0C / 0x10 / 0x14 / 0x18 / 0x1C / 0x20 / 0x30 / 0x34.)
+        constexpr uintptr_t condEngNameOffset = 0x10;
+        constexpr uintptr_t condLocalNameOffset = 0x18;
+        constexpr uintptr_t condDescOffset = 0x20;
+        constexpr uintptr_t condImageFileOffset = 0x28;
+        constexpr uintptr_t condPosXOffset = 0x30;
+        constexpr uintptr_t condPosYOffset = 0x34;
+        constexpr uintptr_t condDurationTypeOffset = 0x50;
+        constexpr uintptr_t condDefaultDurationOffset = 0x54;
 
-        // core::SSkillDesc offsets (Standard.dll).
-        constexpr uintptr_t skillLocalNameOffset = 0x08;
-        constexpr uintptr_t skillImageFileOffset = 0x48;
-        constexpr uintptr_t skillXOffset = 0x4C;
-        constexpr uintptr_t skillYOffset = 0x50;
+        // core::SSkillDesc offsets (Standard.dll), 700.2 x64. Verified in:
+        //   GetLocalName 0x1801abe24: `lea rdx,[rcx+0x10]` (SkillLocalName -> +0x10);
+        //   GetImageFile 0x1801abe06: `lea rdx,[rcx+0x70]` (ImageFile -> +0x70);
+        //   BuildDesc 0x1801b7328: PositionX -> dword [rcx+0x78] (@ 0x1801b7917),
+        //                          PositionY -> dword [rcx+0x7c] (@ 0x1801b795f).
+        // (606.1 x86 values were 0x08 / 0x48 / 0x4C / 0x50.)
+        constexpr uintptr_t skillLocalNameOffset = 0x10;
+        constexpr uintptr_t skillImageFileOffset = 0x70;
+        constexpr uintptr_t skillXOffset = 0x78;
+        constexpr uintptr_t skillYOffset = 0x7C;
 
-        // SSkillLevelDesc Var1 offset (Var1..Var14 are contiguous floats at 0xDC + (n-1)*4).
-        constexpr uintptr_t skillLevelVar1Offset = 0xDC;
-        // Magic Shields (Fire/Ice/Lightning/Natural) duration offset in SSkillLevelDesc (Var5, ms).
-        constexpr uintptr_t magicShieldDurationOffset = 0xEC;
+        // SSkillLevelDesc Var1 offset, 700.2 x64: Var1..Var20 are contiguous floats starting at
+        // +0x120 (Standard.dll FUN_1801b9779 writes Var1 -> [param+0x120], Var2 -> +0x124, ...,
+        // Var14 -> +0x154; was 0xDC on 606.1 x86).
+        constexpr uintptr_t skillLevelVar1Offset = 0x120;
+        // Magic Shields (Fire/Ice/Lightning/Natural) duration offset in SSkillLevelDesc
+        // (Var5, ms) = Var1 + 4*4 = 0x130 on 700.2 x64 (was 0xEC on 606.1 x86).
+        constexpr uintptr_t magicShieldDurationOffset = 0x130;
 
         // Tracked special skill IDs.
         constexpr uint16_t cookingSkillId = 10020;
@@ -101,7 +116,9 @@ namespace kanan {
             true
         };
 
-        // Number of conditions the client tracks (IDs 0..160).
+        // Number of conditions the client tracks (IDs 0..160). Unchanged on 700.2 x64:
+        // Standard.dll CConditionDescMgr::LoadXML 0x180009412 has `cmp ecx, 0xA1` (161) at
+        // 0x180009947 (bytes 81 F9 A1 00 00 00 7C 11) rejecting ConditionID >= 161.
         constexpr uint32_t conditionCount = 161;
 
         // Minimum icon size (px) and bar layout constants.
@@ -882,9 +899,14 @@ namespace kanan {
             outBuf[0] = L'\0';
 
             __try {
-                // IConditionMgr::GetMeta(ECharacterCondition, CStringT&) is vtable slot 0x0C (offset 0x30).
+                // IConditionMgr::GetMeta(ECharacterCondition, CStringT&) is vtable slot 12
+                // (0x1801e9582). 700.2 x64 vtable starts at 0x1802d03c8 (COL/RTTI at 0x1802d03c0 =
+                // .?AVIConditionMgr@core@@), so the byte offset is 12*8 = 0x60 (was 0x30 on x86
+                // where slots were 4 bytes). Slot 0 = deleting dtor, 1.. = ReadMsg, WriteMsgFast,
+                // LoadFromDB, WriteToDB, WriteToFile, Update, Add, Remove, ReserveAddPoisonAttack,
+                // ReserveAddCondition, GetRemainTime, GetMeta(bool,...).
                 auto vtable = *(uintptr_t**)condMgr;
-                auto getMeta = (ConditionGetMetaFn)vtable[0x30 / sizeof(uintptr_t)];
+                auto getMeta = (ConditionGetMetaFn)vtable[0x60 / sizeof(uintptr_t)];
                 EslString str{};
                 g_fns.stringFromText(&str, L"");
                 auto ok = getMeta(condMgr, condId, &str);
@@ -1097,8 +1119,9 @@ namespace kanan {
                 if (param == nullptr) {
                     return nullptr;
                 }
-                // Verified in Standard.dll!IParameterBase2::GetName (@ 0x100816b3): esl::CStringT<wchar_t> at param + 0x14.
-                return readEslStringSafe((const void*)((uintptr_t)param + 0x14));
+                // 700.2 x64 Standard.dll!IParameterBase2::GetName (0x18003ea1c) does
+                // `lea rdx,[rcx+0x28]` -> esl::CStringT<wchar_t> name at param + 0x28 (x86 was 0x14).
+                return readEslStringSafe((const void*)((uintptr_t)param + 0x28));
             }
             __except (EXCEPTION_EXECUTE_HANDLER) {
                 return nullptr;

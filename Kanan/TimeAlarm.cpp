@@ -26,7 +26,9 @@ namespace kanan {
     using GlobalTimeToGameTimeFn = void(*)(uint64_t time, unsigned long* day, unsigned long* hour, unsigned long* minute);
     using ShowCaptionFn = void(*)(uint64_t id, const void* text, int style, unsigned long time1, unsigned long time2, unsigned long color, uint64_t unknown);
     using LocalizerInstanceFn = void* (*)();
-    using GetLocalTextFn = void*(*)(void* outFormatter, void* localizer, const void* key);
+    // GetLocalText(CLocalizer* this, CFormatter* out, const CStringT& key) on x64: this in rcx,
+    // the CFormatter return buffer in rdx, the key in r8 (verified in Standard.dll 0x180076bc6).
+    using GetLocalTextFn = void*(*)(void* localizer, void* outFormatter, const void* key);
     // esl (ESL.dll)
     using StringCtorFn = void*(*)(void* str, const wchar_t* text);
     using StringDtorFn = void*(*)(void* str);
@@ -281,7 +283,7 @@ namespace kanan {
 
         g_stringCtor(key, message);
         // x64: the returned CFormatter / CStringT is built in the hidden buffer passed first (rcx).
-        g_getLocalText(formatter, g_localizerInstance(), key);
+        g_getLocalText(g_localizerInstance(), formatter, key);
         g_formatterToString(caption, formatter);
         g_showCaption(CAPTION_ID, caption, alarm.style, CAPTION_TIME, CAPTION_TIME, 0xFFFFFFFF, 0);
         g_stringDtor(caption);
