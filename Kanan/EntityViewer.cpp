@@ -43,6 +43,25 @@ namespace kanan {
 		// tree walk on key +0x20, returns +0x28), iteration 0x180287dde/0x180287e56 (starts at
 		// *(ctx+0x100)), successor 0x1802a52d0).
 		//
+		// core::IPropEntity itself widened/shifted in the x64 build (old 603.1 x86 offsets in
+		// parentheses). Anchors from the 700.2 Standard.dll getters:
+		//   +0x18 entity name CStringT   (603.1 +0x0C; IObjectEntity::GetEntityName 0x18028cea4)
+		//   +0x70 state name CStringT    (603.1 +0x50; IPropEntity::GetCurStateName 0x180093acc,
+		//                                 SetCurStateName 0x18009371a)
+		//   +0x91 fixed altitude flag    (603.1 +0x6D, 606.1 +0x65; byte next to the +0x90 flag,
+		//                                 zeroed by InitValue's u16 write at +0x90 and copied
+		//                                 by the IPropEntity copy ctor — inferred, not a getter)
+		//   +0xA4 class id               (603.1 +0x78; IPropEntity::GetClassID 0x180093a7e)
+		//   +0xA8 region                 (603.1 +0x7C; SPropAppearance field 1, GetAppearance 0x180093a10)
+		//   +0xAC X, +0xB0 altitude, +0xB4 Y, +0xB8 direction, +0xBC scale
+		//   +0xC0..+0xE3 nine colors     (IPropEntity::GetColor 0x180093a86, GetAppearance;
+		//                                 GetEntityAltitude 0x18009367c / Direction 0x180093686 /
+		//                                 Scale 0x180093690 read +0xB0/+0xB8/+0xBC)
+		//   +0xF0 title key CStringT     (603.1 +0xC0; IPropEntity::GetTitleKey 0x180093b8e)
+		// The old 603.1 offsets (+0x0C name, +0x50 state, +0xC0 title, +0x78... appearance) were
+		// still in readProp() and treated ordinary object fields as esl::CStringT, which is what
+		// made GetSafeContent read garbage pointers (faults at 0x1E / 0xFFFFFFFF).
+		//
 		uintptr_t g_factoryBlock = 0;
 		uintptr_t g_worldBlock = 0;
 
@@ -349,11 +368,12 @@ namespace kanan {
 		//
 		// Reading a prop straight from memory.
 		//
-		// core::IPropEntity: +0x0C entity name (CStringT), +0x6D fixed altitude flag,
-		// +0x78 class id, +0x7C region, +0x80 X, +0x84 altitude, +0x88 Y, +0x8C direction,
-		// +0x90 scale, +0x94..+0xB7 the nine colors, +0x50 state name (CStringT),
-		// +0xC0 title key (CStringT). These are the same fields GetAppearance (SPropAppearance)
-		// and GetCurStateName/GetColor/GetEntityAltitude read.
+		// core::IPropEntity 700.2 (x64): +0x18 entity name (CStringT), +0x70 state name
+		// (CStringT), +0x91 fixed altitude flag, +0xA4 class id, +0xA8 region, +0xAC X,
+		// +0xB0 altitude, +0xB4 Y, +0xB8 direction, +0xBC scale, +0xC0..+0xE3 the nine
+		// colors, +0xF0 title key (CStringT). These are the fields GetEntityName,
+		// GetCurStateName/GetTitleKey, GetClassID, GetAppearance, GetColor and
+		// GetEntityAltitude/Direction/Scale read in the 700.2 Standard.dll.
 		//
 		bool readProp(uintptr_t prop, uint64_t id, RawProp& out) {
 			bool ok = true;
@@ -364,24 +384,28 @@ namespace kanan {
 			out.state[0] = L'\0';
 			memset(out.colors, 0, sizeof(out.colors));
 
+			if (prop < 0x10000 || prop > 0x00007FFFFFFFFFFFULL) {
+				return false;
+			}
+
 			__try {
-				out.classId = *(const uint32_t*)(prop + 0x78);
-				out.region = *(const uint32_t*)(prop + 0x7c);
-				out.x = *(const float*)(prop + 0x80);
-				out.altitude = *(const float*)(prop + 0x84);
-				out.y = *(const float*)(prop + 0x88);
-				out.direction = *(const float*)(prop + 0x8c);
-				out.scale = *(const float*)(prop + 0x90);
+				out.classId = *(const uint32_t*)(prop + 0xA4);
+				out.region = *(const uint32_t*)(prop + 0xA8);
+				out.x = *(const float*)(prop + 0xAC);
+				out.altitude = *(const float*)(prop + 0xB0);
+				out.y = *(const float*)(prop + 0xB4);
+				out.direction = *(const float*)(prop + 0xB8);
+				out.scale = *(const float*)(prop + 0xBC);
 
 				for (int i = 0; i < 9; ++i) {
-					out.colors[i] = *(const uint32_t*)(prop + 0x94 + i * 4);
+					out.colors[i] = *(const uint32_t*)(prop + 0xC0 + i * 4);
 				}
 
-				out.fixedAltitude = *(const uint8_t*)(prop + 0x6D);
+				out.fixedAltitude = *(const uint8_t*)(prop + 0x91);
 
-				copyEslString(prop + 0x0c, out.name, _countof(out.name));
-				copyEslString(prop + 0x50, out.state, _countof(out.state));
-				copyEslString(prop + 0xc0, out.title, _countof(out.title));
+				copyEslString(prop + 0x18, out.name, _countof(out.name));
+				copyEslString(prop + 0x70, out.state, _countof(out.state));
+				copyEslString(prop + 0xF0, out.title, _countof(out.title));
 			}
 			__except (EXCEPTION_EXECUTE_HANDLER) {
 				ok = false;
@@ -422,6 +446,13 @@ namespace kanan {
 			return ok;
 		}
 
+		// Cheap sanity check for a user-mode pointer before dereferencing it: heap objects
+		// are at least 8-byte aligned and live above the null page. A bad node is skipped
+		// instead of raising an access violation the SEH frame would have to eat.
+		bool plausiblePtr(uintptr_t p) {
+			return p >= 0x10000 && p < 0x00007FFFFFFFFFFFULL && (p & 7) == 0;
+		}
+
 		// In-order successor of an stlpx_std RB tree node: node +0x08 parent, +0x10 left,
 		// +0x18 right. Same traversal as the client's own tree increment (Standard.dll
 		// FUN_1802a52d0); the old 606.1 x86 layout was parent +0x04, left +0x08, right +0x0c.
@@ -431,10 +462,18 @@ namespace kanan {
 			if (right == 0) {
 				uintptr_t parent = *(const uintptr_t*)(node + 0x08);
 
+				if (!plausiblePtr(parent)) {
+					return 0;
+				}
+
 				if (node == *(const uintptr_t*)(parent + 0x18)) {
 					do {
 						node = parent;
 						parent = *(const uintptr_t*)(node + 0x08);
+
+						if (!plausiblePtr(parent)) {
+							return 0;
+						}
 					} while (node == *(const uintptr_t*)(parent + 0x18));
 				}
 
@@ -445,10 +484,18 @@ namespace kanan {
 				return parent;
 			}
 
+			if (!plausiblePtr(right)) {
+				return 0;
+			}
+
 			uintptr_t left = *(const uintptr_t*)(right + 0x10);
 
 			if (left != 0) {
 				do {
+					if (!plausiblePtr(left)) {
+						return 0;
+					}
+
 					right = left;
 					left = *(const uintptr_t*)(left + 0x10);
 				} while (left != 0);
@@ -480,27 +527,31 @@ namespace kanan {
 
 			__try {
 				const uintptr_t world = *(const uintptr_t*)worldBlock;
-				const uintptr_t terrain = world != 0 ? *(const uintptr_t*)(world + 0x18) : 0;
-				const uintptr_t region = terrain != 0 ? *(const uintptr_t*)(terrain + 0x248) : 0;
+				const uintptr_t terrain = plausiblePtr(world) ? *(const uintptr_t*)(world + 0x18) : 0;
+				const uintptr_t region = plausiblePtr(terrain) ? *(const uintptr_t*)(terrain + 0x248) : 0;
 
-				if (region != 0) {
+				if (plausiblePtr(region)) {
 					// The area list node is { next +0x00, prev +0x08, IArea* +0x10 }.
 					uintptr_t areaNode = *(const uintptr_t*)(region + 0xF0);
 					int areaGuard = 0;
 
-					while (areaNode != 0 && count < capacity && areaGuard++ < 20000) {
+					while (plausiblePtr(areaNode) && count < capacity && areaGuard++ < 20000) {
 						const uintptr_t area = *(const uintptr_t*)(areaNode + 0x10);
-						const uintptr_t context = area != 0 ? *(const uintptr_t*)(area + 0x10) : 0;
+						const uintptr_t context = plausiblePtr(area) ? *(const uintptr_t*)(area + 0x10) : 0;
 
-						if (context != 0) {
+						if (plausiblePtr(context)) {
 							const uintptr_t header = context + 0xF0;
 							uintptr_t node = *(const uintptr_t*)(context + 0x100); // leftmost
 							int guard = 0;
 
 							while (node != 0 && node != header && count < capacity && guard++ < 20000) {
+								if (!plausiblePtr(node)) {
+									break;
+								}
+
 								const uintptr_t prop = *(const uintptr_t*)(node + 0x28);
 
-								if (prop != 0) {
+								if (plausiblePtr(prop)) {
 									out[count].id = *(const uint64_t*)(node + 0x20);
 									out[count].pointer = prop;
 									++count;

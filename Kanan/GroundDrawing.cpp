@@ -16,10 +16,17 @@ using namespace std;
 namespace kanan {
 namespace ground {
     // 700.2 x64 layout (see recon/G4.md).
-    // Where the character keeps its appearance, whose +0x10 is its model (pleione::CFramework,
-    // what CCharacter::Actor returns; old x86: appearance +0x198, framework +8).
+    // Where the character keeps its appearance (pleione::CAppearance: FUN_1801C3544 stores the new
+    // CAppearance_Human/CAppearance_Beast at char+0x2C8; old x86: +0x198), whose +0x10 is its model
+    // (pleione::CFramework: CAppearance::_CreateFramework FUN_1803B24EA / FUN_1803B40DA store it
+    // there and FUN_18035B97E / FUN_1803B59E8 read it as a CFramework*; old x86: +8).
     constexpr uintptr_t characterAppearance = 0x2C8;
     constexpr uintptr_t appearanceFramework = 0x10;
+    // The appearance points back at the character it belongs to at +8 (CAppearance ctor
+    // FUN_1803B0CE0 writes appearance[1] = character; CAppearance::_CreateFramework reads
+    // *(appearance+8)+0xA8). A pointer that doesn't own this appearance isn't a live character (it
+    // was freed and its memory reused): don't read a model out of it.
+    constexpr uintptr_t appearanceOwner = 8;
     // core::IParameter* of a character: field CCharacter +0xA8 in 700.2 (the same value as the old
     // vtable slot 14 / byte 0x38 in x86).
     constexpr uintptr_t characterParameter = 0xA8;
@@ -103,8 +110,14 @@ namespace ground {
     using GetSceneFn = void*(__fastcall*)(void* world);
     using SceneCameraFn = void*(__fastcall*)(void* scene);
     using ViewProjectionFn = const float*(__fastcall*)(void* camera);
-    // x64 returns the 16-byte _vector by value: hidden return buffer in RCX, `this` in RDX.
-    using FrameworkPositionFn = void(__fastcall*)(float* out, void* framework);
+    // pleione::CFramework::GetPosition (Renderer2 0x18013F96C, 30 bytes, export
+    // ?GetPosition@CFramework@pleione@@UEBA?BV?$_vector@U?$__vector4@M@esl@@@esl@@XZ). MSVC x64 keeps
+    // `this` in RCX and passes the hidden return buffer for the 16-byte _vector<__vector4<float>> in
+    // RDX (after `this`, not before it): the body is
+    //   mov rsi,rdx; mov rcx,[rcx+0x48]; mov rax,[rcx]; call [rax+0xd8]; mov rax,rsi; ret
+    // and every sibling GetPosition that returns the same vector (0x1800AAABA, 0x1800ABA4E,
+    // 0x180048BA4...) reads `this` from RCX and writes the result through RDX.
+    using FrameworkPositionFn = void(__fastcall*)(void* framework, float* out);
     using TerrainHeightFn = float(__fastcall*)(void* terrain, uint64_t* cache1, uint64_t* cache2, float* cache3,
         float* cache4, float x, float z, uint32_t flag);
     using RenderDecalsFn = void(__fastcall*)(void* self);
@@ -264,18 +277,30 @@ namespace ground {
     }
 
     bool feetPosition(void* character, float& x, float& y, float& z) {
+        if (character == nullptr || g_frameworkPosition == nullptr) {
+            return false;
+        }
+
         float out[4]{};
 
         __try {
             auto appearance = *(uintptr_t*)((uintptr_t)character + characterAppearance);
-            auto framework = appearance != 0 ? *(void**)(appearance + appearanceFramework) : nullptr;
+
+            // A character that's gone (or not a character at all) has no appearance here, or one
+            // that belongs to someone else.
+            if (appearance == 0 || *(uintptr_t*)(appearance + appearanceOwner) != (uintptr_t)character) {
+                return false;
+            }
+
+            // Null until the model is built (CAppearance::_CreateFramework is lazy): no ring yet.
+            auto framework = *(void**)(appearance + appearanceFramework);
 
             if (framework == nullptr) {
                 return false;
             }
 
-            // x64: hidden return buffer (RCX), CFramework* in RDX.
-            g_frameworkPosition(out, framework);
+            // `this` (CFramework) in RCX, out in RDX (see FrameworkPositionFn).
+            g_frameworkPosition(framework, out);
         }
         __except (EXCEPTION_EXECUTE_HANDLER) {
             return false;
