@@ -198,12 +198,13 @@ namespace kanan {
 		//
 		// Reading a character straight from memory.
 		//
-		// pleione::CCharacter + 0x88 -> CParameter (core::IParameter / IParameterBase2). The
-		// field offsets below are the ones the Standard.dll IParameterBase2 getters read
-		// (GetType -> +0x38, GetSkinColor -> +0x44, GetStatus -> +0x64, GetScaleHeight ->
-		// +0x7c, ... GetCombatPower -> +0x110, GetMotionType -> +0x11c, GetLife -> +0x128,
-		// GetLifeMaxBase -> +0x134, GetLifeDamaged -> +0x140, GetLifeMaxMod -> +0x14c).
-		// CCharacter + 0x98 -> CTitleMgr, + 0x9c -> CMateMgr, + 0xa4 -> CConditionMgr.
+		// 700.2 x64: pleione::CCharacter + 0xA8 -> CParameter (core::IParameterBase2; old +0x88). The
+		// field offsets below are the ones the Standard.dll IParameterBase2 getters read in 700.2
+		// (GetType +0x70, GetSkinColor +0x80, GetStatus +0xc0, GetScaleHeight +0xe0, GetPositionX
+		// +0x130, GetDirection +0x150, GetBattleState +0x160, GetWeaponSet +0x170, GetCombatPower
+		// +0x1b0, GetName +0x28, GetMotionType +0x1c0, GetLife +0x1d8, GetLifeMaxBase +0x1e8,
+		// GetLifeMaxMod +0x208; weight/upper/lower/colors/lifeInjured follow the same +0x10 spacing).
+		// CCharacter + 0xC8 -> CTitleMgr, + 0xD0 -> CMateMgr, + 0xE0 -> CConditionMgr (old 0x98/0x9c/0xa4).
 		//
 		bool readCharacter(uintptr_t character, uint64_t id, RawCharacter& out) {
 			bool ok = true;
@@ -216,48 +217,49 @@ namespace kanan {
 			memset(out.conditions, 0, sizeof(out.conditions));
 
 			__try {
-				const uintptr_t parameter = *(const uintptr_t*)(character + 0x88);
+				const uintptr_t parameter = *(const uintptr_t*)(character + 0xA8); // 700.2: CCharacter+0xA8 (old +0x88)
 
 				if (parameter == 0) {
 					ok = false;
 				}
 				else {
-					out.race = *(const uint32_t*)(parameter + 0x38);
-					out.skinColor = *(const uint8_t*)(parameter + 0x44);
-					out.eyeType = *(const uint8_t*)(parameter + 0x4c);
-					out.eyeColor = *(const uint8_t*)(parameter + 0x54);
-					out.mouthType = *(const uint8_t*)(parameter + 0x5c);
+					out.race = *(const uint32_t*)(parameter + 0x70);
+					out.skinColor = *(const uint8_t*)(parameter + 0x80);
+					out.eyeType = *(const uint8_t*)(parameter + 0x90);
+					out.eyeColor = *(const uint8_t*)(parameter + 0xa0);
+					out.mouthType = *(const uint8_t*)(parameter + 0xb0);
 
-					out.status = *(const uint32_t*)(parameter + 0x64);
-					out.statusEx = *(const uint32_t*)(parameter + 0x70);
+					out.status = *(const uint32_t*)(parameter + 0xc0);
+					out.statusEx = *(const uint32_t*)(parameter + 0xd0);
 
-					out.height = *(const float*)(parameter + 0x7c);
-					out.weight = *(const float*)(parameter + 0x88);
-					out.upper = *(const float*)(parameter + 0x94);
-					out.lower = *(const float*)(parameter + 0xa0);
+					out.height = *(const float*)(parameter + 0xe0);
+					out.weight = *(const float*)(parameter + 0xf0);
+					out.upper = *(const float*)(parameter + 0x100);
+					out.lower = *(const float*)(parameter + 0x110);
 
-					out.region = *(const uint32_t*)(parameter + 0xac);
-					out.x = *(const uint32_t*)(parameter + 0xb8);
-					out.y = *(const uint32_t*)(parameter + 0xc4);
-					out.direction = *(const int8_t*)(parameter + 0xd0);
-					out.battleState = *(const uint32_t*)(parameter + 0xd8);
-					out.weaponSet = *(const uint8_t*)(parameter + 0xe4);
+					out.region = *(const uint32_t*)(parameter + 0x120);
+					out.x = *(const uint32_t*)(parameter + 0x130);
+					out.y = *(const uint32_t*)(parameter + 0x140);
+					out.direction = *(const int8_t*)(parameter + 0x150);
+					out.battleState = *(const uint32_t*)(parameter + 0x160);
+					out.weaponSet = *(const uint8_t*)(parameter + 0x170);
 
-					out.color1 = *(const uint32_t*)(parameter + 0xec);
-					out.color2 = *(const uint32_t*)(parameter + 0xf8);
-					out.color3 = *(const uint32_t*)(parameter + 0x104);
-					out.combatPower = *(const float*)(parameter + 0x110);
+					out.color1 = *(const uint32_t*)(parameter + 0x180);
+					out.color2 = *(const uint32_t*)(parameter + 0x190);
+					out.color3 = *(const uint32_t*)(parameter + 0x1a0);
+					out.combatPower = *(const float*)(parameter + 0x1b0);
 
-					out.life = *(const float*)(parameter + 0x128);
-					out.lifeMaxBase = *(const float*)(parameter + 0x134);
-					out.lifeInjured = *(const float*)(parameter + 0x140);
-					out.lifeMaxMod = *(const float*)(parameter + 0x14c);
+					out.life = *(const float*)(parameter + 0x1d8);
+					out.lifeMaxBase = *(const float*)(parameter + 0x1e8);
+					out.lifeInjured = *(const float*)(parameter + 0x1f8);
+					out.lifeMaxMod = *(const float*)(parameter + 0x208);
 
-					copyEslString(parameter + 0x14, out.name, _countof(out.name));
-					copyEslString(parameter + 0x11c, out.standStyle, _countof(out.standStyle));
+					copyEslString(parameter + 0x28, out.name, _countof(out.name));
+					copyEslString(parameter + 0x1c0, out.standStyle, _countof(out.standStyle));
 
 					// Title manager: selected title (+0x10), applied time (+0x18), option title (+0x20).
-					const uintptr_t titleMgr = *(const uintptr_t*)(character + 0x98);
+					// TODO(x64): the CTitleMgr/CMateMgr field offsets inside those managers were not re-verified.
+					const uintptr_t titleMgr = *(const uintptr_t*)(character + 0xC8); // 700.2 (old +0x98)
 
 					if (titleMgr != 0) {
 						out.title = *(const uint16_t*)(titleMgr + 0x10);
@@ -266,14 +268,14 @@ namespace kanan {
 					}
 
 					// Mate manager: the partner name is a CStringT at +0x10.
-					const uintptr_t mateMgr = *(const uintptr_t*)(character + 0x9c);
+					const uintptr_t mateMgr = *(const uintptr_t*)(character + 0xD0); // 700.2 (old +0x9c)
 
 					if (mateMgr != 0) {
 						copyEslString(mateMgr + 0x10, out.mateName, _countof(out.mateName));
 					}
 
 					// Conditions: the same flag test the client's IsIn does.
-					const uintptr_t conditionMgr = *(const uintptr_t*)(character + 0xa4);
+					const uintptr_t conditionMgr = *(const uintptr_t*)(character + 0xE0); // 700.2 (old +0xa4)
 
 					if (conditionMgr != 0 && g_conditionIsIn != nullptr) {
 						for (int i = 0; i < conditionCount; ++i) {
@@ -283,32 +285,11 @@ namespace kanan {
 						}
 					}
 
-					// Equipped items: the character's equipment appearance records.
-					const uintptr_t equipment = *(const uintptr_t*)(character + 0x19c);
-
-					if (equipment != 0) {
-						for (const auto& slotPocket : slotPockets) {
-							if (out.itemCount >= maxItems) {
-								break;
-							}
-
-							const uintptr_t record = equipment + equipmentRecords + (uintptr_t)slotPocket.slot * equipmentRecordSize;
-
-							if (*(const uint8_t*)record == 0) {
-								continue;
-							}
-
-							ItemInfo& info = out.items[out.itemCount++];
-							memset(&info, 0, sizeof(info));
-							info.Pocket = (int)slotPocket.pocket;
-							info.Id = (int)*(const uint32_t*)(record + 0x04);
-							info.Color1 = *(const uint32_t*)(record + 0x14);
-							info.Color2 = *(const uint32_t*)(record + 0x18);
-							info.Color3 = *(const uint32_t*)(record + 0x1c);
-							memcpy(&info.State, (const void*)(record + 0x0c), 4);
-							info.KnockCount = *(const uint8_t*)(record + 0x10);
-						}
-					}
+					// TODO(x64): equipped items are not read yet. In 700.2 the CCharacter equipment pointer
+					// moved (old +0x19c), the appearance-slot stride is 0x38 (old 0x2c, see recon/G2.md) and
+					// the record field offsets changed (+0x10 valid, +0x14 id, +0x1c state, +0x20 knock,
+					// colours +0x24/+0x28/+0x2c). Re-anchor the CEquipment pointer (or read through
+					// CCharacter+0x2C8 CAppearance) before re-enabling; items stay empty meanwhile.
 				}
 			}
 			__except (EXCEPTION_EXECUTE_HANDLER) {
@@ -371,7 +352,7 @@ namespace kanan {
 				const uintptr_t factory = *(const uintptr_t*)factoryBlock;
 
 				if (factory != 0) {
-					uintptr_t node = *(const uintptr_t*)(factory + 0x28);
+					uintptr_t node = *(const uintptr_t*)(factory + 0x50); // 700.2: map head at CFactory+0x50 (old +0x28)
 					int guard = 0;
 
 					while (node != 0 && count < capacity && guard++ < 20000) {
@@ -430,55 +411,20 @@ namespace kanan {
 
 		// Walks every area's prop tree of the current region into OUT. Plain data only.
 		bool collectProps(uintptr_t worldBlock, PropRef* out, int capacity, int& count) {
-			bool ok = true;
 			count = 0;
 
-			__try {
-				const uintptr_t world = *(const uintptr_t*)worldBlock;
-
-				if (world != 0) {
-					const uintptr_t terrain = *(const uintptr_t*)(world + 0x0c);
-					const uintptr_t region = terrain != 0 ? *(const uintptr_t*)(terrain + 0x140) : 0;
-					const uintptr_t head = region != 0 ? *(const uintptr_t*)(region + 0xd0) : 0;
-
-					if (head != 0) {
-						for (uintptr_t node = head; node != 0 && count < capacity; node = *(const uintptr_t*)node) {
-							const uintptr_t area = *(const uintptr_t*)(node + 0x10);
-
-							if (area == 0) {
-								continue;
-							}
-
-							const uintptr_t context = *(const uintptr_t*)(area + 0x0c);
-
-							if (context == 0) {
-								continue;
-							}
-
-							const uintptr_t header = context + 0x90;
-							uintptr_t treeNode = *(const uintptr_t*)(context + 0x98);
-							int guard = 0;
-
-							while (treeNode != 0 && treeNode != header && count < capacity && guard++ < 20000) {
-								PropRef& ref = out[count];
-								ref.id = *(const uint64_t*)(treeNode + 0x10);
-								ref.pointer = *(const uintptr_t*)(treeNode + 0x18);
-
-								if (ref.pointer != 0) {
-									++count;
-								}
-
-								treeNode = treeNext(treeNode);
-							}
-						}
-					}
-				}
+			// TODO(x64): prop enumeration is not re-anchored for 700.2 yet (old chain: CWorld+0x0C ->
+			// terrain -> +0x140 IRegion -> +0xD0 area list -> area+0x0C context -> +0x90 prop tree).
+			// In 700.2 the region chain is CWorld+0x18 -> terrain+0x248 -> region, but the area-list
+			// and prop-tree offsets inside IRegion/context were not verified; no props are listed
+			// until they are. Logged once so the missing part is visible.
+			static bool logged{ false };
+			if (!logged) {
+				logged = true;
+				log("[EntityViewer] Prop listing isn't ported to the 64-bit client yet; showing characters only");
 			}
-			__except (EXCEPTION_EXECUTE_HANDLER) {
-				ok = false;
-			}
-
-			return ok;
+			(void)worldBlock; (void)out; (void)capacity;
+			return false;
 		}
 
 		void applyCharacter(Creature& creature, const RawCharacter& raw) {
@@ -577,17 +523,19 @@ namespace kanan {
 		m_loggedProps{ -1 }
 	{
 		if (auto pleione = GetModuleHandleA("Pleione.dll")) {
-			g_factoryBlock = (uintptr_t)GetProcAddress(pleione, "?s_pInstanceBlock@?$TSingleton@VCFactory@pleione@@@esl@@0PAEA");
-			g_worldBlock = (uintptr_t)GetProcAddress(pleione, "?s_pInstanceBlock@?$TSingleton@VCWorld@pleione@@@esl@@0PAEA");
+			// 700.2: TSingleton blocks are no longer exported; CFactory at Pleione+0xD300F0, CWorld at
+			// Pleione+0xD300B8 (8-byte pointer variables; see recon/G4.md and GroundDrawing.cpp).
+			g_factoryBlock = (uintptr_t)pleione + 0xD300F0;
+			g_worldBlock = (uintptr_t)pleione + 0xD300B8;
 		}
 
 		if (auto esl = GetModuleHandleA("ESL.dll")) {
 			g_eslStringContent = (EslStringContentFn)GetProcAddress(esl,
-				"?GetSafeContent@?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@QBEPB_WXZ");
+				"?GetSafeContent@?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@QEBAPEB_WXZ");
 		}
 
 		if (auto standard = GetModuleHandleA("Standard.dll")) {
-			g_conditionIsIn = (ConditionIsInFn)GetProcAddress(standard, "?IsIn@IConditionMgr@core@@QBE_NW4ECharacterCondition@@@Z");
+			g_conditionIsIn = (ConditionIsInFn)GetProcAddress(standard, "?IsIn@IConditionMgr@core@@QEBA_NW4ECharacterCondition@@@Z");
 		}
 
 		log("[EntityViewer] factory block %p, world block %p, string content %p, condition IsIn %p",

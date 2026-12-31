@@ -12,8 +12,8 @@ namespace kanan {
     // EXL's JPEG writer for D3D9 images; returns 1 when written.
     using WriteJpeg = int(__cdecl*)(const void* path, IDirect3DSurface9* surface, const RECT* rect, unsigned long quality);
 
-    // esl::CStringT<wchar_t>: a pointer to a header holding the length (in characters) at +0x0C and
-    // the text at +0x1A; null when empty.
+    // esl::CStringT<wchar_t> (700.2 x64): a pointer to a header holding the length (in characters)
+    // at +0x10 and the text at +0x1E; null when empty. (x86 was +0x0C / +0x1A.)
     struct EslString {
         const uint8_t* data;
     };
@@ -31,7 +31,7 @@ namespace kanan {
             return {};
         }
 
-        return { (const wchar_t*)(data + 0x1A), *(const uint32_t*)(data + 0x0C) };
+        return { (const wchar_t*)(data + 0x1E), *(const uint32_t*)(data + 0x10) };
     }
 
     ScreenshotWriter& ScreenshotWriter::get() {
@@ -46,15 +46,17 @@ namespace kanan {
         m_hook{}
     {
         if (auto esl = GetModuleHandleA("ESL.dll")) {
+            // 700.2 x64 mangling: QAE -> QEAA, PB_W -> PEB_W.
             g_stringConstruct = (StringConstruct)GetProcAddress(esl,
-                "??0?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@QAE@PB_W@Z");
+                "??0?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@QEAA@PEB_W@Z");
             g_stringDestruct = (StringDestruct)GetProcAddress(esl,
-                "??1?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@QAE@XZ");
+                "??1?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@QEAA@XZ");
         }
 
         auto exl = GetModuleHandleA("EXL.dll");
+        // 700.2 x64 mangling: PAV -> PEAV, PAU -> PEAU (EXL.dll 0x18001367E).
         auto writeJpeg = exl ? GetProcAddress(exl,
-            "?WriteJPEG@CIJL@esl@@SA?AW4EIJLError@esl_constant@2@ABV?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@2@PAUIDirect3DSurface9@@PAU?$_rect@J@2@K@Z")
+            "?WriteJPEG@CIJL@esl@@SA?AW4EIJLError@esl_constant@2@AEBV?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@2@PEAUIDirect3DSurface9@@PEAU?$_rect@J@2@K@Z")
             : nullptr;
 
         if (writeJpeg != nullptr && g_stringConstruct != nullptr && g_stringDestruct != nullptr) {

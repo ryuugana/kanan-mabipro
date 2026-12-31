@@ -41,14 +41,15 @@ public:
     virtual ~SelectiveNakedMode();
 
     void onPatchUI() override;
+    void onFrame() override;
 
     void onConfigLoad(const Config& cfg) override;
     void onConfigSave(Config& cfg) override;
 
 private:
     // What the characters still waiting to be refreshed should get. The refresh
-    // is done from the character update hook because that is the only place
-    // where the character pointers are known to be valid.
+    // is done from onFrame (via ground::listCharacters) because the shared character
+    // update hook is unavailable in 700.2.
     enum class Refresh {
         None,
         Strip,

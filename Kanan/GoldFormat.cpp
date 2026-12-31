@@ -40,9 +40,11 @@ namespace kanan {
         g_goldFormat = this;
 
         if (auto esl = GetModuleHandleA("ESL.dll")) {
+            // 700.2 x64 mangling: QAE -> QEAA, PB_W -> PEB_W.
             g_stringConstruct = (StringConstruct)GetProcAddress(esl,
-                "??0?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@QAE@PB_W@Z");
+                "??0?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@QEAA@PEB_W@Z");
 
+            // This export name is unchanged in 700.2 (ESL.dll 0x1800698DC).
             auto getMoneyString = GetProcAddress(esl,
                 "?GetMoneyString@CultureInfo@esl@@YA?BV?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@2@KW4ELanguageId@esl_constant@2@@Z");
 

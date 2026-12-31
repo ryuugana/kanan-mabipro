@@ -11,7 +11,9 @@ using namespace std;
 
 namespace kanan {
     // Where the character keeps its skill manager.
-    constexpr uintptr_t characterSkillMgr = 0x90;
+    // 700.2 x64: CCharacter + 0xB8 (ISkillMgr*, old x86 +0x90; verified in Pleione: FindCharacter result +0xB8 is
+    // passed to ISkillMgr::GetProgress/GetCurrentSkill).
+    constexpr uintptr_t characterSkillMgr = 0xB8;
     // core::ESkillProgress: the skill has been used and is going (or finishing).
     constexpr int progressProcessing = 3;
     constexpr int progressCompleting = 4;
@@ -104,17 +106,17 @@ namespace kanan {
             nullptr },
         // Splinters fly from the arrow's target to enemies around it (wherever it is then).
         { "CSkillSplinterShot", Source::Function, "Crash Shot's splinters", 300, false, Timing::Splinters, Shape::Circle,
-            "?get_splash_radius@CSkillSplinterShot@core@@ABEKABUSSkillContext@2@@Z" },
+            "?get_splash_radius@CSkillSplinterShot@core@@AEBAKAEBUSSkillContext@2@@Z" },
         { "CSkillDemigodSpearOfGod", Source::Function, "Spear of Light's blast", 300, true, Timing::SpearBlast, Shape::Line,
-            "?_GetExplosionRadius@CSkillDemigodSpearOfGod@core@@ABEKAAUSSkillContext@2@@Z" },
+            "?_GetExplosionRadius@CSkillDemigodSpearOfGod@core@@AEBAKAEAUSSkillContext@2@@Z" },
         { "CSkillDemigodSpearOfGodDisposable", Source::Function, "Spear of Light's blast", 300, true, Timing::SpearBlast,
-            Shape::Line, "?_GetExplosionRadius@CSkillDemigodSpearOfGodDisposable@core@@ABEKAAUSSkillContext@2@@Z" },
+            Shape::Line, "?_GetExplosionRadius@CSkillDemigodSpearOfGodDisposable@core@@AEBAKAEAUSSkillContext@2@@Z" },
         { "CSkillDemigodRavenAttack", Source::Function, "Rage of Wings' blast", 300, true, Timing::WingsBlast, Shape::Line,
-            "?_GetExplosionRadius@CSkillDemigodRavenAttack@core@@ABEKAAUSSkillContext@2@@Z" },
+            "?_GetExplosionRadius@CSkillDemigodRavenAttack@core@@AEBAKAEAUSSkillContext@2@@Z" },
         { "CSkillDarkStorm", Source::Function, "Fury of Light's storm", 300, false, Timing::Storm, Shape::AroundYou,
-            "?GetTotalAttackRange@CSkillDarkStorm@core@@ABEKAAUSSkillContext@2@@Z" },
+            "?GetTotalAttackRange@CSkillDarkStorm@core@@AEBAKAEAUSSkillContext@2@@Z" },
         { "CSkillDarkStormDisposable", Source::Function, "Fury of Light's storm", 300, false, Timing::Storm,
-            Shape::AroundYou, "?GetTotalAttackRange@CSkillDarkStormDisposable@core@@ABEKAAUSSkillContext@2@@Z" },
+            Shape::AroundYou, "?GetTotalAttackRange@CSkillDarkStormDisposable@core@@AEBAKAEAUSSkillContext@2@@Z" },
     };
     constexpr int targetSkillCount = (int)(sizeof(targetSkills) / sizeof(targetSkills[0]));
     constexpr uint16_t fireballSkill = 30202;
@@ -139,7 +141,7 @@ namespace kanan {
     // Ice Spear's attack width in core::SSkillLevelDesc: CSkillIceSpear::GetAttackWidth returned this
     // field (603.4's Skill.dll), and the *_GetAttackWidth functions of the other skills still read
     // the same field in 605.0. That export is gone, so the width comes from here instead.
-    constexpr uintptr_t iceSpearWidthOffset = 0xEC;
+    constexpr uintptr_t iceSpearWidthOffset = 0x130; // 700.2 (old 0xEC + 0x44: two _GetAttackWidth bodies read 0xE0->0x124, 0xE8->0x12c)
 
     using ProgressFn = int(__thiscall*)(void* skillMgr, uint16_t skill);
 
@@ -254,18 +256,18 @@ namespace kanan {
         g_progress = (ProgressFn)GetProcAddress(standard, "?GetProgress@ISkillMgr@core@@QBE?AW4ESkillProgress@2@G@Z");
 
         g_iceSpearExplosion = (uintptr_t)GetProcAddress(skillDll,
-            "?GetExplosionRadius@CSkillIceSpear@core@@ABEMAAUSSkillContext@2@@Z");
-        g_shockDuration = (uintptr_t)GetProcAddress(skillDll, "?_GetDuration@CSkillDischarge@core@@ABEKAAUSSkillContext@2@@Z");
+            "?GetExplosionRadius@CSkillIceSpear@core@@AEBAMAEAUSSkillContext@2@@Z");
+        g_shockDuration = (uintptr_t)GetProcAddress(skillDll, "?_GetDuration@CSkillDischarge@core@@AEBAKAEAUSSkillContext@2@@Z");
         g_stormInterval = (uintptr_t)GetProcAddress(skillDll,
-            "?GetAttackInterval@CSkillDarkStorm@core@@ABEKAAUSSkillContext@2@@Z");
-        g_stormCount = (uintptr_t)GetProcAddress(skillDll, "?GetAttackCount@CSkillDarkStorm@core@@ABEKAAUSSkillContext@2@@Z");
-        g_stormTime = (uintptr_t)GetProcAddress(skillDll, "?GetAttackTime@CSkillDarkStorm@core@@ABEKAAUSSkillContext@2@@Z");
+            "?GetAttackInterval@CSkillDarkStorm@core@@AEBAKAEAUSSkillContext@2@@Z");
+        g_stormCount = (uintptr_t)GetProcAddress(skillDll, "?GetAttackCount@CSkillDarkStorm@core@@AEBAKAEAUSSkillContext@2@@Z");
+        g_stormTime = (uintptr_t)GetProcAddress(skillDll, "?GetAttackTime@CSkillDarkStorm@core@@AEBAKAEAUSSkillContext@2@@Z");
         g_spearDelay = (uintptr_t)GetProcAddress(skillDll,
-            "?_GetProcessDelay@CSkillDemigodSpearOfGod@core@@ABEKAAUSSkillContext@2@@Z");
+            "?_GetProcessDelay@CSkillDemigodSpearOfGod@core@@AEBAKAEAUSSkillContext@2@@Z");
         g_wingsSpeed = (uintptr_t)GetProcAddress(skillDll,
-            "?_GetAttackSpeed@CSkillDemigodRavenAttack@core@@ABEMAAUSSkillContext@2@@Z");
+            "?_GetAttackSpeed@CSkillDemigodRavenAttack@core@@AEBAMAEAUSSkillContext@2@@Z");
         g_wingsWidth = (uintptr_t)GetProcAddress(skillDll,
-            "?_GetDamageOfTimeWidth@CSkillDemigodRavenAttack@core@@ABEMAAUSSkillContext@2@@Z");
+            "?_GetDamageOfTimeWidth@CSkillDemigodRavenAttack@core@@AEBAMAEAUSSkillContext@2@@Z");
 
         for (int i = 0; i < targetSkillCount; ++i) {
             if (targetSkills[i].radiusExport != nullptr) {
@@ -274,13 +276,14 @@ namespace kanan {
         }
 
         g_iceSpearFreeze = (uintptr_t)GetProcAddress(skillDll,
-            "?GetFreezeDuration@CSkillIceSpear@core@@ABEKAAUSSkillContext@2@@Z");
-        g_iceSpearWidth = (uintptr_t)GetProcAddress(skillDll,
-            "?GetAttackWidth@CSkillIceSpear@core@@ABEMAAUSSkillContext@2@@Z");
+            "?GetFreezeDuration@CSkillIceSpear@core@@AEBAKAEAUSSkillContext@2@@Z");
+        // TODO(x64): ?GetAttackWidth@CSkillIceSpear is no longer exported in 700.2 (it was optional;
+        // the width comes from iceSpearWidthOffset above).
+        g_iceSpearWidth = 0;
         g_hailstormSplash = (uintptr_t)GetProcAddress(skillDll,
-            "?_GetSplashRadius@CSkillBlizzardStrike@core@@ABEKAAUSSkillContext@2@@Z");
+            "?_GetSplashRadius@CSkillBlizzardStrike@core@@AEBAKAEAUSSkillContext@2@@Z");
         g_rainCloudRange = (uintptr_t)GetProcAddress(skillDll,
-            "?_GetRange@CSkillCloudMaking@core@@ABEKAAUSSkillContext@2@@Z");
+            "?_GetRange@CSkillCloudMaking@core@@AEBAKAEAUSSkillContext@2@@Z");
 
         if (g_progress == nullptr) {
             log("[EffectAreas] Missing the skill progress function");

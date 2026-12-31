@@ -8,7 +8,7 @@
 #include <FunctionHook.hpp>
 #include <Scan.hpp>
 
-#include "CharacterHook.hpp"
+#include "GroundDrawing.hpp"
 #include "Log.hpp"
 #include "SkillHotkey.hpp"
 
@@ -709,6 +709,14 @@ namespace kanan {
                 g_keyDownSince[key] = now != 0 ? now : 1;  // never 0 while down
             }
         }
+
+        // TODO(x64): drive the pending target / hold-to-charge update from here for now, since the
+        // shared character update hook is unavailable in 700.2.
+        if (m_isReady && (g_pending.skill != 0 || g_hold.skill != 0)) {
+            if (auto local = ground::localCharacter(); local != nullptr) {
+                onCharacterUpdate((uintptr_t)local);
+            }
+        }
     }
 
     SkillHotkey::SkillHotkey()
@@ -758,7 +766,7 @@ namespace kanan {
             g_alternativeType = (AlternativeTypeFn)GetProcAddress(standard,
                 "?GetSkillAlternativeType@ISkillMgr@core@@QEBA?BW4ESkillAlternativeType@2@G@Z");                             // 0x1801AE34E
             g_stackCount = (StackCountFn)GetProcAddress(standard,
-                "?GetCurrentStackCount@ISkillMgr@core@@QBEEW4ESkillAlternativeType@2@@Z");                                   // 0x1801ADFE0
+                "?GetCurrentStackCount@ISkillMgr@core@@QEBAEW4ESkillAlternativeType@2@@Z");                                    // 0x1801ADFE0
         }
 
         // Hold to Charge needs the charge counts; without them it's unavailable.
@@ -817,10 +825,13 @@ namespace kanan {
         log("[SkillHotkey] Found UseSkill %p, find object %p", *useSkill, g_findObject);
 
         g_useSkillHook = make_unique<FunctionHook>(*useSkill, (uintptr_t)&hookedUseSkill);
-        m_isReady = g_useSkillHook->isValid() && addCharacterUpdateCallback(&onCharacterUpdate);
+        // TODO(x64): the shared CCharacter update hook is disabled in 700.2 (CharacterHook.cpp),
+        // so the pending-target / hold-to-charge work is driven from onFrame with the local
+        // character instead of a per-update callback.
+        m_isReady = g_useSkillHook->isValid();
 
         if (!m_isReady) {
-            log("[SkillHotkey] Failed to hook UseSkill or character updates");
+            log("[SkillHotkey] Failed to hook UseSkill at %p", *useSkill);
         }
 
         // Skills that aren't used by attacking (Flame Burst) need the skill query; without it they're

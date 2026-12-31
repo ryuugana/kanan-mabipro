@@ -27,13 +27,18 @@ namespace kanan {
         using StringContentFn = const wchar_t*(__thiscall*)(const void* self);
         using DecompressStrFn = EslString*(__cdecl*)(EslString* out, const EslString* in);
         using GetPsgLenIdFn = uint32_t(__cdecl*)(uint32_t scoreId);
-        using GetPsgLenStrFn = uint32_t(__cdecl*)(EslString decompressed);
+        // x64: the CStringT by-value parameter is passed as a pointer to the caller's copy (the callee
+        // copies and destroys it). Passing the 8-byte EslString by value would put its data pointer in
+        // rcx instead of its address.
+        using GetPsgLenStrFn = uint32_t(__cdecl*)(EslString* decompressed);
         using GetDisplayNameFn = EslString*(__thiscall*)(const void* character, EslString* out, bool unknown1, bool unknown2);
         using GetPointerFn = void*(__thiscall*)(void* object);
         using ConditionGetFlagFn = uint64_t(__thiscall*)(void* condMgr, uint32_t wordIndex);
         using ConditionGetMetaFn = bool(__thiscall*)(void* condMgr, uint32_t condId, EslString* out);
 
-        constexpr uintptr_t characterConditionMgrSlot = 0x90;  // 606.1: was 0xA8
+        // 700.2 x64: ICharacter vtable byte offset of the IConditionMgr getter (slot 36 -> `mov rax,[rcx+0xE0]; ret`).
+        // (The CCharacter field itself is +0xE0; old x86 was a vtable slot byte offset 0xA8/0x90.)
+        constexpr uintptr_t characterConditionMgrSlot = 0x120;
 
         struct MusicApis {
             bool loaded{ false };
@@ -443,7 +448,7 @@ namespace kanan {
                 g_apis.decompressString(&decompressed, &compressed);
                 // Verified in Standard.dll @ 0x1017150B: stdapi_GetPSGLength(CStringT) takes ownership
                 // of its by-value parameter and calls ~CStringT before returning.
-                result = g_apis.getPsgLenStr(decompressed);
+                result = g_apis.getPsgLenStr(&decompressed);
                 g_apis.stringFree(&compressed);
             }
             __except (EXCEPTION_EXECUTE_HANDLER) {
@@ -560,14 +565,16 @@ namespace kanan {
 
         constexpr auto eslStrTmpl = "?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@";
 
-        string fromTextName = string("??0") + eslStrTmpl + "@esl@@QAE@PB_W@Z";
-        string freeName = string("??1") + eslStrTmpl + "@esl@@QAE@XZ";
-        string contentName = string("?GetSafeContent@") + eslStrTmpl + "@esl@@QBEPB_WXZ";
-        string decompName = string("?stdapi_DecompressString@core@@YA?AV") + eslStrTmpl + "@esl@@ABV23@@Z";
+        string fromTextName = string("??0") + eslStrTmpl + "@esl@@QEAA@PEB_W@Z";
+        string freeName = string("??1") + eslStrTmpl + "@esl@@QEAA@XZ";
+        string contentName = string("?GetSafeContent@") + eslStrTmpl + "@esl@@QEBAPEB_WXZ";
+        string decompName = string("?stdapi_DecompressString@core@@YA?AV") + eslStrTmpl + "@esl@@AEBV23@@Z";
         string psgStrName = string("?stdapi_GetPSGLength@core@@YAKV") + eslStrTmpl + "@esl@@@Z";
-        string dispName = string("?GetDisplayName@ICharacter@core@@QBE?AV") + eslStrTmpl + "@esl@@_N0@Z";
-        string condMetaName = string("?GetMeta@IConditionMgr@core@@UBE_NW4ECharacterCondition@@AAV") + eslStrTmpl + "@esl@@@Z";
-        string condMetaLegacyName = string("?GetMetaString@IConditionMgr@core@@QBE_NW4ECharacterCondition@@AAV") + eslStrTmpl + "@esl@@@Z";
+        string dispName = string("?GetDisplayName@ICharacter@core@@QEBA?AV") + eslStrTmpl + "@esl@@_N0@Z";
+        // TODO(x64): in 700.2 both IConditionMgr::GetMeta overloads are stubs (the bool one is
+        // `xor eax,eax; ret`, the CStringT-returning one returns an empty string), so the BardSongUp
+        // duration bonus can no longer be read from the condition metadata; it reads as 0.
+        string condMetaName = string("?GetMeta@IConditionMgr@core@@UEBA_NW4ECharacterCondition@@AEAV") + eslStrTmpl + "@esl@@@Z";
 
         g_apis.stringFromText = reinterpret_cast<StringFromTextFn>(GetProcAddress(esl, fromTextName.c_str()));
         g_apis.stringFree = reinterpret_cast<StringFreeFn>(GetProcAddress(esl, freeName.c_str()));
@@ -580,17 +587,9 @@ namespace kanan {
         // 605.0 changed GetFlag's parameter from long to unsigned long (_KJ -> _KK) and renamed
         // GetMetaString to the virtual GetMeta (?...QBE_N... -> ?...UBE_N...).
         g_apis.conditionGetFlag = reinterpret_cast<ConditionGetFlagFn>(
-            GetProcAddress(stdMod, "?GetFlag@IConditionMgr@core@@QBE_KK@Z"));
-        if (g_apis.conditionGetFlag == nullptr) {
-            g_apis.conditionGetFlag = reinterpret_cast<ConditionGetFlagFn>(
-                GetProcAddress(stdMod, "?GetFlag@IConditionMgr@core@@QBE_KJ@Z"));
-        }
+            GetProcAddress(stdMod, "?GetFlag@IConditionMgr@core@@QEBA_KK@Z"));
         g_apis.conditionGetMeta = reinterpret_cast<ConditionGetMetaFn>(
             GetProcAddress(stdMod, condMetaName.c_str()));
-        if (g_apis.conditionGetMeta == nullptr) {
-            g_apis.conditionGetMeta = reinterpret_cast<ConditionGetMetaFn>(
-                GetProcAddress(stdMod, condMetaLegacyName.c_str()));
-        }
 
         g_apis.loaded = true;
 

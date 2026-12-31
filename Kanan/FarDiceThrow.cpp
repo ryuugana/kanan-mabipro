@@ -26,10 +26,11 @@ namespace kanan {
     // CSkillDescMgr::_GetSkillDesc (Standard.dll 0x1801b5324 reads the desc pointer out of a map
     // node), so the field is writable.
     namespace {
+        // 700.2 export-table spellings (note the double S: SSkillContext / SSkillDesc).
         constexpr auto getSkillUsableName =
-            "?GetSkillUsable@CSkillDiceThrowing@core@@UEBA?AW4ESkillProcessType@2@AEAUSkillContext@2@_KPEAW4ECursorType@@PEAM@Z";
+            "?GetSkillUsable@CSkillDiceThrowing@core@@UEBA?AW4ESkillProcessType@2@AEAUSSkillContext@2@_KPEAW4ECursorType@@PEAM@Z";
         constexpr auto getSkillDescName =
-            "?GetSkillDesc@ISkillHandler@core@@QEBAPEBUSSkillDesc@2@AEAUSkillContext@2@@Z";
+            "?GetSkillDesc@ISkillHandler@core@@QEBAPEBUSSkillDesc@2@AEAUSSkillContext@2@@Z";
         // Where the desc's range field is read in GetSkillUsable (entry + 0x66):
         //   F3 0F 10 70 68   movss xmm6, dword ptr [rax+0x68]
         // Whole function prologue, verified 1 hit in the 700.2 Skill.dll at 0x180117220:

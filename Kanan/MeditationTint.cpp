@@ -10,31 +10,31 @@ using namespace std;
 namespace kanan {
     static MeditationTint* g_meditationTint{ nullptr };
 
-    // G13 client layout (Pleione.dll):
-    //   pleione::CCharacter +0x198 -> render entry
-    //   render entry vtable +0xB0 -> SetColor(raw): what the client calls with a character's
+    // 700.2 x64 client layout (Pleione.dll; see recon/G5.md, G7.md):
+    //   pleione::CCharacter +0x2C8 -> render entry (pleione::CAppearance_Human*, old 0x198)
+    //   render entry vtable +0x158 -> SetColor(raw): what the client calls with a character's
     //     condition color; forwards to the character's CJointAttacherContext, which tints every
-    //     attached mesh. A raw value with a zero top nibble is a static 0x00RRGGBB color that
-    //     multiplies the textures (0xFFFFFF / 0 = untinted); a non-zero top nibble selects an
-    //     animated palette function (flashy colors).
-    //   CCharacter vtable +0x68 -> core::IStateMgr  (606.1: was 0x80, same slot SkillRange reads)
+    //     attached mesh. (700.2: vtable index 43 = byte 0x158, FUN_1803b5cb8; index 44 = 0x160 is
+    //     a trivial byte getter again.) A raw value with a zero top nibble is a static 0x00RRGGBB
+    //     color that multiplies the textures (0xFFFFFF / 0 = untinted); a non-zero top nibble
+    //     selects an animated palette function (flashy colors).
+    //   CCharacter vtable slot +0xD0 (index 26, 8-byte slots) -> core::IStateMgr* (old byte 0x68
+    //     with 4-byte slots; same index 26). CCharacter field +0x190 holds the same pointer.
     namespace offsets {
-        constexpr uintptr_t renderEntry = 0x198;
-        constexpr uintptr_t setColor = 0xB0;
-        constexpr uintptr_t getStateMgr = 0x68;  // 606.1: was 0x80
+        constexpr uintptr_t renderEntry = 0x2C8;
+        constexpr uintptr_t setColor = 0x158;
+        constexpr uintptr_t getStateMgr = 0xD0;  // byte offset into CCharacter vtable (index 26)
     }
 
     using GetPointer = uintptr_t(__thiscall*)(uintptr_t object);
-    using GetBool = bool(__thiscall*)(uintptr_t object);
     using SetColor = void(__thiscall*)(uintptr_t renderEntry, uint32_t rawColor);
 
-    static GetBool g_isMeditating{ nullptr };
-
-    // 605.0 dropped ?IsMeditating@IStateMgr@core@@QAE_NXZ (its code was just
-    // `mov eax,[ecx+4]; mov al,[eax+0x20]; ret`). IStateMgr::SetMeditating still writes that
-    // byte, and IsUsingWand still reads the neighbour at +0x21.
+    // 700.2 dropped ?IsMeditating@IStateMgr@core (not in Standard.dll's export table). Its code is
+    // `mov rax,[rcx+8]; mov al,[rax+0x20]; ret` (the same block pointer as IsUsingWand at
+    // 0x1801CAA62, which reads [rcx+8] -> byte +0x21; SetMeditating 0x1801CAA6A writes +0x20).
+    // x86 had the block pointer at +4 with the byte at +0x20.
     static bool isMeditatingDirect(uintptr_t stateMgr) {
-        auto block = *(uintptr_t*)(stateMgr + 4);
+        auto block = *(uintptr_t*)(stateMgr + 8);
         return block != 0 && *(uint8_t*)(block + 0x20) != 0;
     }
 
@@ -70,8 +70,7 @@ namespace kanan {
             auto getStateMgr = (GetPointer)(*(uintptr_t**)character)[offsets::getStateMgr / sizeof(uintptr_t)];
             auto stateMgr = getStateMgr(character);
 
-            out.isMeditating = stateMgr != 0 && (g_isMeditating != nullptr ? g_isMeditating(stateMgr)
-                : isMeditatingDirect(stateMgr));
+            out.isMeditating = stateMgr != 0 && isMeditatingDirect(stateMgr);
 
             return true;
         }
@@ -88,6 +87,7 @@ namespace kanan {
         m_isReady{ false },
         m_triedConditionLoad{ false },
         m_isConditionLoaded{ false },
+        m_pollFallback{ false },
         m_mutex{},
         m_characters{},
         m_originalSetColor{}
@@ -96,17 +96,21 @@ namespace kanan {
 
         g_meditationTint = this;
 
-        if (auto standard = GetModuleHandleA("Standard.dll")) {
-            g_isMeditating = (GetBool)GetProcAddress(standard, "?IsMeditating@IStateMgr@core@@QAE_NXZ");
-        }
+        log("[MeditationTint] Reading IStateMgr's meditating byte directly (IsMeditating isn't exported in 700.2).");
 
-        if (g_isMeditating == nullptr) {
-            log("[MeditationTint] IStateMgr::IsMeditating is not exported in this client; reading the state byte directly.");
-        }
-
-        m_isReady = addCharacterUpdateCallback([this](uintptr_t character) {
+        const bool hooked = addCharacterUpdateCallback([this](uintptr_t character) {
             onCharacterUpdate(character);
         });
+
+        if (!hooked) {
+            // CharacterHook's Update hook isn't available yet (TODO(x64)); work per-frame instead so
+            // the mod still works. Polling covers every character the game lists around us.
+            ground::init();
+            m_pollFallback = true;
+            log("[MeditationTint] Character update callback unavailable; polling characters each frame");
+        }
+
+        m_isReady = hooked || m_pollFallback;
 
         log("[MeditationTint] %s", m_isReady ? "Ready" : "Failed to hook character update");
         log("[MeditationTint] Leaving constructor");
@@ -129,6 +133,26 @@ namespace kanan {
     }
 
     void MeditationTint::onFrame() {
+        if (m_pollFallback) {
+            ground::init();
+
+            ground::CharacterEntry chars[256]{};
+            const int count = ground::listCharacters(chars, 256);
+            void* local = ground::localCharacter();
+            bool sawLocal = false;
+
+            for (int i = 0; i < count; ++i) {
+                if (chars[i].character == local) {
+                    sawLocal = true;
+                }
+                onCharacterUpdate(reinterpret_cast<uintptr_t>(chars[i].character));
+            }
+
+            if (local != nullptr && !sawLocal) {
+                onCharacterUpdate(reinterpret_cast<uintptr_t>(local));
+            }
+        }
+
         if (!m_triedConditionLoad) {
             m_triedConditionLoad = true;
             m_isConditionLoaded = registerCustomCondition(meditationConditionSpec);
@@ -241,7 +265,8 @@ namespace kanan {
         __try {
             const unsigned char* p = (const unsigned char*)fn;
             if (p[0] == 0xC3) return true;                                       // ret
-            if ((p[0] == 0x8A || p[0] == 0x8B) && p[3] == 0xC3) return true;    // mov al/eax,[ecx+d]; ret
+            if ((p[0] == 0x8A || p[0] == 0x8B) && p[3] == 0xC3) return true;    // mov al/eax,[rcx+d]; ret (x64)
+            if (p[0] == 0x48 && p[1] == 0x8B && p[4] == 0xC3) return true;      // mov rax,[rcx+d]; ret (x64)
             if (p[0] == 0x33 && p[1] == 0xC0 && p[2] == 0xC3) return true;      // xor eax,eax; ret
             return false;
         } __except (EXCEPTION_EXECUTE_HANDLER) {
@@ -376,7 +401,8 @@ namespace kanan {
 
     // The client sets a character's color whenever its conditions change. Remember what it asked
     // for, but keep our tint on while the character is tinted.
-    void MeditationTint::hookedSetColor(uintptr_t renderEntry, uintptr_t edx, uint32_t rawColor) {
+    // 700.2 x64 virtual: this in RCX, raw color in EDX. (The old x86 dummy `edx` filler is gone.)
+    void __fastcall MeditationTint::hookedSetColor(uintptr_t renderEntry, uint32_t rawColor) {
         auto self = g_meditationTint;
 
         scoped_lock<mutex> _{ self->m_mutex };

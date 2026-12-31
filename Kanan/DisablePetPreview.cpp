@@ -6,7 +6,6 @@
 
 #include <Scan.hpp>
 
-#include "CharacterHook.hpp"
 #include "DisablePetPreview.hpp"
 #include "Kanan.hpp"
 #include "Log.hpp"
@@ -38,8 +37,6 @@ namespace kanan {
     // QBE -> QEBA); the old QBE spelling no longer resolves.
     using IsPet = bool(__fastcall*)(void* character);
     static IsPet g_isPet{ nullptr };
-    // When a pet was last seen among the characters the client updates.
-    static uint32_t g_lastPetSeen{ 0 };
 
     static bool isPetCharacter(void* character) {
         if (g_isPet == nullptr || character == nullptr) {
@@ -54,19 +51,21 @@ namespace kanan {
         }
     }
 
-    bool DisablePetPreview::isPetOut() {
-        return g_lastPetSeen != 0 && (int32_t)(GetTickCount() - g_lastPetSeen) < 1000;
-    }
+    // With Force everything is left undrawn; otherwise only the previews of pet characters are
+    // skipped. The previewed character is passed straight to the two add wrappers (RDX), so no
+    // shared character-update callback is needed (that hook is disabled in 700.2 anyway).
+    bool DisablePetPreview::shouldSkip(void* character) {
+        if (g_mod == nullptr || !g_mod->m_isEnabled) {
+            return false;
+        }
 
-    // With Force everything is left undrawn; otherwise only while a pet is out.
-    bool DisablePetPreview::shouldSkip() {
-        return g_mod != nullptr && g_mod->m_isEnabled && (g_mod->m_isForced || isPetOut());
+        return g_mod->m_isForced || isPetCharacter(character);
     }
 
     // x64 member ABI: rcx = this (CCharacter*), rdx = character, r8 = name (const esl::CStringT*),
     // xmm3 = value for the large add. No edx/this split, so the old dummy `edx` argument is gone.
     void __fastcall DisablePetPreview::addPreview(void* self, void* character, void* target, float value) {
-        if (shouldSkip()) {
+        if (shouldSkip(character)) {
             g_mod->m_isSkipping = true;
             return;
         }
@@ -79,7 +78,7 @@ namespace kanan {
     }
 
     void __fastcall DisablePetPreview::addPreviewSmall(void* self, void* character, void* target) {
-        if (shouldSkip()) {
+        if (shouldSkip(character)) {
             return;
         }
 
@@ -106,15 +105,8 @@ namespace kanan {
             log("[DisablePetPreview] Failed to find ICharacter::IsPet");
         }
 
-        // Pets are seen through the per-character update, which covers every character the client
-        // draws, the summoned pet among them.
-        if (!addCharacterUpdateCallback([](uintptr_t character) {
-            if (isPetCharacter((void*)character)) {
-                g_lastPetSeen = GetTickCount();
-            }
-        })) {
-            log("[DisablePetPreview] Failed to watch the characters");
-        }
+        // TODO(x64): pets are detected directly from each preview's character argument
+        // (ICharacter::IsPet); the shared character-update callback is unavailable in 700.2.
 
         if (auto add = scan("Pleione.dll", previewAdd)) {
             m_hook = make_unique<FunctionHook>(*add, (uintptr_t)&DisablePetPreview::addPreview);

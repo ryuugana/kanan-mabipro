@@ -37,7 +37,8 @@ namespace kanan {
         constexpr unsigned long kOpViewFlyerReply      = 0xA866;
 
         // Verified ICharacter::GetInventory() vtable byte offset (Standard/Pleione).
-        constexpr uintptr_t kCharGetInvSlot = 0x3C;  // 606.1: was 0x54
+        // 700.2 x64: CCharacter has IInventory* at +0x160; vtable slot 15 (byte offset 0x78) returns it.
+        constexpr uintptr_t kCharGetInvSlot = 0x78;  // vtable byte offset (x64 slots are 8 bytes)
 
         // Silent background flyer prober pacing & timeout constants (ms).
         constexpr uint32_t kScanIntervalMs      = 1500;
@@ -337,7 +338,7 @@ namespace kanan {
                 if (vtable == nullptr) {
                     return nullptr;
                 }
-                auto getInv = (GetPtrFn)vtable[kCharGetInvSlot / 4];
+                auto getInv = (GetPtrFn)vtable[kCharGetInvSlot / sizeof(uintptr_t)];
                 return getInv != nullptr ? getInv(character) : nullptr;
             }
             __except (EXCEPTION_EXECUTE_HANDLER) {
@@ -1498,39 +1499,39 @@ namespace kanan {
             const string t = "?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@";
 
             if (esl != nullptr) {
-                g_fns.stringDefaultCtor = (StringDefaultCtorFn)GetProcAddress(esl, ("??0" + t + "@esl@@QAE@XZ").c_str());
-                g_fns.stringFromText = (StringFromTextFn)GetProcAddress(esl, ("??0" + t + "@esl@@QAE@PB_W@Z").c_str());
-                g_fns.stringFree = (StringFreeFn)GetProcAddress(esl, ("??1" + t + "@esl@@QAE@XZ").c_str());
-                g_fns.stringContent = (StringContentFn)GetProcAddress(esl, ("?GetSafeContent@" + t + "@esl@@QBEPB_WXZ").c_str());
+                g_fns.stringDefaultCtor = (StringDefaultCtorFn)GetProcAddress(esl, ("??0" + t + "@esl@@QEAA@XZ").c_str());
+                g_fns.stringFromText = (StringFromTextFn)GetProcAddress(esl, ("??0" + t + "@esl@@QEAA@PEB_W@Z").c_str());
+                g_fns.stringFree = (StringFreeFn)GetProcAddress(esl, ("??1" + t + "@esl@@QEAA@XZ").c_str());
+                g_fns.stringContent = (StringContentFn)GetProcAddress(esl, ("?GetSafeContent@" + t + "@esl@@QEBAPEB_WXZ").c_str());
                 g_fns.fileSystem = (uintptr_t)GetProcAddress(esl, "?g_cFileSystemBlock@esl@@3PAEA");
                 g_fns.fileLoad = (FileLoadFn)GetProcAddress(esl,
-                    "?LoadImmediate@CFileSystem@esl@@QAEPBEABV?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@2@AAKPAUfile_desc@2@@Z");
-                g_fns.fileFree = (FileFreeFn)GetProcAddress(esl, "?FreeImmediate@CFileSystem@esl@@QAEXPBE@Z");
+                    "?LoadImmediate@CFileSystem@esl@@QEAAPEBEAEBV?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@2@AEAKPEAUfile_desc@2@@Z");
+                g_fns.fileFree = (FileFreeFn)GetProcAddress(esl, "?FreeImmediate@CFileSystem@esl@@QEAAXPEBE@Z");
                 g_fns.metaGetString = (MetaGetStringFn)GetProcAddress(esl,
-                    "?GetString@CMetaData@esl@@QBE_NABV?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@2@AAV32@@Z");
+                    "?GetString@CMetaData@esl@@QEBA_NAEBV?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@2@AEAV32@@Z");
                 g_fns.metaGetU32 = (MetaGetU32Fn)GetProcAddress(esl,
-                    "?GetU32@CMetaData@esl@@QBE_NABV?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@2@AAK@Z");
+                    "?GetU32@CMetaData@esl@@QEBA_NAEBV?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@2@AEAK@Z");
             }
 
             if (mint != nullptr) {
-                g_fns.objectGetId = (ObjectGetIdFn)GetProcAddress(mint, "?GetObjectId@CObject@mint@@QBE_KXZ");
-                g_fns.objectGetData = (ObjectGetDataFn)GetProcAddress(mint, "?Data@CObject@mint@@QBEABVCMetaData@esl@@XZ");
+                g_fns.objectGetId = (ObjectGetIdFn)GetProcAddress(mint, "?GetObjectId@CObject@mint@@QEBA_KXZ");
+                g_fns.objectGetData = (ObjectGetDataFn)GetProcAddress(mint, "?Data@CObject@mint@@QEBAAEBVCMetaData@esl@@XZ");
             }
 
             if (standard != nullptr) {
-                g_fns.invDoesHaveItem = (InvDoesHaveItemFn)GetProcAddress(standard, "?DoesHaveItem@IInventory@core@@QBEK_K@Z");
-                g_fns.invFindPocket = (InvFindPocketFn)GetProcAddress(standard, "?FindPocket@IInventory@core@@QBEPBVIPocket@2@K@Z");
-                g_fns.pocketGetItemNumber = (PocketGetItemNumberFn)GetProcAddress(standard, "?GetItemNumber@IPocket@core@@QBEKXZ");
-                g_fns.pocketGetItemList = (PocketGetItemListFn)GetProcAddress(standard, "?GetItemList@IPocket@core@@QBEKPA_K@Z");
-                g_fns.stdapiFindItem = (FindItemFn)GetProcAddress(standard, "?stdapi_FindItem@core@@YAPAVIItem@1@_K@Z");
+                g_fns.invDoesHaveItem = (InvDoesHaveItemFn)GetProcAddress(standard, "?DoesHaveItem@IInventory@core@@QEBAK_K@Z");
+                g_fns.invFindPocket = (InvFindPocketFn)GetProcAddress(standard, "?FindPocket@IInventory@core@@QEBAPEBVIPocket@2@K@Z");
+                g_fns.pocketGetItemNumber = (PocketGetItemNumberFn)GetProcAddress(standard, "?GetItemNumber@IPocket@core@@QEBAKXZ");
+                g_fns.pocketGetItemList = (PocketGetItemListFn)GetProcAddress(standard, "?GetItemList@IPocket@core@@QEBAKPEA_K@Z");
+                g_fns.stdapiFindItem = (FindItemFn)GetProcAddress(standard, "?stdapi_FindItem@core@@YAPEAVIItem@1@_K@Z");
 
-                g_fns.itemGetClassId = (ItemGetClassIdFn)GetProcAddress(standard, "?GetDBClassId@IItem@core@@QBEKXZ");
-                g_fns.itemGetExtraValue = (ItemGetExtraValueFn)GetProcAddress(standard, "?GetExtraValue@IItem@core@@QBEKXZ");
+                g_fns.itemGetClassId = (ItemGetClassIdFn)GetProcAddress(standard, "?GetDBClassId@IItem@core@@QEBAKXZ");
+                g_fns.itemGetExtraValue = (ItemGetExtraValueFn)GetProcAddress(standard, "?GetExtraValue@IItem@core@@QEBAKXZ");
                 g_fns.itemGetBindingTarget = (ItemGetBindingTargetFn)GetProcAddress(standard,
-                    "?GetBindingTarget@IItem@core@@QBE?BV?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@XZ");
-                g_fns.terrainPtr = (void**)GetProcAddress(standard, "?g_pITerrainBlock@core@@3PAEA");
+                    "?GetBindingTarget@IItem@core@@QEBA?BV?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@XZ");
+                g_fns.terrainPtr = (void**)GetProcAddress(standard, "?g_pITerrainBlock@core@@3PEAEEA");
                 g_fns.terrainGetRegionName = (TerrainGetRegionNameFn)GetProcAddress(standard,
-                    "?GetRegionName@ITerrain@core@@QBE?BV?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@K@Z");
+                    "?GetRegionName@ITerrain@core@@QEBA?BV?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@K@Z");
             }
         }
 

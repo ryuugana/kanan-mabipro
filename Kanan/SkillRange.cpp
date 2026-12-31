@@ -66,7 +66,8 @@ namespace kanan {
         "CSkillWandEgoSpecialAttack",
     };
     // Where the character's state manager comes from (a virtual), and the weapon kind asked for.
-    constexpr uintptr_t characterStateMgrSlot = 0x68;  // 606.1: was 0x80
+    // 700.2 x64: vtable slots are 8 bytes; slot index 26 is byte offset 0xD0 (old x86 byte 0x68).
+    constexpr uintptr_t characterStateMgrSlot = 0xD0;  // byte offset into CCharacter vtable
     constexpr uint32_t mainWeapon = 1;
     // Range functions a skill class can have (Skill.dll exports), in the order they're tried. The
     // warp range is how far Final Hit and Final Shot teleport you; the others are per-rank ranges
@@ -90,9 +91,10 @@ namespace kanan {
         { "CSkillFlameAlchemy", -100.0f },
     };
     // Charge (skill 20011, "Assault" in the data) reaches melee reach plus the longest dash for your
-    // rank (SSkillLevelDesc +0xE0; +0xDC is the shortest).
+    // rank (core::SSkillLevelDesc: 700.2 +0x124 is the longest, +0x120 the shortest; old x86
+    // +0xE0/+0xDC; evidence CSkillRush::GetSkillUsable 0x180042D20).
     constexpr auto assaultClass = "CSkillRush";
-    constexpr uintptr_t levelAssaultMaxDash = 0xE0;
+    constexpr uintptr_t levelAssaultMaxDash = 0x124;
     // Skills Skill Range draws no ring for: over in a moment, so a ring isn't much help. Assault Slash
     // (skill 20012, "Down Attack" in the data, CSkillCruelSlash) and the Emergency Escape Bomb items
     // (skills 50015 and 50046). By class too, so every race's copy. Their reach still counts for what
@@ -118,9 +120,10 @@ namespace kanan {
     constexpr uint32_t attackRanged = 2;
 
     // Where the character keeps its skill manager, and the virtual giving its parameters
-    // (core::IParameter).
-    constexpr uintptr_t characterSkillMgr = 0x90;
-    constexpr uintptr_t characterParameterSlot = 0x38;  // 606.1: was 0x50
+    // (core::IParameter). 700.2 x64: skillMgr field +0xB8 (old 0x90); parameter vtable slot 0x70
+    // (index 14, old x86 byte 0x38; evidence CSkillRush::GetSkillUsable calls [char+0x70]).
+    constexpr uintptr_t characterSkillMgr = 0xB8;
+    constexpr uintptr_t characterParameterSlot = 0x70;  // byte offset into CCharacter vtable
 
     // The ring: how many steps around, and how far you move before the ground under it is looked
     // at again (it moves with you in between).
@@ -207,7 +210,9 @@ namespace kanan {
     static uintptr_t g_manaFormingSpell{ 0 };
     static uintptr_t g_manaFormingHandler{ 0 };
     // Where a skill class's splash radius is in its virtual table (ISkillHandler::GetSplashRadius).
-    constexpr uintptr_t splashRadiusSlot = 0x1e4;
+    // 700.2 x64: index 121 = byte offset 0x3C8 (old x86 byte 0x1E4; verified in Standard.dll's
+    // ISkillHandler vtable: 0x1802F7418 + 121*8 = 0x1802F77E0 -> 0x1801C02E8).
+    constexpr uintptr_t splashRadiusSlot = 0x3C8;
 
     static bool isReady() {
         return g_getCurrentSkill != nullptr && g_findHandler != nullptr && g_findSkill != nullptr &&
@@ -253,7 +258,7 @@ namespace kanan {
 
             if (g_raceType != nullptr) {
                 auto vtable = *(uintptr_t**)character;
-                auto parameter = ((ParameterFn)vtable[characterParameterSlot / 4])(character);
+                auto parameter = ((ParameterFn)vtable[characterParameterSlot / sizeof(uintptr_t)])(character);
 
                 race = parameter != nullptr ? g_raceType(parameter) : 0;
             }
@@ -344,20 +349,32 @@ namespace kanan {
                 }
 
                 // ?function@class@core@@ then access, const and calling letters, then the return
-                // type: M is float, K unsigned long (?B is const).
+                // type: M is float, K unsigned long (?B is const). 700.2 x64 names have four
+                // access/calling letters after @@ (QAE -> QEAA, QBE -> QEBA; old x86 had three).
                 auto classEnd = name.find("@core@@", prefix.size());
 
-                if (classEnd == std::string::npos || name.size() < classEnd + 11) {
+                if (classEnd == std::string::npos || name.size() < classEnd + 7 + 5) {
                     break;
                 }
 
-                auto type = name.substr(classEnd + 7 + 3);
+                std::string type{};
+                bool matchedType = false;
 
-                if (type.compare(0, 2, "?B") == 0) {
-                    type = type.substr(2);
+                for (size_t skip : { size_t{ 4 }, size_t{ 3 } }) {
+                    auto candidate = name.substr(classEnd + 7 + skip);
+
+                    if (candidate.compare(0, 2, "?B") == 0) {
+                        candidate = candidate.substr(2);
+                    }
+
+                    if (!candidate.empty() && (candidate[0] == 'M' || candidate[0] == 'K')) {
+                        type = candidate;
+                        matchedType = true;
+                        break;
+                    }
                 }
 
-                if (type[0] != 'M' && type[0] != 'K') {
+                if (!matchedType) {
                     break;
                 }
 
@@ -365,7 +382,10 @@ namespace kanan {
 
                 range.address = base + functions[ordinals[i]];
                 range.isFloat = type[0] == 'M';
-                range.takesTarget = name.find("PAVICharacter@") != std::string::npos;
+                // 700.2 x64 pointer mangling: PAV -> PEAV (and PEBV for const pointers).
+                range.takesTarget = name.find("PEAVICharacter@") != std::string::npos ||
+                    name.find("PEBVICharacter@") != std::string::npos ||
+                    name.find("PAVICharacter@") != std::string::npos;
                 for (auto warp : warpFunctions) {
                     range.isWarp = range.isWarp || strcmp(function, warp) == 0;
                 }
@@ -381,12 +401,37 @@ namespace kanan {
     }
 
     // The class name of a skill handler (CSkillWaterCannon...), from its type information.
+    // 700.2 x64 RTTI: the COL pointer sits 8 bytes before the vtable's first entry; COL holds
+    // 32-bit RVAs (+12 = TypeDescriptor), and the TypeDescriptor's name is inline at +0x10.
+    // (Old x86 read vtable[-1], +12 absolute pointer, name at +8.)
     static bool handlerClass(void* handler, char* out, size_t size) {
         __try {
             auto vtable = *(uintptr_t**)handler;
-            auto locator = vtable[-1];
-            auto type = *(uintptr_t*)(locator + 12);
-            auto name = (const char*)(type + 8);
+
+            if (vtable == nullptr) {
+                return false;
+            }
+
+            auto locator = *(uintptr_t*)((uintptr_t)vtable - sizeof(uintptr_t));
+
+            if (locator == 0) {
+                return false;
+            }
+
+            auto typeRva = *(uint32_t*)(locator + 12);
+
+            if (typeRva == 0) {
+                return false;
+            }
+
+            HMODULE module{};
+
+            if (!GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+                GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCSTR)handler, &module) || module == nullptr) {
+                return false;
+            }
+
+            auto name = (const char*)((uintptr_t)module + typeRva + 0x10);
 
             // ".?AVCSkillWaterCannon@core@@"
             if (strncmp(name, ".?AV", 4) != 0) {
@@ -582,7 +627,7 @@ namespace kanan {
 
         __try {
             auto vtable = *(uintptr_t**)character;
-            auto stateMgr = ((StateMgrFn)vtable[characterStateMgrSlot / 4])(character);
+            auto stateMgr = ((StateMgrFn)vtable[characterStateMgrSlot / sizeof(uintptr_t)])(character);
 
             if (stateMgr == nullptr || !g_isUsingWand(stateMgr)) {
                 return false;
@@ -1003,35 +1048,39 @@ namespace kanan {
         // Both are loaded: from here on a miss is the game's code having moved.
         m_isSettled = true;
 
+        // 700.2 x64 export mangling: QAE -> QEAA / QBE -> QEBA, PAV -> PEAV, ?B -> ?A, and the
+        // stdapi_* names are now real named exports (verified in Standard.dll / Skill.dll).
         g_getCurrentSkill = (GetCurrentSkillFn)GetProcAddress(standard,
-            "?GetCurrentSkill@ISkillMgr@core@@QBEGW4ESkillAlternativeType@2@@Z");
-        g_splashRadius = (SplashRadiusFn)GetProcAddress(standard, "?GetSplashRadius@ISkillMgr@core@@QBEKG@Z");
-        g_findHandler = (FindHandlerFn)GetProcAddress(standard, "?FindHandler@ISkillMgr@core@@QBEPBVISkillHandler@2@G@Z");
-        g_findSkill = (FindSkillFn)GetProcAddress(standard, "?FindSkill@ISkillMgr@core@@QBEPBUSSkillState@2@G@Z");
+            "?GetCurrentSkill@ISkillMgr@core@@QEBAGW4ESkillAlternativeType@2@@Z");
+        g_splashRadius = (SplashRadiusFn)GetProcAddress(standard, "?GetSplashRadius@ISkillMgr@core@@QEBAKG@Z");
+        g_findHandler = (FindHandlerFn)GetProcAddress(standard, "?FindHandler@ISkillMgr@core@@QEBAPEBVISkillHandler@2@G@Z");
+        g_findSkill = (FindSkillFn)GetProcAddress(standard, "?FindSkill@ISkillMgr@core@@QEBAPEBUSSkillState@2@G@Z");
         g_attackType = (AttackTypeFn)GetProcAddress(standard,
-            "?GetEquipedItemAttackType@ICharacter@core@@QAE?AW4EAttackType@@PAM@Z");
+            "?GetEquipedItemAttackType@ICharacter@core@@QEAA?AW4EAttackType@@PEAM@Z");
         g_meleeRange = (MeleeRangeFn)GetProcAddress(standard,
-            "?stdapi_GetMeleeAttackRange@core@@YAMPBVICharacter@1@0@Z");
+            "?stdapi_GetMeleeAttackRange@core@@YAMPEBVICharacter@1@0@Z");
         g_rangedBonus = (RangedBonusFn)GetProcAddress(standard, "?stdapi_GetRangedBonusAttackRange@core@@YAM_K0M@Z");
-        g_skillDescMgr = (SkillDescMgrFn)GetProcAddress(standard, "?Instance@CSkillDescMgr@core@@SAAAV12@XZ");
-        g_skillDescReady = (SkillDescReadyFn)GetProcAddress(standard, "?IsInitialized@CSkillDescMgr@core@@QBE_NXZ");
+        g_skillDescMgr = (SkillDescMgrFn)GetProcAddress(standard, "?Instance@CSkillDescMgr@core@@SAAEAV12@XZ");
+        // IsInitialized@CSkillDescMgr isn't exported in 700.2 (dropped since 605.0); readSkill reads
+        // byte 0 of the manager instead.
+        g_skillDescReady = nullptr;
         g_findSkillDesc = (FindSkillDescFn)GetProcAddress(standard,
-            "?Find@CSkillDescMgr@core@@QBEPBUSSkillDesc@2@GW4ERaceType@@@Z");
-        g_targetRange = (DescFloatFn)GetProcAddress(standard, "?GetTargetRange@SSkillDesc@core@@QBEMXZ");
-        g_skillType = (DescValueFn)GetProcAddress(standard, "?GetSkillType@SSkillDesc@core@@QBE?AW4ESkillType@2@XZ");
-        g_raceType = (RaceTypeFn)GetProcAddress(standard, "?GetRaceType@IParameter@core@@QBE?AW4ERaceType@@XZ");
-        g_isUsingWand = (IsUsingWandFn)GetProcAddress(standard, "?IsUsingWand@IStateMgr@core@@QAE_NXZ");
+            "?Find@CSkillDescMgr@core@@QEBAPEBUSSkillDesc@2@GW4ERaceType@@@Z");
+        g_targetRange = (DescFloatFn)GetProcAddress(standard, "?GetTargetRange@SSkillDesc@core@@QEBAMXZ");
+        g_skillType = (DescValueFn)GetProcAddress(standard, "?GetSkillType@SSkillDesc@core@@QEBA?AW4ESkillType@2@XZ");
+        g_raceType = (RaceTypeFn)GetProcAddress(standard, "?GetRaceType@IParameter@core@@QEBA?AW4ERaceType@@XZ");
+        g_isUsingWand = (IsUsingWandFn)GetProcAddress(standard, "?IsUsingWand@IStateMgr@core@@QEAA_NXZ");
         g_validWeapon = (ValidWeaponFn)GetProcAddress(standard,
-            "?GetCurrentValidWeapon@ICharacter@core@@QBEPAVIItem@2@W4EWeaponParameterType@@@Z");
-        g_itemHasTag = (ItemHasTagFn)GetProcAddress(standard, "?CheckFastStringID@IItem@core@@QBE_NPB_W@Z");
+            "?GetCurrentValidWeapon@ICharacter@core@@QEBAPEAVIItem@2@W4EWeaponParameterType@@@Z");
+        g_itemHasTag = (ItemHasTagFn)GetProcAddress(standard, "?CheckFastStringID@IItem@core@@QEBA_NPEB_W@Z");
         g_levelDesc = (LevelDescFn)GetProcAddress(standard,
-            "?GetCurLevelDesc@ISkillHandler@core@@QBEPBUSSkillLevelDesc@2@AAUSSkillContext@2@@Z");
+            "?GetCurLevelDesc@ISkillHandler@core@@QEBAPEBUSSkillLevelDesc@2@AEAUSSkillContext@2@@Z");
 
         readRangeExports(skillDll);
         g_manaFormingSpell = (uintptr_t)GetProcAddress(skillDll,
-            "?_GetCurrentSkillId@CSkillUseItemManaForming@core@@ABEGAAUSSkillContext@2@@Z");
+            "?_GetCurrentSkillId@CSkillUseItemManaForming@core@@AEBAGAEAUSSkillContext@2@@Z");
         g_manaFormingHandler = (uintptr_t)GetProcAddress(skillDll,
-            "?_GetCurrentSkillHandler@CSkillUseItemManaForming@core@@ABEPBVISkillHandler@2@AAUSSkillContext@2@0@Z");
+            "?_GetCurrentSkillHandler@CSkillUseItemManaForming@core@@AEBAPEBVISkillHandler@2@AEAUSSkillContext@2@0@Z");
 
         // Optional: what's missing here only turns part of the range working out off (the wand
         // bonus, the class-specific bits, Charge's dash...); the log says which, so a dropped export
@@ -1040,7 +1089,6 @@ namespace kanan {
             uintptr_t value;
             const char* name;
         } optional[] = {
-            { (uintptr_t)g_skillDescReady, "IsInitialized@CSkillDescMgr" },
             { (uintptr_t)g_raceType, "GetRaceType@IParameter" },
             { (uintptr_t)g_isUsingWand, "IsUsingWand@IStateMgr" },
             { (uintptr_t)g_validWeapon, "GetCurrentValidWeapon@ICharacter" },
@@ -1199,7 +1247,7 @@ namespace kanan {
             if (address == 0) {
                 auto vtable = *(uintptr_t**)spellHandler;
 
-                value = (float)((WholeFn)vtable[splashRadiusSlot / 4])(spellHandler, &spell);
+                value = (float)((WholeFn)vtable[splashRadiusSlot / sizeof(uintptr_t)])(spellHandler, &spell);
             }
             else {
                 value = isFloat ? ((FloatFn)address)(spellHandler, &spell) : (float)((WholeFn)address)(spellHandler, &spell);

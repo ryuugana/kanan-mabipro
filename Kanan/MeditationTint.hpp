@@ -50,6 +50,7 @@ namespace kanan {
         bool m_isReady;
         bool m_triedConditionLoad;
         bool m_isConditionLoaded;
+        bool m_pollFallback;
         std::mutex m_mutex;
         // Keyed by the character's render entry, which owns the color.
         std::unordered_map<uintptr_t, CharacterColor> m_characters;
@@ -68,6 +69,6 @@ namespace kanan {
         void onCharacterUpdate(uintptr_t character);
         void updateCondition(uintptr_t character, uintptr_t renderEntry, bool isMeditating);
 
-        static void __fastcall hookedSetColor(uintptr_t renderEntry, uintptr_t edx, uint32_t rawColor);
+        static void __fastcall hookedSetColor(uintptr_t renderEntry, uint32_t rawColor);
     };
 }

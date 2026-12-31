@@ -23,11 +23,8 @@ namespace kanan {
         void onConfigSave(Config& cfg) override;
 
     private:
-        // Whether a pet was seen among the characters the client updates in the last second.
-        static bool isPetOut();
-
-        // Whether to leave the previews undrawn.
-        static bool shouldSkip();
+        // Whether to leave this preview undrawn.
+        static bool shouldSkip(void* character);
 
         // The portrait renderer's two add entries (large and small preview), which the pet tab
         // calls with the pet every frame. x64: rcx = this (CCharacter*), rdx = character,

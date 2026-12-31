@@ -6,7 +6,7 @@
 #include <Scan.hpp>
 #include <imgui.h>
 
-#include "CharacterHook.hpp"
+#include "GroundDrawing.hpp"
 #include "Log.hpp"
 #include "SelectiveNakedMode.hpp"
 
@@ -177,12 +177,33 @@ namespace kanan {
     {
         g_mod = this;
 
-        // The refresh below needs a character pointer that is known to be valid, which
-        // is exactly what this hook gives every frame. Without it, enabling the mod
-        // needs a map change to take effect.
-        if (!addCharacterUpdateCallback([this](uintptr_t character) { onCharacterUpdate(character); })) {
-            log("[SelectiveNakedMode] Failed to hook the character update - toggling will need a map change");
+        // TODO(x64): the shared CCharacter update hook is disabled in 700.2 (CharacterHook.cpp),
+        // so the refresh is driven from onFrame with ground::listCharacters instead.
+        log("[SelectiveNakedMode] Refresh runs from the frame update (character update hook unavailable in 700.2)");
+    }
+
+    // The refresh walks the characters that already exist when the mod is toggled. It used to run
+    // from the shared per-character update callback; that hook is disabled in 700.2, so do the
+    // same work here each frame until the refresh window closes.
+    void SelectiveNakedMode::onFrame()
+    {
+        if (m_refresh.load(memory_order_acquire) == Refresh::None) {
+            return;
         }
+
+        ground::CharacterEntry chars[256];
+        const int count = ground::listCharacters(chars, 256);
+
+        for (int i = 0; i < count; ++i) {
+            onCharacterUpdate((uintptr_t)chars[i].character);
+        }
+
+        if (auto local = ground::localCharacter(); local != nullptr) {
+            onCharacterUpdate((uintptr_t)local);
+        }
+
+        // Let the refresh window expire even when no characters are around.
+        onCharacterUpdate(0);
     }
 
     SelectiveNakedMode::~SelectiveNakedMode()
