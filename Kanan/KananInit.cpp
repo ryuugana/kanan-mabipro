@@ -58,15 +58,15 @@ namespace {
     }
 }
 
-extern "C" __declspec(dllexport) DWORD WINAPI versionProxy_GetFileVersionInfoSizeW(LPCWSTR name, LPDWORD handle) {
+extern "C" DWORD WINAPI versionProxy_GetFileVersionInfoSizeW(LPCWSTR name, LPDWORD handle) {
     return g_sysGetFileVersionInfoSizeW != nullptr ? g_sysGetFileVersionInfoSizeW(name, handle) : 0;
 }
 
-extern "C" __declspec(dllexport) BOOL WINAPI versionProxy_GetFileVersionInfoW(LPCWSTR name, DWORD handle, DWORD len, LPVOID data) {
+extern "C" BOOL WINAPI versionProxy_GetFileVersionInfoW(LPCWSTR name, DWORD handle, DWORD len, LPVOID data) {
     return g_sysGetFileVersionInfoW != nullptr ? g_sysGetFileVersionInfoW(name, handle, len, data) : FALSE;
 }
 
-extern "C" __declspec(dllexport) BOOL WINAPI versionProxy_VerQueryValueW(LPCVOID block, LPCWSTR subBlock, LPVOID* buffer, PUINT len) {
+extern "C" BOOL WINAPI versionProxy_VerQueryValueW(LPCVOID block, LPCWSTR subBlock, LPVOID* buffer, PUINT len) {
     return g_sysVerQueryValueW != nullptr ? g_sysVerQueryValueW(block, subBlock, buffer, len) : FALSE;
 }
 
