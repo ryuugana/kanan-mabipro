@@ -228,6 +228,25 @@ namespace kanan {
         return channel(m_color.x) << 16 | channel(m_color.y) << 8 | channel(m_color.z);
     }
 
+    // Same guard as MeditationTint: 606.1's CAppearance_Human vtable slot 0xB0 is a 4-byte byte
+    // getter (`mov al,[ecx+0x30]; ret`), not the color setter these offsets were written for.
+    // Hooking it corrupted a hot vfunc and crashed after character select -> refuse trivial getters.
+    static bool looksLikeTrivialGetter(uintptr_t fn) {
+        if (fn == 0) {
+            return true;
+        }
+
+        __try {
+            const unsigned char* p = (const unsigned char*)fn;
+            if (p[0] == 0xC3) return true;
+            if ((p[0] == 0x8A || p[0] == 0x8B) && p[3] == 0xC3) return true;
+            if (p[0] == 0x33 && p[1] == 0xC0 && p[2] == 0xC3) return true;
+            return false;
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            return true;
+        }
+    }
+
     bool ChainCylinderTint::hookVtable(uintptr_t vtable) {
         if (m_originalSetColor.count(vtable) != 0) {
             return true;
@@ -235,6 +254,15 @@ namespace kanan {
 
         auto slot = (uintptr_t*)(vtable + offsets::setColor);
         DWORD oldProtect{};
+
+        if (looksLikeTrivialGetter(*slot)) {
+            static bool s_logged = false;
+            if (!s_logged) {
+                s_logged = true;
+                log("[ChainCylinderTint] vtable slot %p is a trivial getter (606.1 layout), not the color setter - refusing to hook", (void*)*slot);
+            }
+            return false;
+        }
 
         if (!VirtualProtect(slot, sizeof(uintptr_t), PAGE_EXECUTE_READWRITE, &oldProtect)) {
             log("[ChainCylinderTint] Failed to unprotect render entry vtable %p", vtable);

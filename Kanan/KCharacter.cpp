@@ -24,7 +24,7 @@ namespace kanan {
                 if (vtable == nullptr) {
                     return false;
                 }
-                auto getParameter = (GetParameterFn)vtable[0x50 / sizeof(uintptr_t)];
+                auto getParameter = (GetParameterFn)vtable[0x38 / sizeof(uintptr_t)];  // 606.1: was 0x50
                 if (getParameter == nullptr) {
                     return false;
                 }

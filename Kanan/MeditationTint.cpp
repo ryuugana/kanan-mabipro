@@ -17,11 +17,11 @@ namespace kanan {
     //     attached mesh. A raw value with a zero top nibble is a static 0x00RRGGBB color that
     //     multiplies the textures (0xFFFFFF / 0 = untinted); a non-zero top nibble selects an
     //     animated palette function (flashy colors).
-    //   CCharacter vtable +0x80 -> core::IStateMgr
+    //   CCharacter vtable +0x68 -> core::IStateMgr  (606.1: was 0x80, same slot SkillRange reads)
     namespace offsets {
         constexpr uintptr_t renderEntry = 0x198;
         constexpr uintptr_t setColor = 0xB0;
-        constexpr uintptr_t getStateMgr = 0x80;
+        constexpr uintptr_t getStateMgr = 0x68;  // 606.1: was 0x80
     }
 
     using GetPointer = uintptr_t(__thiscall*)(uintptr_t object);
@@ -229,6 +229,26 @@ namespace kanan {
         return channel(m_color.x) << 16 | channel(m_color.y) << 8 | channel(m_color.z);
     }
 
+    // 606.1's CAppearance_Human vtable slot 0xB0 is a 4-byte byte getter (`mov al,[ecx+0x30]; ret`),
+    // not the color setter these offsets were written for (G13 layout). Hooking it replaced a hot
+    // vfunc with a function that returns garbage -> crash after character select
+    // (Pleione.dll+0x114F43). Refuse to hook a trivial getter rather than corrupt the vtable.
+    static bool looksLikeTrivialGetter(uintptr_t fn) {
+        if (fn == 0) {
+            return true;
+        }
+
+        __try {
+            const unsigned char* p = (const unsigned char*)fn;
+            if (p[0] == 0xC3) return true;                                       // ret
+            if ((p[0] == 0x8A || p[0] == 0x8B) && p[3] == 0xC3) return true;    // mov al/eax,[ecx+d]; ret
+            if (p[0] == 0x33 && p[1] == 0xC0 && p[2] == 0xC3) return true;      // xor eax,eax; ret
+            return false;
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            return true;
+        }
+    }
+
     bool MeditationTint::hookVtable(uintptr_t vtable) {
         if (m_originalSetColor.count(vtable) != 0) {
             return true;
@@ -236,6 +256,15 @@ namespace kanan {
 
         auto slot = (uintptr_t*)(vtable + offsets::setColor);
         DWORD oldProtect{};
+
+        if (looksLikeTrivialGetter(*slot)) {
+            static bool s_logged = false;
+            if (!s_logged) {
+                s_logged = true;
+                log("[MeditationTint] vtable slot %p is a trivial getter (606.1 layout), not the color setter - refusing to hook", (void*)*slot);
+            }
+            return false;
+        }
 
         if (!VirtualProtect(slot, sizeof(uintptr_t), PAGE_EXECUTE_READWRITE, &oldProtect)) {
             log("[MeditationTint] Failed to unprotect render entry vtable %p", vtable);
