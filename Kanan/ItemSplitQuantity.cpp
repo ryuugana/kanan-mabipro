@@ -10,16 +10,19 @@
 using namespace std;
 
 namespace kanan {
-    // G13 client (Pleione.dll), where the item split window sets its starting amount (a word at
-    // +0x140 of the window, esi):
-    //   xor eax, eax
-    //   inc eax                              (1)
-    //   lea ecx, [ebp-60h]
-    //   push ecx
-    //   mov word ptr [esi+140h], ax
-    // The first 3 bytes become "push quantity / pop eax"; nothing after reads the flags.
+    // 700.2 x64 client (Pleione.dll), where the item split (bundle) window sets its starting
+    // amount (a word at +0x1a8 of the window; +0x140 in the old 606.1 x86 client):
+    //   mov qword ptr [rsi+0x1a0], rdi
+    //   mov word ptr [rsi+0x1a8], 1          ; 66 C7 86 A8 01 00 00 01 00
+    //   mov word ptr [rsi+0x1aa], ax
+    // The x64 build stores the 1 as an immediate instead of the old "xor eax,eax; inc eax" pair, so
+    // the quantity is written over the two immediate bytes (default 01 00) rather than reusing the
+    // old "push quantity / pop eax" patch. The scan hits the first instruction above; the
+    // immediate (01 00) is at hit + 14 (inside "mov word ptr [rsi+0x1a8], 1").
     namespace {
-        constexpr auto splitPattern = "33 C0 40 8D 4D ? 51 66 89 86 ? ? ? ?";
+        constexpr auto splitPattern =
+            "48 89 BE A0 01 00 00 66 C7 86 A8 01 00 00 ? ? 66 89 86 AA 01 00 00";
+        constexpr uintptr_t quantityImmediateOffset = 14; // hit+7 is the 66 of the mov, +10..+13 the disp32, +14/+15 the imm16
         constexpr int defaultQuantity = 1;
         constexpr int minQuantity = 1;
         constexpr int maxQuantity = 10;
@@ -36,10 +39,10 @@ namespace kanan {
         auto address = scan("Pleione.dll", splitPattern);
 
         if (address) {
-            m_patch.address = *address;
+            m_patch.address = *address + quantityImmediateOffset;
             m_isReady = true;
 
-            log("[ItemSplitQuantity] Found the item split window's starting amount at %p", *address);
+            log("[ItemSplitQuantity] Found the item split window's starting amount at %p", (void*)m_patch.address);
         }
         else {
             log("[ItemSplitQuantity] Failed to find the item split window's starting amount");
@@ -55,7 +58,8 @@ namespace kanan {
 
         if (m_isEnabled) {
             m_quantity = clamp(m_quantity, minQuantity, maxQuantity);
-            m_patch.bytes = { 0x6A, (int16_t)m_quantity, 0x58 };
+            // The immediate is a little-endian word (the game's default is 01 00).
+            m_patch.bytes = { (int16_t)(m_quantity & 0xFF), 0x00 };
             patch(m_patch);
 
             log("[ItemSplitQuantity] Item split window starts at %d", m_quantity);

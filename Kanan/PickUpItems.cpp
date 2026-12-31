@@ -41,19 +41,32 @@ namespace kanan {
 
         // The local character id rides at CInterfaceMgr + 0xC0 (the interface manager singleton's
         // instance block).
+        // TODO(x64): 700.2 Pleione.dll no longer exports
+        //   ?s_pInstanceBlock@?$TSingleton@VCInterfaceMgr@pleione@@@esl@@0PAE...
+        // (its export table only has 48 symbols: CPleione/CAccount/CGameOptionMgr/CUrlMgr/...).
+        // g_interfaceMgr stays null until the CInterfaceMgr singleton global has been re-found;
+        // localPosition() then logs "missing" and the hotkey does nothing.
         uintptr_t* g_interfaceMgr{ nullptr };
 
         // mint::CMessage / CVirtualMachine: the pieces SkillHotkey uses to post a command to the
         // client's own character.
+        //
+        // 700.2 x64: CMessage is 0x18 bytes (vtable +0x00, dword +0x08, ptr +0x10) and the
+        // imports use the plain x64 calling convention - no hidden "edx" argument any more:
+        //   CMessage(unsigned op, u64 id)          -> rcx=msg, edx=op, r8=id
+        //   CMessage::WriteU64(u64)                -> rcx=msg, rdx=value
+        //   CMessage(const CMessage&)              -> rcx=dst, rdx=src
+        //   ~CMessage()                            -> rcx=msg
+        //   CVirtualMachine::Send(u64, CMessage)   -> rcx=vm, rdx=receiver, r8=&msg (by-value copy)
         struct RawMessage {
-            uint32_t words[3];
+            uint64_t words[3];
         };
 
-        using CtorFn = void(__fastcall*)(void* msg, void* edx, uint32_t op, uint64_t id);
-        using WriteU64Fn = void*(__fastcall*)(void* msg, void* edx, uint64_t value);
-        using CopyFn = void(__fastcall*)(void* dst, void* edx, const void* src);
-        using DtorFn = void(__fastcall*)(void* msg, void* edx);
-        using SendFn = bool(__fastcall*)(void* vm, void* edx, uint64_t receiver, RawMessage msg);
+        using CtorFn = void(__fastcall*)(void* msg, uint32_t op, uint64_t id);
+        using WriteU64Fn = void*(__fastcall*)(void* msg, uint64_t value);
+        using CopyFn = void*(__fastcall*)(void* dst, const void* src);
+        using DtorFn = void(__fastcall*)(void* msg);
+        using SendFn = bool(__fastcall*)(void* vm, uint64_t receiver, void* msg);
         using InstanceFn = void*(__cdecl*)();
 
         CtorFn g_ctor{ nullptr };
@@ -74,6 +87,8 @@ namespace kanan {
         // CCharacter fields: +0x88 -> CParameter (core::IParameterBase2); the parameter holds the
         // region and the X/Y position at 0xAC/0xB8/0xC4 (the values IParameterBase2's own
         // GetPositionX/Y return, in the same units the item positions use).
+        // TODO(x64): these offsets (and the two vtable slots below) are the 606.1 x86 ones; they
+        // have not been re-verified against the 700.2 x64 CCharacter/CParameter layouts.
         constexpr uintptr_t characterParameter = 0x88;
         constexpr uintptr_t parameterRegion = 0xAC;
         constexpr uintptr_t parameterX = 0xB8;
@@ -81,6 +96,9 @@ namespace kanan {
 
         // The character's own position getter (CCharacter vtable slot 0x1FC/4 fills float[4]:
         // x at 0, z at 2 — the call Follow uses) and region getter (slot 500/4).
+        // TODO(x64): vtable slot indices (127 and 125) are unverified for 700.2; entries are
+        // 8 bytes wide now, but the slot number is index-based so it is the same if the class's
+        // virtual order is unchanged.
         using GetPositionFn = void(__thiscall*)(void* character, float* out);
         using GetRegionFn = int(__thiscall*)(void* character);
         constexpr size_t vtblGetPosition = 0x1FC / 4;
@@ -233,16 +251,17 @@ namespace kanan {
             }
 
             __try {
-                alignas(8) uint8_t msg[16]{};
+                // mint::CMessage is 0x18 bytes in 700.2 (vtable, dword, pointer).
+                alignas(8) uint8_t msg[0x18]{};
 
-                g_ctor(msg, nullptr, OP_PICK_ITEM, ownID);
-                g_writeU64(msg, nullptr, itemID);
+                g_ctor(msg, OP_PICK_ITEM, ownID);
+                g_writeU64(msg, itemID);
 
                 RawMessage copy{};
-                g_copy(&copy, nullptr, msg);
+                g_copy(&copy, msg);
 
-                g_send(g_instance(), nullptr, CLIENT_OBJECT, copy);
-                g_dtor(msg, nullptr);
+                g_send(g_instance(), CLIENT_OBJECT, &copy);
+                g_dtor(msg);
 
                 return true;
             }
@@ -266,28 +285,38 @@ namespace kanan {
     {
         m_key.hotkey = VK_HOME;
 
+        // TODO(x64): Pleione.dll (700.2) no longer exports CInterfaceMgr's
+        // TSingleton<CInterfaceMgr>::s_pInstanceBlock (only CPleione's @0x180d300a8 and CAccount's
+        // @0x180d300c0 are still exported). The x64-mangled name below is the one it would have;
+        // it resolves to null, g_interfaceMgr stays null and the hotkey is a no-op until the new
+        // global is located.
         if (auto pleione = GetModuleHandleA("Pleione.dll")) {
             g_interfaceMgr = (uintptr_t*)GetProcAddress(pleione,
-                "?s_pInstanceBlock@?$TSingleton@VCInterfaceMgr@pleione@@@esl@@0PAEA");
+                "?s_pInstanceBlock@?$TSingleton@VCInterfaceMgr@pleione@@@esl@@0PEAEEA");
         }
 
+        // 700.2 Standard.dll exports the stdapi_* helpers by ORDINAL only (no names - the old
+        // name lookups never resolved, in 606.1 either):
+        //   stdapi_FindCharacter    ord 10603 -> 0x18020ac81 (41 bytes)
+        //   stdapi_FindItemInDist   ord 10620 -> 0x18020c229 (93 bytes)
+        //   stdapi_FindItem         ord 10615 -> 0x18020b6bd (44 bytes)
+        // (ord 10602 / 10619 / 10614 are the 3-byte ICommonAPI* thunks just past them.)
+        // TODO(x64): ordinals are per-build; if an update moves them, resolve by VA/pattern.
         if (auto standard = GetModuleHandleA("Standard.dll")) {
-            g_findItemInDist = (FindItemInDistFn)GetProcAddress(standard,
-                "?stdapi_FindItemInDist@core@@YAXAAV?$vector@_KV?$allocator@_K@stlpx_std@@@stlpx_std@@KKKM@Z");
-            g_findCharacter = (FindCharacterFn)GetProcAddress(standard,
-                "?stdapi_FindCharacter@core@@YAPAVICharacter@1@_K@Z");
-            g_findItem = (FindItemFn)GetProcAddress(standard,
-                "?stdapi_FindItem@core@@YAPAVIItem@1@_K@Z");
+            g_findItemInDist = (FindItemInDistFn)GetProcAddress(standard, MAKEINTRESOURCEA(10620));
+            g_findCharacter = (FindCharacterFn)GetProcAddress(standard, MAKEINTRESOURCEA(10603));
+            g_findItem = (FindItemFn)GetProcAddress(standard, MAKEINTRESOURCEA(10615));
         }
 
+        // mint exports: x64 mangling of the old x86 names (all still exported in 700.2).
         if (auto mint = GetModuleHandleA("Mint.dll")) {
-            g_ctor = (CtorFn)GetProcAddress(mint, "??0CMessage@mint@@QAE@K_K@Z");
-            g_writeU64 = (WriteU64Fn)GetProcAddress(mint, "?WriteU64@CMessage@mint@@QAEAAV12@_K@Z");
-            g_copy = (CopyFn)GetProcAddress(mint, "??0CMessage@mint@@QAE@ABV01@@Z");
-            g_dtor = (DtorFn)GetProcAddress(mint, "??1CMessage@mint@@UAE@XZ");
-            g_send = (SendFn)GetProcAddress(mint, "?Send@CVirtualMachine@mint@@QAE_N_KVCMessage@2@@Z");
+            g_ctor = (CtorFn)GetProcAddress(mint, "??0CMessage@mint@@QEAA@K_K@Z");
+            g_writeU64 = (WriteU64Fn)GetProcAddress(mint, "?WriteU64@CMessage@mint@@QEAAAEAV12@_K@Z");
+            g_copy = (CopyFn)GetProcAddress(mint, "??0CMessage@mint@@QEAA@AEBV01@Z");
+            g_dtor = (DtorFn)GetProcAddress(mint, "??1CMessage@mint@@UEAA@XZ");
+            g_send = (SendFn)GetProcAddress(mint, "?Send@CVirtualMachine@mint@@QEAA_N_KVCMessage@2@@Z");
             g_instance = (InstanceFn)GetProcAddress(mint,
-                "?GetInstance@?$TSingleton@VCVirtualMachine@mint@@@esl@@SAAAVCVirtualMachine@mint@@XZ");
+                "?GetInstance@?$TSingleton@VCVirtualMachine@mint@@@esl@@SAAEAVCVirtualMachine@mint@@XZ");
         }
 
         log("[PickUpItems] interface manager %p, FindItemInDist %p, FindCharacter %p, message %p/%p/%p/%p/%p/%p",

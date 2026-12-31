@@ -14,7 +14,7 @@ namespace kanan {
 	// 5 Mintues between ticks
 	const unsigned int g_tickTimerMax = 300;
 
-	VOID CALLBACK TickTimerProc(HWND hwnd, UINT message, UINT idTimer, DWORD dwTime)
+	VOID CALLBACK TickTimerProc(HWND hwnd, UINT message, UINT_PTR idTimer, DWORD dwTime)
 	{
 		if (g_tickTimerReset) {
 			if(g_tickTimerSeconds != 0)	g_tickTimerSeconds = 0;

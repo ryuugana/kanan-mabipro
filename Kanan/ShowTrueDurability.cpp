@@ -1,3 +1,4 @@
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <cwchar>
@@ -13,131 +14,182 @@
 using namespace std;
 
 namespace kanan {
-    using GetColorFn = unsigned long(__thiscall*)(void* item, unsigned long index);
-    using GetDurabilityFn = unsigned long(__thiscall*)(void* item);
+    using GetColorFn = unsigned long(__fastcall*)(void* item, unsigned long index);
+    using GetDurabilityFn = unsigned long(__fastcall*)(void* item);
+    using GetDBClassIdFn = uint32_t(__fastcall*)(void* item);
+    using IsProductionPropFn = bool(__fastcall*)(void* mgr, uint32_t classId);
+    using AssignFn = void* (__fastcall*)(void* cstring, const wchar_t* text);
+    using DurabilityTextFn = void* (__fastcall*)(void* outCString, void* item);
 
     static GetColorFn g_getColor{ nullptr };
     static GetDurabilityFn g_getDurability{ nullptr };
     static GetDurabilityFn g_getDurabilityMax{ nullptr };
-    // esl::CFormatter::operator<<(unsigned long) and operator<<(const wchar_t*).
-    static uintptr_t g_insertNumber{ 0 };
-    static uintptr_t g_insertText{ 0 };
-
-    static uintptr_t g_durabilityReturn{ 0 };
-    static uintptr_t g_colorReturn{ 0 };
-    static uintptr_t g_colorReturnFull{ 0 };
+    static GetDurabilityFn g_getInterfaceDurability{ nullptr };
+    static GetDurabilityFn g_getInterfaceDurabilityMax{ nullptr };
+    static GetDBClassIdFn g_getDBClassId{ nullptr };
+    static IsProductionPropFn g_isProductionProp{ nullptr };
+    // ?g_cHouseDynamicObjMgrBlock@core@@3PAEA - the block holds the CHouseDynamicObjMgr that
+    // IsProductionProp is called on.
+    static void* g_houseDynamicObjMgrBlock{ nullptr };
+    // esl::CStringT<wchar_t>::operator=(const wchar_t*)
+    static AssignFn g_cstringAssign{ nullptr };
 
     // The durability text given to the game in place of "code.client.msg.item_durability".
     static wchar_t g_durabilityText[512]{ L"Durability {1}/{3} ({0}/{2})" };
     static wchar_t g_itemColorText[64]{};
     static const wchar_t g_fullDurabilityColor[] = L"<color=3>";
+    static const wchar_t g_lowDurabilityColor[] = L"<color=2>";
 
     static const char* DEFAULT_FORMAT = "Durability {1}/{3} ({0}/{2})";
 
-    static void __stdcall formatItemColor(wchar_t* buffer, unsigned long color1, unsigned long color2, unsigned long color3) {
+    static ShowTrueDurability* g_mod{ nullptr };
+
+    static void formatItemColor(wchar_t* buffer, unsigned long color1, unsigned long color2, unsigned long color3) {
         swprintf_s(buffer, 64, L"%08lX %08lX %08lX", color1, color2, color3);
     }
 
-    // Replaces the game's durability formatting in the item description with five values:
-    // {0} durability, {1} durability x1000, {2} max durability, {3} max durability x1000,
-    // {4} item color codes.
-    // On entry EBX is the item and [EBP-24h] the formatter; the game continues at
-    // CFormatter::operator CStringT with ECX = formatter.
-    static __declspec(naked) void hookDurabilityText() {
-        __asm {
-            // {4}
-            push    2
-            mov     ecx, ebx
-            call    g_getColor
-            push    eax
-            push    1
-            mov     ecx, ebx
-            call    g_getColor
-            push    eax
-            push    0
-            mov     ecx, ebx
-            call    g_getColor
-            push    eax
-            push    offset g_itemColorText
-            call    formatItemColor
-            push    offset g_itemColorText
+    // 700.2 x64 durability text builder (Pleione.dll): FUN_1801721b2 (695 bytes), the only xref of
+    // the wide string "code.client.msg.item_durability" (0x180896c34):
+    //
+    //   CStringT* __fastcall FUN_1801721b2(CStringT* out /*rcx*/, core::IItem* item /*rdx*/)
+    //
+    //   production props (IsProductionProp(GetDBClassId(item))): use "code.client.msg.item_durability_current"
+    //   otherwise: GetLocalText("code.client.msg.item_durability") -> CFormatter
+    //              << GetDurability/1000 << GetDurabilityMax/1000 -> GetString
+    //   then the colour: GetInterfaceDurability <= 0x0A && <= (int)(GetInterfaceDurabilityMax*0.2f + 0.99f)
+    //                    -> "<color=2>" + text + "</color>"   (0x1801723b0..0x18017245d)
+    //
+    // The old x86 mod hooked the CFormatter insertions (hookDurabilityText) and the
+    // GetInterfaceDurability comparison (hookDurabilityColor) with naked asm. Here the whole
+    // builder is hooked at its entry instead: the original still runs (so `out` is a valid
+    // CStringT and the production-prop text is untouched) and the returned text is replaced
+    // with the player's format. The old asm's values map as:
+    //   {0} = ceil(GetDurability/1000), {1} = GetDurability, {2} = ceil(GetDurabilityMax/1000),
+    //   {3} = GetDurabilityMax, {4} = "%08lX %08lX %08lX" of GetColor(item, 0..2).
+    constexpr auto durabilityTextPattern =
+        "55 56 57 48 83 EC 70 48 8D 6C 24 70 48 C7 45 F8 FE FF FF FF 48 89 D6 48 89 4D E0";
 
-            // {3} and {2}: rounded up like core::IItem::GetInterfaceDurabilityMax.
-            mov     ecx, ebx
-            call    g_getDurabilityMax
-            push    eax
-            add     eax, 999
-            XOR     edx, edx
-            mov     ecx, 1000
-            div     ecx
-            push    eax
+    // The item type gate in front of the description builder (FUN_180170802), 700.2:
+    //   mov rcx, rsi / call [GetType] / cmp eax, 0x1B / ja -> other / mov ecx, 0x3878 /
+    //   bt ecx, eax / jae -> IsScroll... path
+    // Old x86: cmp eax,3 / jl ; ... ; cmp eax,1Bh / jne. Patched only for Show Item Color.
+    constexpr auto typeGatePattern =
+        "48 89 F1 FF 15 ? ? ? ? 83 F8 1B 0F 87 ? ? ? ? B9 78 38 00 00 0F A3 C1 0F 83";
 
-            // {1} and {0}: rounded up like core::IItem::GetInterfaceDurability.
-            mov     ecx, ebx
-            call    g_getDurability
-            push    eax
-            add     eax, 999
-            XOR     edx, edx
-            mov     ecx, 1000
-            div     ecx
-            push    eax
-
-            mov     ecx, [ebp - 24h]
-            call    g_insertNumber
-            mov     ecx, eax
-            call    g_insertNumber
-            mov     ecx, eax
-            call    g_insertNumber
-            mov     ecx, eax
-            call    g_insertNumber
-            mov     ecx, eax
-            call    g_insertText
-            mov     ecx, eax
-            jmp     g_durabilityReturn
-        }
-    }
-
-    // Replaces "call GetInterfaceDurability / cmp eax, 0Ah" where the game decides whether to color
-    // the durability line (low durability). Full durability gets its own color.
-    // On entry EBX is the item and EDI is core::IItem::GetInterfaceDurability.
-    static __declspec(naked) void hookDurabilityColor() {
-        __asm {
-            mov     ecx, ebx
-            call    g_getDurabilityMax
-            push    eax
-            mov     ecx, ebx
-            call    g_getDurability
-            pop     edx
-            cmp     eax, edx
-            je      fullDurability
-
-            mov     ecx, ebx
-            call    edi
-            cmp     eax, 0Ah
-            jmp     g_colorReturn
-
-        fullDurability:
-            push    offset g_fullDurabilityColor
-            jmp     g_colorReturnFull
-        }
-    }
-
-    static Patch makeJump(uintptr_t from, const void* to, size_t length) {
-        auto rel = (uintptr_t)to - (from + 5);
-        Patch p{};
-
-        p.address = from;
-        p.bytes = { 0xE9, (int16_t)(rel & 0xFF), (int16_t)((rel >> 8) & 0xFF), (int16_t)((rel >> 16) & 0xFF), (int16_t)((rel >> 24) & 0xFF) };
-
-        while (p.bytes.size() < length) {
-            p.bytes.push_back(0x90);
+    static bool isProductionProp(void* item) {
+        if (g_isProductionProp == nullptr || g_houseDynamicObjMgrBlock == nullptr || g_getDBClassId == nullptr) {
+            return false;
         }
 
-        return p;
+        // Its `this` is the address of the block (the export itself); IsProductionProp loads the
+        // manager pointer from it (`mov rcx,[rcx]` at 0x1800f79c6).
+        return g_isProductionProp(g_houseDynamicObjMgrBlock, g_getDBClassId(item));
     }
 
-    static uintptr_t callTarget(uintptr_t call) {
-        return call + 5 + *(int32_t*)(call + 1);
+    // Replaces {0}..{4} in the player's format with the values. Any other {..} is left as is.
+    static void substituteFormat(wchar_t* out, size_t outCount, const wchar_t* format, const wchar_t* const values[5]) {
+        size_t n = 0;
+
+        for (const wchar_t* p = format; *p != L'\0' && n + 1 < outCount; ++p) {
+            if (p[0] == L'{' && p[1] >= L'0' && p[1] <= L'4' && p[2] == L'}') {
+                for (const wchar_t* v = values[p[1] - L'0']; *v != L'\0' && n + 1 < outCount; ++v) {
+                    out[n++] = *v;
+                }
+
+                p += 2;
+            }
+            else {
+                out[n++] = *p;
+            }
+        }
+
+        out[n] = L'\0';
+    }
+
+    void* __fastcall ShowTrueDurability::hookDurabilityText(void* outCString, void* item) {
+        auto self = g_mod;
+
+        if (self == nullptr || self->m_hook == nullptr) {
+            return outCString;
+        }
+
+        auto original = (DurabilityTextFn)self->m_hook->getOriginal();
+        auto result = original(outCString, item);
+
+        if (!self->m_enabled || outCString == nullptr || item == nullptr || g_cstringAssign == nullptr) {
+            return result;
+        }
+
+        if (g_getDurability == nullptr || g_getDurabilityMax == nullptr) {
+            return result;
+        }
+
+        // Production props keep the game's "current/max" text, as before.
+        if (isProductionProp(item)) {
+            return result;
+        }
+
+        __try {
+            const unsigned long durability = g_getDurability(item);
+            const unsigned long durabilityMax = g_getDurabilityMax(item);
+
+            wchar_t value0[24]{};
+            wchar_t value1[24]{};
+            wchar_t value2[24]{};
+            wchar_t value3[24]{};
+
+            swprintf_s(value0, L"%lu", (durability + 999) / 1000);
+            swprintf_s(value1, L"%lu", durability);
+            swprintf_s(value2, L"%lu", (durabilityMax + 999) / 1000);
+            swprintf_s(value3, L"%lu", durabilityMax);
+
+            if (g_getColor != nullptr) {
+                formatItemColor(g_itemColorText, g_getColor(item, 0), g_getColor(item, 1), g_getColor(item, 2));
+            }
+            else {
+                g_itemColorText[0] = L'\0';
+            }
+
+            const wchar_t* values[5] = { value0, value1, value2, value3, g_itemColorText };
+            wchar_t core[768]{};
+
+            substituteFormat(core, 768, g_durabilityText, values);
+
+            // Same colour rules the client uses, with full durability given its own colour.
+            const wchar_t* color = nullptr;
+
+            if (durabilityMax == durability) {
+                color = g_fullDurabilityColor;
+            }
+            else if (g_getInterfaceDurability != nullptr && g_getInterfaceDurabilityMax != nullptr) {
+                const unsigned long iface = g_getInterfaceDurability(item);
+
+                if (iface <= 0x0A) {
+                    const unsigned long ifaceMax = g_getInterfaceDurabilityMax(item);
+                    const int threshold = (int)((float)ifaceMax * 0.2f + 0.99f);
+
+                    if ((int)iface <= threshold) {
+                        color = g_lowDurabilityColor;
+                    }
+                }
+            }
+
+            wchar_t text[896]{};
+
+            if (color != nullptr) {
+                swprintf_s(text, L"%s%s</color>", color, core);
+            }
+            else {
+                wcscpy_s(text, core);
+            }
+
+            g_cstringAssign(outCString, text);
+        }
+        __except (EXCEPTION_EXECUTE_HANDLER) {
+            return result;
+        }
+
+        return result;
     }
 
     ShowTrueDurability::ShowTrueDurability()
@@ -145,12 +197,14 @@ namespace kanan {
         m_showItemColor{ false },
         m_format{},
         m_isAvailable{ false },
-        m_patches{},
+        m_hook{},
         m_colorPatches{}
     {
         log("[ShowTrueDurability] Entering constructor...");
 
         strcpy_s(m_format, DEFAULT_FORMAT);
+
+        g_mod = this;
 
         auto standard = GetModuleHandleA("Standard.dll");
         auto esl = GetModuleHandleA("ESL.dll");
@@ -161,116 +215,80 @@ namespace kanan {
             return;
         }
 
-        g_getColor = (GetColorFn)GetProcAddress(standard, "?GetColor@IItem@core@@QBEKK@Z");
-        g_getDurability = (GetDurabilityFn)GetProcAddress(standard, "?GetDurability@IItem@core@@QBEKXZ");
-        g_getDurabilityMax = (GetDurabilityFn)GetProcAddress(standard, "?GetDurabilityMax@IItem@core@@QBEKXZ");
-        auto getInterfaceDurability = (uintptr_t)GetProcAddress(standard, "?GetInterfaceDurability@IItem@core@@QBEKXZ");
-        auto getInterfaceDurabilityMax = (uintptr_t)GetProcAddress(standard, "?GetInterfaceDurabilityMax@IItem@core@@QBEKXZ");
-        g_insertNumber = (uintptr_t)GetProcAddress(esl, "??6CFormatter@esl@@QAEAAV01@K@Z");
-        g_insertText = (uintptr_t)GetProcAddress(esl, "??6CFormatter@esl@@QAEAAV01@PB_W@Z");
-        auto formatterToString = (uintptr_t)GetProcAddress(esl, "??BCFormatter@esl@@QBE?AV?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@1@XZ");
+        // 700.2 x64 export mangling (old x86: ...@@QBEK...Z).
+        g_getColor = (GetColorFn)GetProcAddress(standard, "?GetColor@IItem@core@@QEBAKK@Z");
+        g_getDurability = (GetDurabilityFn)GetProcAddress(standard, "?GetDurability@IItem@core@@QEBAKXZ");
+        g_getDurabilityMax = (GetDurabilityFn)GetProcAddress(standard, "?GetDurabilityMax@IItem@core@@QEBAKXZ");
+        g_getInterfaceDurability = (GetDurabilityFn)GetProcAddress(standard, "?GetInterfaceDurability@IItem@core@@QEBAKXZ");
+        g_getInterfaceDurabilityMax = (GetDurabilityFn)GetProcAddress(standard, "?GetInterfaceDurabilityMax@IItem@core@@QEBAKXZ");
+        g_getDBClassId = (GetDBClassIdFn)GetProcAddress(standard, "?GetDBClassId@IItem@core@@QEBAKXZ");
+        g_isProductionProp = (IsProductionPropFn)GetProcAddress(standard, "?IsProductionProp@CHouseDynamicObjMgr@core@@QEAA_NK@Z");
+        g_houseDynamicObjMgrBlock = (void*)GetProcAddress(standard, "?g_cHouseDynamicObjMgrBlock@core@@3PAEA");
+        g_cstringAssign = (AssignFn)GetProcAddress(esl,
+            "??4?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@QEAAAEAV01@PEB_W@Z");
 
         if (g_getColor == nullptr || g_getDurability == nullptr || g_getDurabilityMax == nullptr ||
-            getInterfaceDurability == 0 || getInterfaceDurabilityMax == 0 ||
-            g_insertNumber == 0 || g_insertText == 0 || formatterToString == 0) {
+            g_getInterfaceDurability == nullptr || g_getInterfaceDurabilityMax == nullptr || g_cstringAssign == nullptr) {
             log("[ShowTrueDurability] Failed to find the item functions.");
             log("[ShowTrueDurability] Leaving constructor.");
             return;
         }
 
-        // 1. Where the item description formats the durability:
-        //    lea eax, [ebp-10h] / push eax / mov ecx, ebx / mov byte ptr [ebp-4], 4 /
-        //    call [GetDurabilityMax] / ... / call esi / mov ecx, eax / call esi / mov ecx, eax /
-        //    call [CFormatter::operator CStringT]
-        auto hook = scan("Pleione.dll",
-            "8D 45 ? 50 8B CB C6 45 ? 04 FF 15 ? ? ? ? 89 45 ? DB 45 ? 85 C0 7D 06 D8 05 ? ? ? ? DC 35 ? ? ? ? 8B 35");
+        // 1. The durability text builder (the only xref of "code.client.msg.item_durability").
+        auto hook = scan("Pleione.dll", durabilityTextPattern);
 
-        if (!hook || **(uintptr_t**)(*hook + 12) != (uintptr_t)g_getDurabilityMax) {
-            log("[ShowTrueDurability] Failed to find the durability text or it has unexpected code.");
+        if (!hook) {
+            log("[ShowTrueDurability] Failed to find the durability text.");
             log("[ShowTrueDurability] Leaving constructor.");
             return;
         }
 
-        auto hookSite = *hook + 10;
-        auto formatEnd = scan(hookSite, 0x90, "FF D6 8B C8 FF D6 8B C8 FF 15");
+        m_hook = std::make_unique<FunctionHook>(*hook, (uintptr_t)&ShowTrueDurability::hookDurabilityText);
 
-        if (!formatEnd || **(uintptr_t**)(*formatEnd + 10) != formatterToString) {
-            log("[ShowTrueDurability] Failed to find the end of durability formatting, not patching.");
+        if (!m_hook->isValid()) {
+            log("[ShowTrueDurability] Failed to hook the durability text at %p.", (void*)*hook);
             log("[ShowTrueDurability] Leaving constructor.");
             return;
         }
 
-        g_durabilityReturn = *formatEnd + 8;
-
-        // 2. The durability text: push "code.client.msg.item_durability", a little before the hook.
-        auto text = scan(hookSite - 0x80, 0x80, "84 C0 0F 85 ? ? ? ? 68 ? ? ? ? 8D 4D ? FF 15 ? ? ? ? 8D 4D ? 89 7D ?");
-        uintptr_t textOperand{ 0 };
-
-        if (text) {
-            textOperand = *text + 9;
-
-            auto key = *(const wchar_t**)textOperand;
-
-            if (key == nullptr || wcscmp(key, L"code.client.msg.item_durability") != 0) {
-                textOperand = 0;
-            }
-        }
-
-        // 3. The low durability color check and the "<color=2>" it uses, after the hook.
-        auto color = scan(hookSite, 0x220, "8B 3D ? ? ? ? 8B CB FF D7 83 F8 0A 0F 87 ? ? ? ? 8B CB FF 15");
-        auto colorText = scan(hookSite, 0x220, "68 ? ? ? ? 8D 4D ? FF 15 ? ? ? ? FF 75 08 8D 4D ? 51 8B C8 C7 45 ? 09 00 00 00");
-
-        if (textOperand == 0 || !color || !colorText || *colorText < *color ||
-            **(uintptr_t**)(*color + 2) != getInterfaceDurability ||
-            **(uintptr_t**)(*color + 23) != getInterfaceDurabilityMax ||
-            *(const wchar_t**)(*colorText + 1) == nullptr ||
-            wcscmp(*(const wchar_t**)(*colorText + 1), L"<color=2>") != 0) {
-            log("[ShowTrueDurability] Failed to find parts of the durability text, not patching.");
-            log("[ShowTrueDurability] Leaving constructor.");
-            return;
-        }
-
-        g_colorReturn = *color + 13;
-        g_colorReturnFull = *colorText + 5;
-
-        auto textValue = (uintptr_t)g_durabilityText;
-        Patch textPatch{};
-
-        textPatch.address = textOperand;
-        textPatch.bytes = { (int16_t)(textValue & 0xFF), (int16_t)((textValue >> 8) & 0xFF), (int16_t)((textValue >> 16) & 0xFF), (int16_t)((textValue >> 24) & 0xFF) };
-
-        m_patches.emplace_back(makeJump(hookSite, &hookDurabilityText, 6));
-        m_patches.emplace_back(textPatch);
-        m_patches.emplace_back(makeJump(*color + 8, &hookDurabilityColor, 5));
         m_isAvailable = true;
 
-        // 4. The item type check in front of the description: type < 3 skips the durability line
-        //    (made to jump to the durability line instead) and so does any type other than 1Bh
-        //    after the ranges it handles (nopped).
-        //    cmp eax, 3 / jl / cmp eax, 6 / jle / cmp eax, 0Ah / jle / cmp eax, 0Dh / jle /
-        //    cmp eax, 1Bh / jne / lea eax, [ebp-...] / push eax / mov ebx, edi / call <durability text>
-        auto types = scan("Pleione.dll", "83 F8 03 0F 8C ? ? ? ? 83 F8 06 0F 8E ? ? ? ? 83 F8 0A 7E ? 83 F8 0D 0F 8E ? ? ? ? 83 F8 1B 0F 85 ? ? ? ? 8D 85 ? ? ? ? 50 8B DF E8");
+        // 2. The item type check in front of the description (FUN_180170802): with the mask widened
+        //    to every type and the "other types" branch nopped, every item takes the description
+        //    path that includes the durability line, so its colour codes show too.
+        if (auto types = scan("Pleione.dll", typeGatePattern)) {
+            const auto ja = *types + 0x0C;     // 0F 87 rel32 (ja 0x180170fb0)
+            const auto mask = *types + 0x13;   // imm32 0x3878 of `mov ecx, 0x3878`
 
-        if (types && callTarget(*types + 50) < hookSite && hookSite - callTarget(*types + 50) < 0x100) {
-            Patch jumpToDurability{};
+            if (*(uint8_t*)ja == 0x0F && *(uint8_t*)(ja + 1) == 0x87 && *(uint8_t*)(mask - 1) == 0xB9) {
+                Patch skipOtherTypes{};
+                skipOtherTypes.address = ja;
+                skipOtherTypes.bytes = { 0x90, 0x90, 0x90, 0x90, 0x90, 0x90 };
+                m_colorPatches.emplace_back(skipOtherTypes);
 
-            jumpToDurability.address = *types + 3;
-            jumpToDurability.bytes = { 0x7C, 0x1E, 0x90, 0x90, 0x90, 0x90 };
-
-            Patch showOtherTypes{};
-
-            showOtherTypes.address = *types + 0x23;
-            showOtherTypes.bytes = { 0x90, 0x90, 0x90, 0x90, 0x90, 0x90 };
-
-            m_colorPatches.emplace_back(jumpToDurability);
-            m_colorPatches.emplace_back(showOtherTypes);
+                Patch widenMask{};
+                widenMask.address = mask;
+                widenMask.bytes = { 0xFF, 0xFF, 0xFF, 0xFF };
+                m_colorPatches.emplace_back(widenMask);
+            }
+            else {
+                log("[ShowTrueDurability] Item type check is not laid out as expected at %p; color codes will only show on items with durability.", (void*)*types);
+            }
         }
         else {
             log("[ShowTrueDurability] Failed to find the item type check; color codes will only show on items with durability.");
         }
 
-        log("[ShowTrueDurability] Found the durability text at %p", hookSite);
-        log("[ShowTrueDurability] Leaving constructor.");
+        log("[ShowTrueDurability] Found the durability text at %p", (void*)*hook);
+        log("[ShowTrueDurability] Leaving constructor...");
+    }
+
+    ShowTrueDurability::~ShowTrueDurability() {
+        if (m_hook != nullptr) {
+            m_hook->remove();
+        }
+
+        g_mod = nullptr;
     }
 
     void ShowTrueDurability::buildText() {
@@ -291,15 +309,6 @@ namespace kanan {
         log("[ShowTrueDurability] Toggling %s (item color %s)", m_enabled ? "on" : "off", m_showItemColor ? "on" : "off");
 
         buildText();
-
-        for (auto& p : m_patches) {
-            if (m_enabled) {
-                patch(p);
-            }
-            else {
-                undoPatch(p);
-            }
-        }
 
         for (auto& p : m_colorPatches) {
             if (m_enabled && m_showItemColor) {

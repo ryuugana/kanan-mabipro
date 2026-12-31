@@ -1,48 +1,105 @@
+#include <cstdint>
+
+#include <Windows.h>
+
+#include <Scan.hpp>
+
 #include "Log.hpp"
 #include "DisplayNamesFar.hpp"
 
 using namespace std;
 
 namespace kanan {
-    // Name display distance used instead of the game's 3000 (same value as AstralWorld).
-    static const float g_nameVisionRange{ 30000.0f };
+    namespace {
+        // 700.2 (x64) Pleione.dll keeps 30000.0f in .rdata already (RVA 0x864278, used by the
+        // camera code), while the name-range gates and fade clamps load 3000.0f (RVA 0x86C428) /
+        // 1500.0f (RVA 0x8659E0) with `movss xmm,[rip+disp32]` / `cmpltss xmm,[rip+disp32]`.
+        // Retargeting the disp32 to Pleione's own 30000.0f raises the range in place: a 4-byte data
+        // patch, and the displacement stays correct wherever the module is loaded (both the patched
+        // instruction and the constant move together). Do NOT patch the 3000/1500 constants
+        // themselves, they are shared with non-name code.
+        constexpr uintptr_t kFarVisionRangeRva = 0x864278; // 30000.0f
+    }
 
     DisplayNamesFar::DisplayNamesFar()
         : PatchMod{ "Display Names From Far", "Shows character, guild and item names from much farther away, without fading." }
     {
-        // FLD dword ptr [&g_nameVisionRange] in place of FLD dword ptr [3000.0].
-        auto range = (uintptr_t)&g_nameVisionRange;
-        vector<int16_t> fldRange{
-            -1, -1,
-            (int16_t)(range & 0xFF), (int16_t)((range >> 8) & 0xFF),
-            (int16_t)((range >> 16) & 0xFF), (int16_t)((range >> 24) & 0xFF)
+        auto pleione = (uintptr_t)GetModuleHandleA("Pleione.dll");
+
+        if (pleione == 0) {
+            log("[DisplayNamesFar] Pleione.dll is not loaded.");
+            m_hasFailingPatch = true;
+            return;
+        }
+
+        auto farRange = pleione + kFarVisionRangeRva;
+
+        // A range gate / fade clamp: the pattern starts at the instruction whose displacement is
+        // the float operand (offset 4, instruction ends at hit + 8). The disp32 is rewritten to
+        // point at Pleione's 30000.0f.
+        auto addRangeGate = [&](const char* pattern) {
+            auto hit = scan("Pleione.dll", pattern);
+
+            if (!hit) {
+                log("[DisplayNamesFar] Failed to find a vision range site %s", pattern);
+                m_hasFailingPatch = true;
+                return;
+            }
+
+            auto disp = (int32_t)(farRange - (*hit + 8));
+
+            Patch patch{};
+
+            patch.address = *hit + 4;
+            patch.bytes = {
+                (int16_t)(disp & 0xFF),
+                (int16_t)((disp >> 8) & 0xFF),
+                (int16_t)((disp >> 16) & 0xFF),
+                (int16_t)((disp >> 24) & 0xFF)
+            };
+
+            log("[DisplayNamesFar] Vision range site %p -> 30000.0f", (void*)*hit);
+
+            m_patches.emplace_back(patch);
         };
 
-        // Vision range 1
-        addPatch("Pleione.dll", "D9 05 ? ? ? ? D8 5B ? DF E0 F6 C4 41 0F 85 ? ? ? ? D9 EE D8 5B 14", 0, fldRange);
-        // Vision range 2
-        addPatch("Pleione.dll", "D9 05 ? ? ? ? D8 9E ? ? ? ? DF E0 F6 C4 41 0F 85 ? ? ? ? 8B 8E ? ? ? ? 57 6A 01 8D 45 ?", 0, fldRange);
-        // Vision range (guild, 605.0: the clamp now calls the shared helper 0x6396CE1A)
-        addPatch("Pleione.dll", "D9 05 ? ? ? ? D8 5D ? DF E0 F6 C4 41 0F 85 ? ? ? ? D9 45 ? 51 D9 1C 24 E8", 0, fldRange);
+        // Vision range gates: `if (3000.0f <= distance) return;` -> 30000.0f.
+        //   CCharacterSticker::PreRender (FUN_180047470)    old x86 vr1 (0x6382F38A)
+        addRangeGate("F3 0F 10 05 ? ? ? ? 0F 2E 46 68 76 41 F3 0F 10 46 20 0F 57 C9 0F 2E C1 76 34");
+        //   name render, senmag/astral path (FUN_1805b7d5e) old x86 vr2 (0x63B64D5D)
+        addRangeGate("F3 0F 10 05 ? ? ? ? 0F 2E 86 54 01 00 00 0F 86 ? ? ? ? 48 8B 1D ? ? ? ? 48 8B 8E 30 01 00 00");
+        //   guild plate (FUN_18078f102)                     old x86 vr3 (0x63C685D9)
+        addRangeGate("F3 0F 10 05 ? ? ? ? 0F 2E C7 0F 96 C2 08 C2 0F 85 ? ? ? ? 0F 57 C0 F3 0F 5A C7 F2 0F 10 0D ? ? ? ? F2 0F 5C C8 F2 0F 5E 0D ? ? ? ? 0F 57 C0 F2 0F 5A C1 F3 0F C2 3D ? ? ? ? 01 F3 0F 10 0D ? ? ? ? 0F 54 CF 0F 55 F8 0F 56 F9 44 8B 7E 18");
+        //   item plate (FUN_180659f3a, CItemSticker::PreRender)  - 700.2: the old mod left this gate at 3000
+        addRangeGate("F3 0F 10 05 ? ? ? ? 0F 2E C6 77 14 48 8B 05 ? ? ? ? 48 8B 48 38 E8");
+        //   player plate (FUN_1805b7244)                    - 700.2: the old mod left this gate at 3000
+        addRangeGate("F3 0F 10 05 ? ? ? ? 0F 2E 86 54 01 00 00 0F 86 ? ? ? ? 48 8B 3D ? ? ? ? 48 8B 8E 30 01 00 00");
+        //   name render, second path (FUN_1805b66f8, old FUN_63b627d8) - 700.2: left at 3000 by the old mod
+        addRangeGate("F3 0F 10 05 ? ? ? ? 0F 2E C7 0F 96 C2 08 C2 0F 85 ? ? ? ? 0F 57 C0 F3 0F 5A C7 F2 0F 10 0D ? ? ? ? F2 0F 5C C8 F2 0F 5E 0D ? ? ? ? 0F 57 C0 F2 0F 5A C1 F3 0F C2 3D ? ? ? ? 01 F3 0F 10 0D ? ? ? ? 0F 54 CF 0F 55 F8 0F 56 F9 FF 15");
 
-        // Vision range (item): JE -> JMP
-        addPatch("Pleione.dll", "74 ? A1 ? ? ? ? 8B 48 1C E8 ? ? ? ? 84", 0, { 0xEB });
+        // Name fading clamp thresholds (`alpha = dist < 1500.0f ? 1.0 : ...`): the compiler inlined
+        // the old shared helper (FUN_63969eeb) into every name render function, so the 1500.0f
+        // compare of the two branchless clamps is raised to 30000.0f here (cmpltss xmm,[1500.0f]).
+        //   guild plate (FUN_18078f102)
+        addRangeGate("F3 0F C2 3D ? ? ? ? 01 F3 0F 10 0D ? ? ? ? 0F 54 CF 0F 55 F8 0F 56 F9 44 8B 7E 18");
+        //   name render (FUN_1805b66f8)
+        addRangeGate("F3 0F C2 3D ? ? ? ? 01 F3 0F 10 0D ? ? ? ? 0F 54 CF 0F 55 F8 0F 56 F9 FF 15");
 
-        // Name fading (605.0): the compiler outlined the fade clamp into one shared helper
-        // (0x6396CE1A: 1500.0 > x ? 1.0 : (3000.0 - x) / 1500.0, called by seven sites).
-        // Its 1500.0 load is swapped for g_nameVisionRange there once, covering every caller:
-        addPatch("Pleione.dll",
-            "D9 05 ? ? ? ? D8 5D ? DF E0 F6 C4 41 75 04 D9 E8 5D C3 D9 45 ? DC 2D ? ? ? ? DC 35 ? ? ? ? D9 5D ?",
-            0, fldRange);
+        // Name fading: Jcc -> JMP so the fade block is skipped and the colour keeps its pre-set
+        // full alpha (the x64 form of the old x86 JP->JMP / JNZ->JMP patches).
+        // Props (CPropSticker::Render, FUN_18024ae16)            jbe at +7
+        addPatch("Pleione.dll", "0F 2E 05 ? ? ? ? 76 55 0F 57 C9 F3 0F 5A C8 F2 0F 10 15 ? ? ? ? F2 0F 5C D1", 7, { 0xEB });
+        // Fade caller (FUN_180323c16, old FUN_639e8935)          jbe at +7
+        addPatch("Pleione.dll", "0F 2E 05 ? ? ? ? 76 58 0F 57 C9 F3 0F 5A C8 F2 0F 10 15 ? ? ? ? F2 0F 5C D1", 7, { 0xEB });
+        // Player name (FUN_1805b7244, old FUN_63b646fe)         jb at +7
+        addPatch("Pleione.dll", "0F 2E 35 ? ? ? ? 72 69 81 CF 00 00 00 FF 0F 57 C0 F3 0F 5A C6 F2 0F 10 0D", 7, { 0xEB });
+        // Astral (FUN_1805b7d5e, old FUN_63b64cd4)              jb at +7
+        addPatch("Pleione.dll", "0F 2E 35 ? ? ? ? 72 56 0F 57 C0 F3 0F 5A C6 F2 0F 10 0D ? ? ? ? F2 0F 5C C8", 7, { 0xEB });
+        // Item name (CItemSticker::Render FUN_1806598f4)        jne at +0xD
+        addPatch("Pleione.dll", "E8 ? ? ? ? 41 BD FF FF FF FF 84 C0 75 5D F3 0F 10 46 58 0F 57 C9 F3 0F 5A C8 F2 0F 10 15 ? ? ? ? F2 0F 5C D1", 0xD, { 0xEB });
 
-        // Name fading: JP -> JMP (the callers that still test the clamp result)
-        // Props
-        addPatch("Pleione.dll", "7A ? D9 46 ? 51 D9 1C 24 E8 ? ? ? ? D9 5D ?", 0, { 0xEB });
-        // (AstralWorld: "I forgot")
-        addPatch("Pleione.dll", "7A 34 D9 86 ? ? ? ? 51 D9 1C 24 E8 ? ? ? ?", 0, { 0xEB });
-        // Player name
-        addPatch("Pleione.dll", "7A 43 D9 86 ? ? ? ? 51 D9 1C 24 E8 ? ? ? ?", 0, { 0xEB });
-        // Item name (JNE -> JMP)
-        addPatch("Pleione.dll", "75 ? D9 46 ? 51 D9 1C 24 E8 ? ? ? ?", 0, { 0xEB });
+        // Item plate visibility (CItemSticker::PreRender FUN_180659f3a): JE -> JMP (old x86
+        // `74 ? A1 ? ? ? ? 8B 48 1C E8 ? ? ? ? 84`).
+        addPatch("Pleione.dll", "48 83 7E 68 00 74 7D 48 8B 0D ? ? ? ? B2 38 FF 15 ? ? ? ? 84 C0 74 6A 48 8B", 5, { 0xEB });
     }
 }

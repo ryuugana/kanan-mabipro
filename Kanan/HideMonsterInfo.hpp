@@ -29,8 +29,9 @@ namespace kanan {
         // the "WEAKEST / ..." information only for those (buildRankPrefix's checks).
         static bool isMonster(void* character);
 
-        // CCatchBox::SetName(box, character) (Pleione): the client fills the ALT name tag here.
-        static void __fastcall setName(void* box, uintptr_t edx, void* character);
+        // CCatchBox::SetName(box, character) (Pleione, x64 __fastcall: box in RCX, character in RDX):
+        // the client fills the ALT name tag here.
+        static void __fastcall setName(void* box, void* character);
 
         bool m_isEnabled;
         std::unique_ptr<FunctionHook> m_hook;

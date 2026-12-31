@@ -1,6 +1,6 @@
 #pragma once
 
-#include <Patch.hpp>
+#include <cstdint>
 
 #include "PatchMod.hpp"
 
@@ -9,6 +9,7 @@ namespace kanan {
 	class DisableFlashy : public PatchMod {
 	public:
 		DisableFlashy();
+		~DisableFlashy();
 
 		void onPatchUI() override;
 
@@ -16,9 +17,10 @@ namespace kanan {
 		void onConfigSave(Config& cfg) override;
 
 	private:
-		std::optional<uintptr_t> address;
-		Patch m_patch;
 		bool m_choice;
+
+		// Hooked core::IItem::GetColor(unsigned long) (700.2 x64): this = rcx, index = edx.
+		static uint32_t hookedGetColor(void* self, uint32_t index);
 
 		void apply();
 	};

@@ -1,24 +1,24 @@
-#include <cstddef>
+#include <cstdint>
 #include <cstdio>
+#include <memory>
 #include <vector>
 
 #include <imgui.h>
 
+#include <FunctionHook.hpp>
 #include <Scan.hpp>
 
 #include "BiggerLRodLights.hpp"
 #include "Log.hpp"
 
 namespace kanan {
-    // The light value the L-Rod's vertex modifier reads (+0x18 of the detection state). It becomes
-    // the per-vertex glow, so multiplying it makes the light brighter.
+    // The light value the L-Rod's vertex modifier reads (+0x24 of the detection state on x64).
+    // It becomes the per-vertex glow, so multiplying it makes the light brighter.
     static float g_lrodLightScale{ 1.0f };
-    static uintptr_t g_lrodLightReturn{ 0 };
 
     // Scale applied to the glow mesh's vertices. Read on every call, so the slider takes effect
     // immediately.
     static float g_lrodMeshScale{ 3.0f };
-    static uintptr_t g_lrodMeshResume{ 0 };
 
     // Vertices of the buffer the modifier was last given, and the positions they started with. The
     // game hands the modifier the same buffer every frame, so the scale is applied to these saved
@@ -28,22 +28,30 @@ namespace kanan {
     static std::vector<float> g_lrodMeshPositions;
     static float g_lrodMeshCentre[3]{ 0.0f, 0.0f, 0.0f };
 
-    // Replaces the "return the light value" path of the value getter:
-    //     fld dword ptr [esi+18h] / jmp +2   ->   fld [esi+18h]; fmul [brightness]; jmp back
-    // ESI holds the detection state here (the getter set it from ECX on entry), and the value is
-    // left in st(0), where the caller expects it. The expired path's "fldz" is left alone.
-    static __declspec(naked) void hookLRodLightValue() {
-        __asm {
-            fld     dword ptr [esi + 18h]
-            fmul    dword ptr [g_lrodLightScale]
-            jmp     g_lrodLightReturn
-        }
+    // 700.2 x64 targets (Pleione.dll):
+    //   0x18030986e  float get_light_value(state*)      FUN_18030986e (49 bytes)
+    //   0x18018e1d2  void lrod_vertex_modifier(self, idPair, vertices, count)  FUN_18018e1d2 (171 bytes)
+    using LightValueFn = float(__fastcall*)(void* state);
+    using MeshModifierFn = void(__fastcall*)(void* self, void* idPair, void* vertices, uint32_t count);
+
+    static std::unique_ptr<FunctionHook> g_lightValueHook{};
+    static std::unique_ptr<FunctionHook> g_meshHook{};
+    static LightValueFn g_origLightValue{ nullptr };
+    static MeshModifierFn g_origMeshModifier{ nullptr };
+    static uintptr_t g_lrodLightValueAddr{ 0 };
+    static uintptr_t g_lrodMeshAddr{ 0 };
+
+    // Replaces the return path of the light value getter: multiplies the value the getter
+    // returns (xmm0) by the brightness scale. The expired path returns 0.0f, which stays 0.
+    static float __fastcall hookedLRodLightValue(void* state) {
+        float value = g_origLightValue != nullptr ? g_origLightValue(state) : 0.0f;
+        return value * g_lrodLightScale;
     }
 
     // Grows the light by scaling the positions of the vertices the L-Rod's vertex modifier is given,
     // around the middle of the mesh so the light expands where it is instead of drifting away from
-    // the rod. Vertices are 0x18 bytes: x, y, z, the glow value the game fills in, then UVs.
-    static void __stdcall scaleLRodGlowMesh(void* object, void* vertices, int vertexCount) {
+    // the rod. Vertices are 0x18 bytes: x, y, z (positions at +0), colour/glow at +0x0C, then UVs.
+    static void scaleLRodGlowMesh(void* object, void* vertices, int vertexCount) {
         const auto scale = g_lrodMeshScale;
 
         if (object == nullptr || vertices == nullptr || vertexCount <= 0 || vertexCount > 200000 || scale == 1.0f) {
@@ -88,19 +96,15 @@ namespace kanan {
         }
     }
 
-    // Replaces the start of pleione::lrod_vertex_modifier::get_values:
-    //     push ebp / mov ebp, esp / mov eax, [ebp+8]
-    // with the same prologue plus the scaling, then carries on at the "test eax, eax" that follows.
-    static __declspec(naked) void hookLRodGlowMesh() {
-        __asm {
-            push    ebp
-            mov     ebp, esp
-            push    dword ptr [ebp + 10h]
-            push    dword ptr [ebp + 0Ch]
-            push    dword ptr [ebp + 8]
-            call    scaleLRodGlowMesh
-            mov     eax, dword ptr [ebp + 8]
-            jmp     g_lrodMeshResume
+    // Hook on the L-Rod's vertex modifier (Pleione 0x18018e1d2): scales the mesh positions, then
+    // lets the game write the per-vertex glow colour as usual.
+    static void __fastcall hookedLRodGlowMesh(void* self, void* idPair, void* vertices, uint32_t vertexCount) {
+        if (vertexCount <= 200000) {
+            scaleLRodGlowMesh(self, vertices, (int)vertexCount);
+        }
+
+        if (g_origMeshModifier != nullptr) {
+            g_origMeshModifier(self, idPair, vertices, vertexCount);
         }
     }
 
@@ -115,17 +119,17 @@ namespace kanan {
     {
         log("[BiggerLRodLights] Entering constructor...");
 
-        // The light value getter, where it returns the value while the light is still lit:
-        //   cmp edi, eax / ja +5 / fld dword ptr [esi+18h] / jmp +2 / fldz / pop edi / pop esi / ret
-        // The "ja" and the "fldz" are the two ways out of the time check, so this only matches this
-        // one getter, and the expired path's "fldz" is outside the bytes we replace.
-        auto valueSite = scan("Pleione.dll", "3B F8 77 ? D9 46 18 EB ? D9 EE 5F 5E C3");
+        // The light value getter, 700.2 x64 (Pleione.dll 0x18030986e):
+        //   push rsi / sub rsp,20 / mov rsi,rcx / call [rip+..] (stdapi_GetGlobalTime)
+        //   movss xmm1,[rsi+0x24] / mov ecx,0x7d0 / ... / add rcx,[rsi+0x28] / cmp rax,rcx /
+        //   ja +3 / movaps xmm0,xmm1 / ret
+        auto valueSite = scan("Pleione.dll", "56 48 83 EC 20 48 89 CE FF 15 ? ? ? ? F3 0F 10 4E 24");
 
-        // The L-Rod's vertex modifier, at the top of get_values:
-        //   push ebp / mov ebp, esp / mov eax,[ebp+8] / test eax,eax / jz ... /
-        //   push edi / mov edi,[ebp+0Ch] / test edi,edi / jz ... / push ebx ...
+        // The L-Rod's vertex modifier, 700.2 x64 (Pleione.dll 0x18018e1d2):
+        //   push rsi / push rdi / push rbx / sub rsp,30 / movaps [rsp+20],xmm6 /
+        //   test rdx,rdx / sete al / test r8,r8 / sete cl / or cl,al / test r9d,r9d / ...
         auto meshSite = scan("Pleione.dll",
-            "55 8B EC 8B 45 08 85 C0 0F 84 ? ? ? ? 57 8B 7D 0C 85 FF 74 ? 53 8B 5D 10 85 DB 74 ?");
+            "56 57 53 48 83 EC 30 0F 29 74 24 20 48 85 D2 0F 94 C0 4D 85 C0 0F 94 C1 08 C1 45 85 C9");
 
         bool ok = true;
 
@@ -134,18 +138,7 @@ namespace kanan {
             ok = false;
         }
         else {
-            // 3B F8 cmp edi,eax | 77 05 ja | D9 46 18 fld [esi+18h] | EB 02 jmp | D9 EE fldz ...
-            auto fld = *valueSite + 4;      // the "fld" and the "jmp" are exactly the 5 bytes replaced.
-            auto resume = *valueSite + 11;  // pop edi, after the fldz the expired reading takes.
-
-            g_lrodLightReturn = resume;
-
-            auto rel = (uintptr_t)&hookLRodLightValue - (fld + 5);
-
-            m_brightnessPatch.address = fld;
-            m_brightnessPatch.bytes = { 0xE9, (int16_t)(rel & 0xFF), (int16_t)((rel >> 8) & 0xFF), (int16_t)((rel >> 16) & 0xFF), (int16_t)((rel >> 24) & 0xFF) };
-
-            log("[BiggerLRodLights] Found the L-Rod light value at %p", fld);
+            log("[BiggerLRodLights] Found the L-Rod light value at %p", (void*)*valueSite);
         }
 
         if (!meshSite) {
@@ -153,21 +146,12 @@ namespace kanan {
             ok = false;
         }
         else {
-            // push ebp / mov ebp, esp / mov eax,[ebp+8] is 8 bytes; carry on at "test eax, eax".
-            auto site = *meshSite;
-            auto resume = site + 6;
-
-            g_lrodMeshResume = resume;
-
-            auto rel = (uintptr_t)&hookLRodGlowMesh - (site + 5);
-
-            m_sizePatch.address = site;
-            m_sizePatch.bytes = { 0xE9, (int16_t)(rel & 0xFF), (int16_t)((rel >> 8) & 0xFF), (int16_t)((rel >> 16) & 0xFF), (int16_t)((rel >> 24) & 0xFF) };
-
-            log("[BiggerLRodLights] Found the L-Rod glow mesh at %p", site);
+            log("[BiggerLRodLights] Found the L-Rod glow mesh at %p", (void*)*meshSite);
         }
 
         m_isAvailable = ok;
+        g_lrodLightValueAddr = valueSite ? *valueSite : 0;
+        g_lrodMeshAddr = meshSite ? *meshSite : 0;
 
         log("[BiggerLRodLights] Leaving constructor.");
     }
@@ -183,12 +167,33 @@ namespace kanan {
         log("[BiggerLRodLights] Toggling %s", m_enabled ? "on" : "off");
 
         if (m_enabled) {
-            patch(m_brightnessPatch);
-            patch(m_sizePatch);
+            if (!g_lightValueHook && g_lrodLightValueAddr != 0) {
+                auto hook = std::make_unique<FunctionHook>(g_lrodLightValueAddr, (uintptr_t)&hookedLRodLightValue);
+                if (hook->isValid()) {
+                    g_origLightValue = (LightValueFn)hook->getOriginal();
+                    g_lightValueHook = std::move(hook);
+                }
+                else {
+                    log("[BiggerLRodLights] Failed to hook the L-Rod light value.");
+                }
+            }
+
+            if (!g_meshHook && g_lrodMeshAddr != 0) {
+                auto hook = std::make_unique<FunctionHook>(g_lrodMeshAddr, (uintptr_t)&hookedLRodGlowMesh);
+                if (hook->isValid()) {
+                    g_origMeshModifier = (MeshModifierFn)hook->getOriginal();
+                    g_meshHook = std::move(hook);
+                }
+                else {
+                    log("[BiggerLRodLights] Failed to hook the L-Rod glow mesh.");
+                }
+            }
         }
         else {
-            undoPatch(m_brightnessPatch);
-            undoPatch(m_sizePatch);
+            g_meshHook.reset();
+            g_lightValueHook.reset();
+            g_origLightValue = nullptr;
+            g_origMeshModifier = nullptr;
 
             // Let the next enable capture the mesh fresh.
             g_lrodMeshArray = nullptr;

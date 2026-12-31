@@ -17,8 +17,10 @@ namespace kanan {
 	private:
 		bool m_isEnabledOthers;
 		bool m_isEnabledSelf;
-		Patch m_patchSelf;
-		Patch m_patchOthers;
+		Patch m_patchSelfText;
+		Patch m_patchSelfOutline;
+		Patch m_patchOthersText;
+		Patch m_patchOthersOutline;
 		float rgbaOthers[4];
 		unsigned int argbValOthers;
 		float rgbaSelf[4];

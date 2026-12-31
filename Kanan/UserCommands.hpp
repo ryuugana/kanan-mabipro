@@ -2,8 +2,10 @@
 
 #include <array>
 #include <functional>
+#include <memory>
 #include <string>
 
+#include <FunctionHook.hpp>
 #include <Patch.hpp>
 
 #include "PatchMod.hpp"
@@ -61,8 +63,10 @@ namespace kanan {
         bool m_enabled;
         bool m_isAvailable;
         std::array<char, 8> m_prefixBuf;
-        Patch m_patch;
-        Patch m_filterPatch;    // the chat send filter, so its repeat/flood checks skip commands
+        // 700.2 x64: the chat input function is hooked with FunctionHook (MinHook) instead of the
+        // old x86 byte patch + naked trampoline; the old chat send filter hook is gone (the send
+        // path now calls the chat input function before its repeat/flood checks).
+        std::unique_ptr<FunctionHook> m_chatInputHook;
 
         void apply();
         void syncPrefixFromBuf();

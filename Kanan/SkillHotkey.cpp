@@ -1,3 +1,4 @@
+#include <cstdint>
 #include <cwchar>
 #include <cwctype>
 #include <memory>
@@ -59,13 +60,15 @@ namespace kanan {
     constexpr uint32_t SKILL_ALCHEMY = 11;
 
     // Standard.dll's core::CSkillDescMgr and core::SSkillDesc, and ESL.dll's string.
-    using SkillDescMgrFn = void*(__cdecl*)();
-    using SkillDescReadyFn = bool(__fastcall*)(void* mgr, void* edx);
-    using FindSkillDescFn = const void*(__fastcall*)(void* mgr, void* edx, uint32_t skill, uint32_t race);
-    using DescStringFn = const void*(__fastcall*)(const void* desc, void* edx);
-    using DescValueFn = uint32_t(__fastcall*)(const void* desc, void* edx);
-    using DescFlagFn = bool(__fastcall*)(const void* desc, void* edx);
-    using StringContentFn = const wchar_t*(__fastcall*)(const void* str, void* edx);
+    // 700.2 is x64: every call is the plain x64 convention (rcx, rdx, r8, r9, then the stack);
+    // the old __thiscall/__fastcall `this` + edx placeholder pairs are gone.
+    using SkillDescMgrFn = void*(*)();
+    using SkillDescReadyFn = bool(*)(void* mgr);
+    using FindSkillDescFn = const void*(*)(void* mgr, uint32_t skill, uint32_t race);
+    using DescStringFn = const void*(*)(const void* desc);
+    using DescValueFn = uint32_t(*)(const void* desc);
+    using DescFlagFn = bool(*)(const void* desc);
+    using StringContentFn = const wchar_t*(*)(const void* str);
 
     static SkillDescMgrFn g_skillDescMgr{ nullptr };
     static SkillDescReadyFn g_skillDescReady{ nullptr };
@@ -96,18 +99,18 @@ namespace kanan {
 
             // 605.0 dropped the ?IsInitialized@CSkillDescMgr@@QBE_NXZ export (it was just
             // `mov al,[ecx]; ret`); the flag is still byte 0 (StartUp sets it, CleanUp checks it).
-            if (mgr == nullptr || !(g_skillDescReady ? g_skillDescReady(mgr, nullptr) : *(uint8_t*)mgr != 0)) {
+            if (mgr == nullptr || !(g_skillDescReady ? g_skillDescReady(mgr) : *(uint8_t*)mgr != 0)) {
                 return false;
             }
 
             // Race 0: the human table; every race's copy has the same targeting.
-            auto desc = g_findSkillDesc(mgr, nullptr, skill, 0);
+            auto desc = g_findSkillDesc(mgr, skill, 0);
 
             if (desc == nullptr) {
                 return false;
             }
 
-            auto preference = g_stringContent(g_targetPreference(desc, nullptr), nullptr);
+            auto preference = g_stringContent(g_targetPreference(desc));
             size_t n = 0;
 
             for (; preference != nullptr && preference[n] != 0 && n + 1 < _countof(info.preference); ++n) {
@@ -115,12 +118,12 @@ namespace kanan {
             }
 
             info.preference[n] = 0;
-            info.type = g_skillType(desc, nullptr);
-            info.useType = g_useType(desc, nullptr);
-            info.waitLock = g_waitLock(desc, nullptr);
-            info.processLock = g_processLock(desc, nullptr);
-            info.maxStacks = g_maxStackNum != nullptr ? g_maxStackNum(desc, nullptr) : 1;
-            info.hidden = g_isHidden(desc, nullptr);
+            info.type = g_skillType(desc);
+            info.useType = g_useType(desc);
+            info.waitLock = g_waitLock(desc);
+            info.processLock = g_processLock(desc);
+            info.maxStacks = g_maxStackNum != nullptr ? g_maxStackNum(desc) : 1;
+            info.hidden = g_isHidden(desc);
 
             return true;
         }
@@ -197,37 +200,40 @@ namespace kanan {
         return info.maxStacks;
     }
 
-    // mint::CMessage passed by value: vtable, reading offset, shared data.
+    // mint::CMessage (700.2, x64) is 0x18 bytes: vtable (0), reading offset (8, u32), shared data
+    // pointer (0x10). (606.1 was 12 bytes.) It has a copy constructor and a destructor, so the
+    // x64 ABI passes it by value through a hidden pointer: Send and CommandProcessSkill take the
+    // address of a CMessage and destroy it.
     struct RawMessage {
-        uint32_t words[3];
+        alignas(8) uint8_t bytes[0x18];
     };
 
-    using CtorFn = void(__fastcall*)(void* msg, void* edx, uint32_t op, uint64_t id);
-    using CtorOpFn = void(__fastcall*)(void* msg, void* edx, uint32_t op);
-    using WriteU16Fn = void*(__fastcall*)(void* msg, void* edx, uint16_t value);
-    using WriteU64Fn = void*(__fastcall*)(void* msg, void* edx, uint64_t value);
-    using CopyFn = void(__fastcall*)(void* dst, void* edx, const void* src);
-    using DtorFn = void(__fastcall*)(void* msg, void* edx);
-    using SendFn = bool(__fastcall*)(void* vm, void* edx, uint64_t receiver, RawMessage msg);
-    using InstanceFn = void*(__cdecl*)();
-    using GetProgressFn = uint32_t(__fastcall*)(void* skillMgr, void* edx, uint32_t skill);
+    using CtorFn = void(*)(void* msg, uint32_t op, uint64_t id);
+    using CtorOpFn = void(*)(void* msg, uint32_t op);
+    using WriteU16Fn = void*(*)(void* msg, uint16_t value);
+    using WriteU64Fn = void*(*)(void* msg, uint64_t value);
+    using DtorFn = void(*)(void* msg);
+    using SendFn = bool(*)(void* vm, uint64_t receiver, void* msg);
+    using InstanceFn = void*(*)();
+    using GetProgressFn = uint32_t(*)(void* skillMgr, uint32_t skill);
     // core::ISkillMgr::GetSkillAlternativeType(SKILL): the slot SKILL loads in (0 main, 1 alternate);
     // GetCurrentStackCount(slot): the charges loaded there.
-    using AlternativeTypeFn = uint32_t(__fastcall*)(void* skillMgr, void* edx, uint32_t skill);
-    using StackCountFn = uint8_t(__fastcall*)(void* skillMgr, void* edx, uint32_t slot);
+    using AlternativeTypeFn = uint32_t(*)(void* skillMgr, uint32_t skill);
+    using StackCountFn = uint8_t(*)(void* skillMgr, uint32_t slot);
 
     // pleione::CUISkillMgr::UseSkill(u16 skill, u32, CMetaData*, bool): what the skill bar and
-    // hotkeys call. __thiscall, returns bool, pops 10h.
-    using UseSkillFn = bool(__fastcall*)(void* uiSkillMgr, void* edx, uint32_t skill, uint32_t a2, void* meta, uint32_t a4);
+    // hotkeys call. 700.2: 0x1805A9CA8; x64: rcx = this, edx = skill, r8d = a2, r9 = meta,
+    // [rsp+28h] = a4.
+    using UseSkillFn = bool(*)(void* uiSkillMgr, uint32_t skill, uint32_t a2, void* meta, uint32_t a4);
 
-    // pleione::CCharacter::CommandProcessSkill(CMessage): uses the loaded skill now. __thiscall,
-    // takes the message by value and destroys it.
-    using CommandProcessSkillFn = bool(__fastcall*)(void* character, void* edx, RawMessage msg);
+    // pleione::CCharacter::CommandProcessSkill(CMessage): uses the loaded skill now. 700.2:
+    // 0x180201CE8; takes the message by hidden pointer and destroys it.
+    using CommandProcessSkillFn = bool(*)(void* character, void* msg);
 
-    using CtorEmptyFn = void(__fastcall*)(void* msg, void* edx);
-    // core::ISkillMgr::QueryMessage(u16 skill, CMessage&): asks the skill's handler. __thiscall,
-    // pops 8.
-    using QueryMessageFn = bool(__fastcall*)(void* skillMgr, void* edx, uint32_t skill, void* msg);
+    using CtorEmptyFn = void(*)(void* msg);
+    // core::ISkillMgr::QueryMessage(u16 skill, CMessage&): asks the skill's handler.
+    // 700.2: exported (0x1801AFF68): rcx = this, edx = skill, r8 = &msg.
+    using QueryMessageFn = bool(*)(void* skillMgr, uint32_t skill, void* msg);
 
     static CtorFn g_ctor{ nullptr };
     static CtorOpFn g_ctorOp{ nullptr };
@@ -235,14 +241,14 @@ namespace kanan {
     static QueryMessageFn g_queryMessage{ nullptr };
 
     // core::ISkillMgr::GetSkillUsable(u16 skill, u64 target, float* range, bool): the skill's range
-    // check, as the controller's commands ask it (range starts at -1). __thiscall, pops 14h.
-    using SkillUsableFn = uint32_t(__fastcall*)(void* skillMgr, void* edx, uint32_t skill, uint64_t target,
-        float* range, uint32_t flag);
+    // check, as the controller's commands ask it (range starts at -1). 700.2: exported (0x1801042E2),
+    // x64: rcx = this, edx = skill, r8 = target, r9 = range, [rsp+28h] = flag.
+    using SkillUsableFn = uint32_t(*)(void* skillMgr, uint32_t skill, uint64_t target,
+        float* range, bool flag);
     static SkillUsableFn g_skillUsable{ nullptr };
     static WriteU16Fn g_writeU16{ nullptr };
     static CommandProcessSkillFn g_commandProcessSkill{ nullptr };
     static WriteU64Fn g_writeU64{ nullptr };
-    static CopyFn g_copy{ nullptr };
     static DtorFn g_dtor{ nullptr };
     static SendFn g_send{ nullptr };
     static InstanceFn g_instance{ nullptr };
@@ -251,26 +257,35 @@ namespace kanan {
     static StackCountFn g_stackCount{ nullptr };
 
     // Pleione.dll's TSingleton<CInterfaceMgr>::s_pInstanceBlock: points at the interface manager.
+    // 700.2: not exported any more; the .data global is at Pleione+0xD300B0 (RVA 0xD300B0) and
+    // holds the instance pointer (CUISkillMgr::UseSkill reads it with `mov rcx,[rip+disp]`).
     static uintptr_t* g_interfaceMgr{ nullptr };
+    constexpr uintptr_t kInterfaceMgrSingletonRva = 0xD300B0;
 
     static unique_ptr<FunctionHook> g_useSkillHook{};
 
     // The game's object lookup by id (through TSingleton<CFactory>), as CUISkillMgr::UseSkill finds
-    // your character: __stdcall(u64 id) -> object.
-    using FindObjectFn = uintptr_t(__stdcall*)(uint64_t id);
+    // your character: 700.2: 0x18002DE52 (`mov rcx,[Pleione+0xD300F0]; jmp 0x1801B64E4`, a map
+    // lookup). It reloads rcx itself and reads the id from RDX, so the id goes in the 2nd slot.
+    using FindObjectFn = uintptr_t(*)(void* unused, uint64_t id);
     static FindObjectFn g_findObject{ nullptr };
 
     static uintptr_t findObject(uint64_t id) {
         __try {
-            return g_findObject(id);
+            return g_findObject(nullptr, id);
         }
         __except (EXCEPTION_EXECUTE_HANDLER) {
             return 0;
         }
     }
 
-    // CHARACTER's current target id (pleione::CCharacter::GetTargetId reads +0x220, u64), or 0.
+    // CHARACTER's current target id (pleione::CCharacter::GetTargetId reads +0x220 in 606.1, u64), or 0.
     // SEH-guarded.
+    // TODO(x64): the CCharacter target-id offset was NOT re-derived for 700.2 (the report's open
+    // question; CCharacter fields shifted - e.g. ISkillMgr went +0x90 -> +0xB8, CInterfaceMgr's id
+    // +0xC0 -> +0x120). +0x220 is the 606.1 offset and may be wrong now: if it is, findObject of
+    // the bogus id returns 0 and the "use on target" path simply does nothing (the mod falls back
+    // to loading the skill as usual). Re-derive before relying on it.
     static uint64_t currentTarget(uintptr_t character) {
         __try {
             return *(uint64_t*)(character + 0x220);
@@ -280,13 +295,13 @@ namespace kanan {
         }
     }
 
-    // Your character's id, as CUISkillMgr::UseSkill gets it: CInterfaceMgr +0xC0 (u64), or 0.
-    // SEH-guarded.
+    // Your character's id, as CUISkillMgr::UseSkill gets it: CInterfaceMgr +0x120 (u64; 606.1: +0xC0),
+    // or 0. SEH-guarded.
     static uint64_t playerID() {
         __try {
-            auto mgr = *g_interfaceMgr;
+            auto mgr = (g_interfaceMgr != nullptr) ? *g_interfaceMgr : (uintptr_t)0;
 
-            return mgr != 0 ? *(uint64_t*)(mgr + 0xC0) : 0;
+            return mgr != 0 ? *(uint64_t*)(mgr + 0x120) : 0;
         }
         __except (EXCEPTION_EXECUTE_HANDLER) {
             return 0;
@@ -298,7 +313,7 @@ namespace kanan {
     // core::ISkillMgr::GetProgress(SKILL): its progress if it's the loaded skill, else 0. SEH-guarded.
     static uint32_t skillProgress(void* skillMgr, uint16_t skill) {
         __try {
-            return g_getProgress(skillMgr, nullptr, skill);
+            return g_getProgress(skillMgr, skill);
         }
         __except (EXCEPTION_EXECUTE_HANDLER) {
             return 0;
@@ -308,7 +323,7 @@ namespace kanan {
     // The charges of SKILL loaded now. SEH-guarded.
     static uint32_t skillStacks(void* skillMgr, uint16_t skill) {
         __try {
-            return g_stackCount(skillMgr, nullptr, g_alternativeType(skillMgr, nullptr, skill));
+            return g_stackCount(skillMgr, g_alternativeType(skillMgr, skill));
         }
         __except (EXCEPTION_EXECUTE_HANDLER) {
             return 0;
@@ -323,14 +338,14 @@ namespace kanan {
         }
 
         __try {
-            alignas(8) uint8_t msg[16]{};
+            RawMessage msg{};
 
-            g_ctorEmpty(msg, nullptr);
-            g_writeU16(msg, nullptr, QUERY_NOT_USED_BY_ATTACKING);
+            g_ctorEmpty(&msg);
+            g_writeU16(&msg, QUERY_NOT_USED_BY_ATTACKING);
 
-            auto answer = g_queryMessage(skillMgr, nullptr, skill, msg);
+            auto answer = g_queryMessage(skillMgr, skill, &msg);
 
-            g_dtor(msg, nullptr);
+            g_dtor(&msg);
 
             return answer;
         }
@@ -351,7 +366,7 @@ namespace kanan {
         __try {
             auto range = -1.0f;
 
-            return g_skillUsable(skillMgr, nullptr, skill, targetID, &range, 0) == USABLE_CANT_USE_HERE && range > 0.0f;
+            return g_skillUsable(skillMgr, skill, targetID, &range, false) == USABLE_CANT_USE_HERE && range > 0.0f;
         }
         __except (EXCEPTION_EXECUTE_HANDLER) {
             return false;
@@ -366,17 +381,13 @@ namespace kanan {
             ? OP_USE_SKILL_ON_TARGET : OP_ATTACK_TARGET;
 
         __try {
-            alignas(8) uint8_t msg[16]{};
+            RawMessage msg{};
 
-            g_ctor(msg, nullptr, op, ownID);
-            g_writeU64(msg, nullptr, targetID);
+            g_ctor(&msg, op, ownID);
+            g_writeU64(&msg, targetID);
 
-            // Send takes the message by value and destroys its copy.
-            RawMessage copy{};
-
-            g_copy(&copy, nullptr, msg);
-            g_send(g_instance(), nullptr, CLIENT_OBJECT, copy);
-            g_dtor(msg, nullptr);
+            // Send takes the message by value (hidden pointer) and destroys it.
+            g_send(g_instance(), CLIENT_OBJECT, &msg);
         }
         __except (EXCEPTION_EXECUTE_HANDLER) {
         }
@@ -386,26 +397,24 @@ namespace kanan {
     // CMessage(4CDh) + u16 skill + u64 target, to CCharacter::CommandProcessSkill.
     static void processSkillNow(uintptr_t character, uint16_t skill, uint64_t targetID) {
         __try {
-            alignas(8) uint8_t msg[16]{};
+            RawMessage msg{};
 
-            g_ctorOp(msg, nullptr, 0x4CD);
-            g_writeU16(msg, nullptr, skill);
-            g_writeU64(msg, nullptr, targetID);
+            g_ctorOp(&msg, 0x4CD);
+            g_writeU16(&msg, skill);
+            g_writeU64(&msg, targetID);
 
-            RawMessage copy{};
-
-            g_copy(&copy, nullptr, msg);
-            g_commandProcessSkill((void*)character, nullptr, copy);
-            g_dtor(msg, nullptr);
+            // CommandProcessSkill takes the message by value (hidden pointer) and destroys it.
+            g_commandProcessSkill((void*)character, &msg);
         }
         __except (EXCEPTION_EXECUTE_HANDLER) {
         }
     }
 
-    // CHARACTER's skill manager (pleione::CCharacter +0x90, core::ISkillMgr*), or 0. SEH-guarded.
+    // CHARACTER's skill manager (pleione::CCharacter +0xB8 in 700.2; 606.1: +0x90, core::ISkillMgr*),
+    // or 0. SEH-guarded.
     static uintptr_t skillMgrOf(uintptr_t character) {
         __try {
-            return *(uintptr_t*)(character + 0x90);
+            return *(uintptr_t*)(character + 0xB8);
         }
         __except (EXCEPTION_EXECUTE_HANDLER) {
             return 0;
@@ -629,7 +638,7 @@ namespace kanan {
         __try {
             auto orig = (UseSkillFn)g_useSkillHook->getOriginal();
 
-            orig(g_hold.uiSkillMgr, nullptr, g_hold.skill, g_hold.a2, nullptr, g_hold.a4);
+            orig(g_hold.uiSkillMgr, g_hold.skill, g_hold.a2, nullptr, g_hold.a4);
         }
         __except (EXCEPTION_EXECUTE_HANDLER) {
             g_hold = {};
@@ -672,7 +681,7 @@ namespace kanan {
         g_pending = {};
     }
 
-    static bool __fastcall hookedUseSkill(void* uiSkillMgr, void* edx, uint32_t skill, uint32_t a2, void* meta, uint32_t a4) {
+    static bool hookedUseSkill(void* uiSkillMgr, uint32_t skill, uint32_t a2, void* meta, uint32_t a4) {
         auto orig = (UseSkillFn)g_useSkillHook->getOriginal();
         auto charging = g_isHoldToCharge && g_stackCount != nullptr && keepsCharging((uint16_t)skill);
 
@@ -685,7 +694,7 @@ namespace kanan {
             startHold(uiSkillMgr, (uint16_t)skill, a2, a4);
         }
 
-        return orig(uiSkillMgr, edx, skill, a2, meta, a4);
+        return orig(uiSkillMgr, skill, a2, meta, a4);
     }
 
     void SkillHotkey::onFrame() {
@@ -712,40 +721,44 @@ namespace kanan {
         auto pleione = GetModuleHandleA("Pleione.dll");
 
         if (pleione != nullptr) {
-            g_interfaceMgr = (uintptr_t*)GetProcAddress(pleione,
-                "?s_pInstanceBlock@?$TSingleton@VCInterfaceMgr@pleione@@@esl@@0PAEA");
+            // 700.2: TSingleton<CInterfaceMgr>::s_pInstanceBlock is no longer exported (Pleione.dll
+            // exports only 48 symbols now; 606.1 had 346). The .data global sits at Pleione+0xD300B0
+            // and holds the instance pointer.
+            g_interfaceMgr = (uintptr_t*)((uintptr_t)pleione + kInterfaceMgrSingletonRva);
         }
 
         if (mint != nullptr) {
-            g_ctor = (CtorFn)GetProcAddress(mint, "??0CMessage@mint@@QAE@K_K@Z");
-            g_ctorOp = (CtorOpFn)GetProcAddress(mint, "??0CMessage@mint@@QAE@K@Z");
-            g_writeU16 = (WriteU16Fn)GetProcAddress(mint, "?WriteU16@CMessage@mint@@QAEAAV12@G@Z");
-            g_writeU64 = (WriteU64Fn)GetProcAddress(mint, "?WriteU64@CMessage@mint@@QAEAAV12@_K@Z");
-            g_copy = (CopyFn)GetProcAddress(mint, "??0CMessage@mint@@QAE@ABV01@@Z");
-            g_dtor = (DtorFn)GetProcAddress(mint, "??1CMessage@mint@@UAE@XZ");
-            g_send = (SendFn)GetProcAddress(mint, "?Send@CVirtualMachine@mint@@QAE_N_KVCMessage@2@@Z");
+            // x64 manglings of the 700.2 Mint.dll exports (the old x86 literals no longer resolve).
+            g_ctor = (CtorFn)GetProcAddress(mint, "??0CMessage@mint@@QEAA@K_K@Z");                        // 0x180069A68
+            g_ctorOp = (CtorOpFn)GetProcAddress(mint, "??0CMessage@mint@@QEAA@K@Z");                      // 0x18006989A
+            g_writeU16 = (WriteU16Fn)GetProcAddress(mint, "?WriteU16@CMessage@mint@@QEAAAEAV12@G@Z");    // 0x18006E75E
+            g_writeU64 = (WriteU64Fn)GetProcAddress(mint, "?WriteU64@CMessage@mint@@QEAAAEAV12@_K@Z");   // 0x18006E870
+            g_dtor = (DtorFn)GetProcAddress(mint, "??1CMessage@mint@@UEAA@XZ");                           // 0x180069E34
+            g_send = (SendFn)GetProcAddress(mint, "?Send@CVirtualMachine@mint@@QEAA_N_KVCMessage@2@@Z"); // 0x1800713FA
             g_instance = (InstanceFn)GetProcAddress(mint,
-                "?GetInstance@?$TSingleton@VCVirtualMachine@mint@@@esl@@SAAAVCVirtualMachine@mint@@XZ");
+                "?GetInstance@?$TSingleton@VCVirtualMachine@mint@@@esl@@SAAEAVCVirtualMachine@mint@@XZ"); // 0x18000112E
         }
 
         if (standard != nullptr) {
-            g_getProgress = (GetProgressFn)GetProcAddress(standard, "?GetProgress@ISkillMgr@core@@QBE?AW4ESkillProgress@2@G@Z");
-            g_skillDescMgr = (SkillDescMgrFn)GetProcAddress(standard, "?Instance@CSkillDescMgr@core@@SAAAV12@XZ");
+            // x64 manglings of the 700.2 Standard.dll exports. ?IsInitialized@CSkillDescMgr is still
+            // not exported (both 606.1 and 700.2): readSkillDesc falls back to *(uint8_t*)mgr.
+            g_getProgress = (GetProgressFn)GetProcAddress(standard, "?GetProgress@ISkillMgr@core@@QEBA?AW4ESkillProgress@2@G@Z"); // 0x1801AE31C
+            g_skillDescMgr = (SkillDescMgrFn)GetProcAddress(standard, "?Instance@CSkillDescMgr@core@@SAAEAV12@XZ");            // 0x1801B56A4
             g_skillDescReady = (SkillDescReadyFn)GetProcAddress(standard, "?IsInitialized@CSkillDescMgr@core@@QBE_NXZ");
             g_findSkillDesc = (FindSkillDescFn)GetProcAddress(standard,
-                "?Find@CSkillDescMgr@core@@QBEPBUSSkillDesc@2@GW4ERaceType@@@Z");
+                "?Find@CSkillDescMgr@core@@QEBAPEBUSSkillDesc@2@GW4ERaceType@@@Z");                                          // 0x1801B5324
             g_targetPreference = (DescStringFn)GetProcAddress(standard,
-                "?GetTargetPreference@SSkillDesc@core@@QBEABV?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@XZ");
-            g_skillType = (DescValueFn)GetProcAddress(standard, "?GetSkillType@SSkillDesc@core@@QBE?AW4ESkillType@2@XZ");
-            g_useType = (DescValueFn)GetProcAddress(standard, "?GetUseType@SSkillDesc@core@@QBE?AW4ESkillUseType@2@XZ");
-            g_waitLock = (DescValueFn)GetProcAddress(standard, "?GetWaitLock@SSkillDesc@core@@QBE?BKXZ");
-            g_processLock = (DescValueFn)GetProcAddress(standard, "?GetProcessLock@SSkillDesc@core@@QBE?BKXZ");
-            g_isHidden = (DescFlagFn)GetProcAddress(standard, "?IsHidden@SSkillDesc@core@@QBE_NXZ");
-            g_maxStackNum = (DescValueFn)GetProcAddress(standard, "?GetMaxStackNum@SSkillDesc@core@@QBEKXZ");
+                "?GetTargetPreference@SSkillDesc@core@@QEBAAEBV?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@XZ"); // 0x1801ABE56
+            g_skillType = (DescValueFn)GetProcAddress(standard, "?GetSkillType@SSkillDesc@core@@QEBA?AW4ESkillType@2@XZ");     // 0x1801ABE4A
+            g_useType = (DescValueFn)GetProcAddress(standard, "?GetUseType@SSkillDesc@core@@QEBA?AW4ESkillUseType@2@XZ");     // 0x1801ABE76
+            g_waitLock = (DescValueFn)GetProcAddress(standard, "?GetWaitLock@SSkillDesc@core@@QEBA?BKXZ");                    // 0x1801BFED2
+            g_processLock = (DescValueFn)GetProcAddress(standard, "?GetProcessLock@SSkillDesc@core@@QEBA?BKXZ");              // 0x1801C0072
+            g_isHidden = (DescFlagFn)GetProcAddress(standard, "?IsHidden@SSkillDesc@core@@QEBA_NXZ");                         // 0x1801ABEC0
+            g_maxStackNum = (DescValueFn)GetProcAddress(standard, "?GetMaxStackNum@SSkillDesc@core@@QEBAKXZ");                // 0x1801ABE42
             g_alternativeType = (AlternativeTypeFn)GetProcAddress(standard,
-                "?GetSkillAlternativeType@ISkillMgr@core@@QBE?BW4ESkillAlternativeType@2@G@Z");
+                "?GetSkillAlternativeType@ISkillMgr@core@@QEBA?BW4ESkillAlternativeType@2@G@Z");                             // 0x1801AE34E
             g_stackCount = (StackCountFn)GetProcAddress(standard,
-                "?GetCurrentStackCount@ISkillMgr@core@@QBEEW4ESkillAlternativeType@2@@Z");
+                "?GetCurrentStackCount@ISkillMgr@core@@QBEEW4ESkillAlternativeType@2@@Z");                                   // 0x1801ADFE0
         }
 
         // Hold to Charge needs the charge counts; without them it's unavailable.
@@ -757,24 +770,27 @@ namespace kanan {
 
         if (auto esl = GetModuleHandleA("ESL.dll"); esl != nullptr) {
             g_stringContent = (StringContentFn)GetProcAddress(esl,
-                "?GetSafeContent@?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@QBEPB_WXZ");
+                "?GetSafeContent@?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@QEBAPEB_WXZ"); // 0x180002E7E
         }
 
-        // CUISkillMgr::UseSkill (605.0/606.1: plain frame + /GS cookie, no _EH_prolog3):
-        // push ebp; mov ebp,esp; sub esp,44h; mov eax,[cookie]; xor eax,ebp; mov [ebp-4],eax;
-        // cmp word [ebp+8],0; ... ; mov [ebp-44h],ecx; mov [ebp-40h],eax; jne; ...
-        auto useSkill = scan("Pleione.dll", "55 8B EC 83 EC ? A1 ? ? ? ? 33 C5 89 45 ? 66 83 7D ? 00 8B 45 10 89 4D ? 89 45 ? 75 ? 32 C0 E9 ? ? ? ? 8B 0D ? ? ? ? 8B 81 ? ? ? ? 56 FF B1 ? ? ? ? 50 E8");
+        // CUISkillMgr::UseSkill: 700.2 0x1805A9CA8 (functions\1805a9ca8_FUN_1805a9ca8.c, 467 bytes, 11
+        // callers). x64: saves r15/r14/r12/rsi/rdi/rbp/rbx, sub rsp,70h, /GS cookie, test dx,dx / je,
+        // r14 = r9 (meta), esi = r8d (a2), edi = edx (skill), then
+        //   mov rcx, [Pleione+0xD300B0] / mov rdx, [rcx+120h] (your id) / call the object lookup.
+        auto useSkill = scan("Pleione.dll", "41 57 41 56 41 54 56 57 55 53 48 83 EC 70 48 8B 05 ? ? ? ? "
+            "48 31 E0 48 89 44 24 68 66 85 D2 0F 84 ? ? ? ? 4D 89 CE 44 89 C6 89 D7 48 8B 0D ? ? ? ? 48 8B 91 20 01 00 00 E8");
 
-        // CCharacter::CommandProcessSkill: push 10h; mov eax, <handler>; call _EH_prolog3; mov edi, ecx;
-        // mov eax, [edi]; and [ebp-4], 0; call [eax+208h] (606.1: 1E0h); test al, al; jz ...
+        // CCharacter::CommandProcessSkill: 700.2 0x180201CE8 (functions\180201ce8_FUN_180201ce8.c, 203
+        // bytes, 4 callers). 606.1 was an EH prolog + call [eax+208h]; 700.2 is a frame-pointer
+        // prologue + call [rax+3C0h] (its skill manager is at CCharacter+0B8h).
         auto processSkill = scan("Pleione.dll",
-            "6A ? B8 ? ? ? ? E8 ? ? ? ? 8B F9 8B 07 83 65 ? 00 FF 90 ? ? 00 00 84 C0 0F 84 ? ? ? ?");
+            "55 56 57 48 83 EC 60 48 8D 6C 24 60 48 C7 45 F8 FE FF FF FF 48 89 55 F0 48 89 CE 48 8B 01 FF 90 C0 03 00 00 84 C0 0F 84");
 
         if (processSkill) {
             g_commandProcessSkill = (CommandProcessSkillFn)*processSkill;
         }
 
-        auto messages = g_ctor && g_ctorOp && g_writeU16 && g_writeU64 && g_copy && g_dtor && g_send && g_instance;
+        auto messages = g_ctor && g_ctorOp && g_writeU16 && g_writeU64 && g_dtor && g_send && g_instance;
         auto skillData = g_skillDescMgr && g_findSkillDesc && g_targetPreference && g_skillType &&
             g_useType && g_waitLock && g_processLock && g_isHidden && g_stringContent;
 
@@ -786,8 +802,9 @@ namespace kanan {
             return;
         }
 
-        // UseSkill +3Bh (605.0: was +34h; 606.1: unchanged): call <find object> (E8 rel32), right after pushing your character's id.
-        auto findCall = *useSkill + 0x3B;
+        // UseSkill +3Ch (606.1: +3Bh): call <find object> (E8 rel32) right after loading your id.
+        // 700.2: the call at 0x1805A9CE4 targets 0x18002DE52.
+        auto findCall = *useSkill + 0x3C;
 
         if (*(uint8_t*)findCall != 0xE8) {
             log("[SkillHotkey] UseSkill doesn't look as expected");
@@ -808,21 +825,16 @@ namespace kanan {
 
         // Skills that aren't used by attacking (Flame Burst) need the skill query; without it they're
         // sent as attacks, which don't use them.
-        g_ctorEmpty = (CtorEmptyFn)GetProcAddress(mint, "??0CMessage@mint@@QAE@XZ");  // (mint was found above)
+        g_ctorEmpty = (CtorEmptyFn)GetProcAddress(mint, "??0CMessage@mint@@QEAA@XZ");  // 0x180069848 (mint was found above)
 
-        // ISkillMgr::QueryMessage(u16 skill, CMessage&) (its name isn't exported in MabiPro's
-        // Standard.dll): push ebp; mov ebp, esp; sub esp, 0Ch; push esi; mov esi, ecx; lea ecx, [ebp-0Ch];
-        // call SSkillContext::SSkillContext; ... call [eax+0C0h] (606.1: 0B4h; the skill's handler); ... call [edx+2Ch]
-        // (the handler's QueryMessage)
-        auto queryMessage = scan("Standard.dll", "55 8B EC 83 EC ? 56 8B F1 8D 4D ? E8 ? ? ? ? 8B 06 8D 4D ? 51 "
-            "FF 75 08 8B CE FF 90 ? 00 00 00 5E 85 C0 74 ? FF 75 0C 8B 10 8D 4D ? 51 8B C8 FF 52 2C");
-
-        if (queryMessage) {
-            g_queryMessage = (QueryMessageFn)*queryMessage;
-        }
+        // ISkillMgr::QueryMessage(u16 skill, CMessage&): exported in 700.2
+        // (?QueryMessage@ISkillMgr@core@@QEBA_NGAEAVCMessage@mint@@@Z, 0x1801AFF68; it wasn't exported
+        // in 606.1 and was found by pattern there).
+        g_queryMessage = standard != nullptr ? (QueryMessageFn)GetProcAddress(standard,
+            "?QueryMessage@ISkillMgr@core@@QEBA_NGAEAVCMessage@mint@@@Z") : nullptr;
 
         g_skillUsable = standard != nullptr ? (SkillUsableFn)GetProcAddress(standard,
-            "?GetSkillUsable@ISkillMgr@core@@QAE?AW4ESkillProcessType@2@G_KPAM_N@Z") : nullptr;
+            "?GetSkillUsable@ISkillMgr@core@@QEAA?AW4ESkillProcessType@2@G_KPEAM_N@Z") : nullptr;   // 0x1801042E2
 
         if (g_skillUsable == nullptr) {
             log("[SkillHotkey] The skill range check wasn't found: skills like Frozen Blast won't walk into range");

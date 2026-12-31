@@ -45,7 +45,6 @@ namespace kanan {
         bool m_enabled;
         bool m_isAvailable;
         std::array<Alarm, 10> m_alarms;
-        Patch m_patch;
 
         void apply();
         void show(const Alarm& alarm, unsigned long hour, unsigned long minute);

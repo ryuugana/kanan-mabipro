@@ -1,12 +1,15 @@
 #include <algorithm>
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <cwchar>
 #include <cwctype>
+#include <memory>
 #include <string>
 
 #include <imgui.h>
 
+#include <FunctionHook.hpp>
 #include <Scan.hpp>
 #include <String.hpp>
 
@@ -16,17 +19,19 @@
 using namespace std;
 
 namespace kanan {
-    // core (Standard.dll)
-    using GetGlobalTimeFn = uint64_t(__cdecl*)();
-    using GlobalTimeToGameTimeFn = void(__cdecl*)(uint64_t time, unsigned long* day, unsigned long* hour, unsigned long* minute);
-    using ShowCaptionFn = void(__cdecl*)(uint64_t id, const void* text, int style, unsigned long time1, unsigned long time2, unsigned long color, uint64_t unknown);
-    using LocalizerInstanceFn = void*(__cdecl*)();
-    using GetLocalTextFn = void*(__thiscall*)(void* localizer, void* formatter, const void* key);
+    // core (Standard.dll). 700.2 is x64: the plain x64 convention everywhere; a class returned
+    // by value (GetLocalText's CFormatter, CFormatter::operator CStringT) is built in a hidden
+    // buffer passed as the FIRST argument (rcx), then `this` (rdx), then the explicit args.
+    using GetGlobalTimeFn = uint64_t(*)();
+    using GlobalTimeToGameTimeFn = void(*)(uint64_t time, unsigned long* day, unsigned long* hour, unsigned long* minute);
+    using ShowCaptionFn = void(*)(uint64_t id, const void* text, int style, unsigned long time1, unsigned long time2, unsigned long color, uint64_t unknown);
+    using LocalizerInstanceFn = void* (*)();
+    using GetLocalTextFn = void*(*)(void* outFormatter, void* localizer, const void* key);
     // esl (ESL.dll)
-    using StringCtorFn = void*(__thiscall*)(void* str, const wchar_t* text);
-    using StringDtorFn = void(__thiscall*)(void* str);
-    using FormatterToStringFn = void*(__thiscall*)(void* formatter, void* str);
-    using FormatterDtorFn = void(__thiscall*)(void* formatter);
+    using StringCtorFn = void*(*)(void* str, const wchar_t* text);
+    using StringDtorFn = void*(*)(void* str);
+    using FormatterToStringFn = void*(*)(void* outString, void* formatter);
+    using FormatterDtorFn = void*(*)(void* formatter);
 
     static GetGlobalTimeFn g_getGlobalTime{ nullptr };
     static GlobalTimeToGameTimeFn g_globalTimeToGameTime{ nullptr };
@@ -40,10 +45,36 @@ namespace kanan {
 
     static TimeAlarm* g_timeAlarm{ nullptr };
 
-    // The code the hook replaces: push <contents id> / call core::IServiceMgr::IsUsableContents.
-    static uint32_t g_contentsId{ 0 };
-    static uintptr_t g_isUsableContents{ 0 };
-    static uintptr_t g_alarmReturn{ 0 };
+    static std::unique_ptr<FunctionHook> g_updateHook{};
+
+    // The game's update (700.2 Pleione.dll 0x1801BFBE4, functions\1801bfbe4_FUN_1801bfbe4.c,
+    // 1534 bytes, 3 callers): the periodic check that asks core::IServiceMgr::IsUsableContents
+    // for contents 14h ("Nao support") and then falls back to IsUsingChristmasEventNaosRespawn /
+    // CFeatureMatrix::IsEnable(2Bh). The x86 build patched a jump over the two instructions of
+    // that check (push 14h / call [IsUsableContents]) into a naked stub that ran the alarm first.
+    // In 700.2 the check is
+    //   48 8B 8E D8 01 00 00   mov  rcx, [rsi+1D8h]       (IServiceMgr*; 606.1: [esi+120h])
+    //   BA 14 00 00 00         mov  edx, 14h
+    //   FF 15 xx xx xx xx      call qword [rip+...]       (IAT slot 0x180860958, IsUsableContents)
+    //   84 C0                  test al, al
+    //   75 11                  jne  ...
+    // (0x1801BFD41..0x1801BFD55). The hook is taken on the function itself instead: the alarm
+    // callback runs once per call of the update, exactly where the old stub ran it, and no
+    // inline asm or mid-function trampoline is needed.
+    static constexpr auto updatePattern =
+        "55 41 57 41 56 41 54 56 57 53 48 83 EC 60 48 8D 6C 24 60 48 C7 45 F8 FE FF FF FF 44 89 C3 89 D7";
+
+    using UpdateFn = void(*)(void* self, uint32_t a2, uint32_t a3);
+
+    static void hookedUpdate(void* self, uint32_t a2, uint32_t a3) {
+        if (g_timeAlarm != nullptr) {
+            g_timeAlarm->onGameUpdate();
+        }
+
+        auto orig = (UpdateFn)g_updateHook->getOriginal();
+
+        orig(self, a2, a3);
+    }
 
     // The arguments the game gives stdapi_ShowCaption for the Nao message it shows here.
     static const uint64_t CAPTION_ID = 0x3000000000000000ull;
@@ -59,25 +90,6 @@ namespace kanan {
         "7: Center of the screen + system chat message\0"
         "8: Scrolling message (green, second style)\0"
         "9: Center of the screen, blinking 5 times\0";
-
-    static void __cdecl onAlarmUpdate() {
-        if (g_timeAlarm != nullptr) {
-            g_timeAlarm->onGameUpdate();
-        }
-    }
-
-    static __declspec(naked) void hookGameUpdate() {
-        __asm {
-            pushad
-            pushfd
-            call    onAlarmUpdate
-            popfd
-            popad
-            push    g_contentsId
-            call    g_isUsableContents
-            jmp     g_alarmReturn
-        }
-    }
 
     // AstralWorld's alarm window: from four game minutes before the set time up to the set time, with
     // the same comparisons (including their quirks around midnight).
@@ -161,8 +173,7 @@ namespace kanan {
     TimeAlarm::TimeAlarm()
         : m_enabled{ false },
         m_isAvailable{ false },
-        m_alarms{},
-        m_patch{}
+        m_alarms{}
     {
         log("[TimeAlarm] Entering constructor...");
 
@@ -179,29 +190,29 @@ namespace kanan {
             return;
         }
 
-        g_getGlobalTime = (GetGlobalTimeFn)GetProcAddress(standard, "?stdapi_GetGlobalTime@core@@YA_KXZ");
-        g_globalTimeToGameTime = (GlobalTimeToGameTimeFn)GetProcAddress(standard, "?stdapi_GlobalTimeToGameTime@core@@YAX_KAAK11@Z");
-        g_showCaption = (ShowCaptionFn)GetProcAddress(standard, "?stdapi_ShowCaption@core@@YAX_KABV?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@W4EMessageCaptionType@@KKK0@Z");
-        g_localizerInstance = (LocalizerInstanceFn)GetProcAddress(standard, "?Instance@CLocalizer@core@@SAAAV12@XZ");
-        g_getLocalText = (GetLocalTextFn)GetProcAddress(standard, "?GetLocalText@CLocalizer@core@@QBE?AVCFormatter@esl@@ABV?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@4@@Z");
-        g_stringCtor = (StringCtorFn)GetProcAddress(esl, "??0?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@QAE@PB_W@Z");
-        g_stringDtor = (StringDtorFn)GetProcAddress(esl, "??1?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@QAE@XZ");
-        g_formatterToString = (FormatterToStringFn)GetProcAddress(esl, "??BCFormatter@esl@@QBE?AV?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@1@XZ");
-        g_formatterDtor = (FormatterDtorFn)GetProcAddress(esl, "??1CFormatter@esl@@QAE@XZ");
-        auto isUsableContents = (uintptr_t)GetProcAddress(standard, "?IsUsableContents@IServiceMgr@core@@QBE_NW4EServiceContents@2@@Z");
+        // x64 manglings of the 700.2 exports (the old x86 literals no longer resolve:
+        // QAE -> QEAA, PAV/PBV/ABV -> PEAV/PEBV/AEBV, _KAAK11 -> _KAEAK11, ...).
+        g_getGlobalTime = (GetGlobalTimeFn)GetProcAddress(standard, "?stdapi_GetGlobalTime@core@@YA_KXZ");                        // 0x18020E49D
+        g_globalTimeToGameTime = (GlobalTimeToGameTimeFn)GetProcAddress(standard, "?stdapi_GlobalTimeToGameTime@core@@YAX_KAEAK11@Z"); // 0x18020FE5C
+        g_showCaption = (ShowCaptionFn)GetProcAddress(standard, "?stdapi_ShowCaption@core@@YAX_KAEBV?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@W4EMessageCaptionType@@KKK0@Z"); // 0x18020CCA4
+        g_localizerInstance = (LocalizerInstanceFn)GetProcAddress(standard, "?Instance@CLocalizer@core@@SAAEAV12@XZ");             // 0x180076CE0
+        g_getLocalText = (GetLocalTextFn)GetProcAddress(standard, "?GetLocalText@CLocalizer@core@@QEBA?AVCFormatter@esl@@AEBV?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@4@@Z"); // 0x180076BC6
+        g_stringCtor = (StringCtorFn)GetProcAddress(esl, "??0?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@QEAA@PEB_W@Z");     // 0x180001C4A
+        g_stringDtor = (StringDtorFn)GetProcAddress(esl, "??1?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@QEAA@XZ");       // 0x180001C9C
+        g_formatterToString = (FormatterToStringFn)GetProcAddress(esl, "??BCFormatter@esl@@QEBA?AV?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@1@XZ"); // 0x18001E3A4
+        g_formatterDtor = (FormatterDtorFn)GetProcAddress(esl, "??1CFormatter@esl@@QEAA@XZ");                                      // 0x18001F3E4
 
         if (g_getGlobalTime == nullptr || g_globalTimeToGameTime == nullptr || g_showCaption == nullptr ||
             g_localizerInstance == nullptr || g_getLocalText == nullptr || g_stringCtor == nullptr ||
-            g_stringDtor == nullptr || g_formatterToString == nullptr || g_formatterDtor == nullptr || isUsableContents == 0) {
+            g_stringDtor == nullptr || g_formatterToString == nullptr || g_formatterDtor == nullptr) {
             log("[TimeAlarm] Failed to find the game functions.");
             log("[TimeAlarm] Leaving constructor.");
             return;
         }
 
-        // The Nao support check in the game's update, where AstralWorld hooked in:
-        //   mov ecx, [esi+120h] / push 14h / call [IServiceMgr::IsUsableContents] /
-        //   mov edi, [<const>] / test al, al / jne   (605.0: was mov edi, 1388h)
-        auto address = scan("Pleione.dll", "8B 8E ? ? 00 00 6A 14 FF 15 ? ? ? ? 8B 3D ? ? ? ? 84 C0 75");
+        // Where the alarm is driven from: the game update that runs the Nao support check (see the
+        // note by updatePattern). 700.2: 0x1801BFBE4 (functions\1801bfbe4_FUN_1801bfbe4.c).
+        auto address = scan("Pleione.dll", updatePattern);
 
         if (!address) {
             log("[TimeAlarm] Failed to find the game update.");
@@ -209,27 +220,11 @@ namespace kanan {
             return;
         }
 
-        auto site = *address + 6;
-        auto call = site + 2;
-
-        if (*(uint16_t*)call != 0x15FF || **(uintptr_t**)(call + 2) != isUsableContents) {
-            log("[TimeAlarm] Unexpected code at %p, not patching.", site);
-            log("[TimeAlarm] Leaving constructor.");
-            return;
-        }
-
-        g_contentsId = *(uint8_t*)(site + 1);
-        g_isUsableContents = isUsableContents;
-        g_alarmReturn = site + 8;
-
-        auto rel = (uintptr_t)&hookGameUpdate - (site + 5);
-
-        m_patch.address = site;
-        m_patch.bytes = { 0xE9, (int16_t)(rel & 0xFF), (int16_t)((rel >> 8) & 0xFF), (int16_t)((rel >> 16) & 0xFF), (int16_t)((rel >> 24) & 0xFF), 0x90, 0x90, 0x90 };
-        m_isAvailable = true;
+        g_updateHook = std::make_unique<FunctionHook>(*address, (uintptr_t)&hookedUpdate);
+        m_isAvailable = g_updateHook->isValid();
         g_timeAlarm = this;
 
-        log("[TimeAlarm] Found the game update at %p", site);
+        log("[TimeAlarm] %s the game update at %p", m_isAvailable ? "Hooked" : "Failed to hook", (void*)*address);
         log("[TimeAlarm] Leaving constructor.");
     }
 
@@ -285,8 +280,9 @@ namespace kanan {
         alignas(16) uint8_t formatter[64]{};
 
         g_stringCtor(key, message);
-        g_getLocalText(g_localizerInstance(), formatter, key);
-        g_formatterToString(formatter, caption);
+        // x64: the returned CFormatter / CStringT is built in the hidden buffer passed first (rcx).
+        g_getLocalText(formatter, g_localizerInstance(), key);
+        g_formatterToString(caption, formatter);
         g_showCaption(CAPTION_ID, caption, alarm.style, CAPTION_TIME, CAPTION_TIME, 0xFFFFFFFF, 0);
         g_stringDtor(caption);
         g_formatterDtor(formatter);
@@ -300,12 +296,8 @@ namespace kanan {
 
         log("[TimeAlarm] Toggling %s", m_enabled ? "on" : "off");
 
-        if (m_enabled) {
-            patch(m_patch);
-        }
-        else {
-            undoPatch(m_patch);
-
+        // The hook stays installed; onGameUpdate() does nothing while the mod is off.
+        if (!m_enabled) {
             for (auto& alarm : m_alarms) {
                 alarm.hasRung = false;
             }

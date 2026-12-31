@@ -1,3 +1,7 @@
+#include <cstdint>
+
+#include <Windows.h>
+
 #include <imgui.h>
 
 #include <Scan.hpp>
@@ -8,40 +12,76 @@
 using namespace std;
 
 namespace kanan {
+    static DontMoveToSquadChat* g_mod{ nullptr };
+
+    // 700.2 (x64) chat window channel setter, Pleione.dll FUN_180456990 (0x180456990, 434 bytes):
+    //   PLI_WindowMainChat::SetChatChannel(this /*rcx*/, channel /*edx*/)
+    // Prologue + `mov edi,edx; mov rsi,rcx; cmp [rcx+0x1A4],edx; sete bl` - the channel is stored
+    // at [this+0x1A4] (old x86 official store offset +0x110), and the channel tabs live at
+    // [this+0x1C0 + channel*8]. 1-of-1 in 700.2 Pleione.dll.
+    //
+    // The old x86 mod overwrote the store site in client.exe with a hand-written jmp to injected
+    // x86 code (`cmp edi,8; jne; xor edi,edi; mov [ebx+110],edi; jmp back`). In x64 the store sits
+    // inside a frame-pointer prologue, so the whole function is detoured instead and the channel
+    // argument is rewritten before the original runs.
+    constexpr auto g_setChannelPattern =
+        "55 41 56 56 57 53 48 83 EC 40 48 8D 6C 24 40 48 C7 45 F8 FE FF FF FF "
+        "89 D7 48 89 CE 39 91 A4 01 00 00 0F 94 C3";
+
     DontMoveToSquadChat::DontMoveToSquadChat()
-        : PatchMod{ "Don't Move To Squad Chat", "Goes to All chat instead of Squad chat." },
-        m_isEnabled{ false },
-        m_patch{},
-        m_originalByte{}
+        : m_isEnabled{ false },
+        m_hook{}
     {
-        auto address = scan("client.exe", "89 BB 10 01 00 00 FF 90");
+        g_mod = this;
+
+        auto address = scan("Pleione.dll", g_setChannelPattern);
 
         if (address) {
-            log("Got DontMoveToSquadChat %p", *address);
+            m_hook = make_unique<FunctionHook>(*address, (uintptr_t)&DontMoveToSquadChat::setChatChannel);
 
-            code = vector<uint8_t>{
-                0x83, 0xFF, 0x08,						//cmp edi,08
-                0x0F, 0x85, 0x02, 0x00, 0x00, 0x00,		//jne nochange
-                0x31, 0xFF,								//xor edi,edi
-                                                        //nochange:
-                0x89, 0xBB, 0x10, 0x01, 0x00, 0x00,		//mov [ebx+00000110],edi
-                0xE9, 0x00, 0x00, 0x00, 0x00            //jmp back to code
-            };
-
-            m_patch.address = *address;
+            log("[DontMoveToSquadChat] %s the chat channel setter %p", m_hook->isValid() ? "Hooked" : "Failed to hook", (void*)*address);
         }
         else {
-            log("Failed to find DontMoveToSquadChat address.");
+            log("[DontMoveToSquadChat] Failed to find the chat channel setter.");
         }
     }
 
-    void DontMoveToSquadChat::onPatchUI() {
-        if (m_patch.address == 0) {
+    DontMoveToSquadChat::~DontMoveToSquadChat() {
+        if (m_hook != nullptr) {
+            m_hook->remove();
+        }
+
+        g_mod = nullptr;
+    }
+
+    void __fastcall DontMoveToSquadChat::setChatChannel(void* chatWindow, uint32_t channel) {
+        auto original = (decltype(setChatChannel)*)g_mod->m_hook->getOriginal();
+
+        // TODO(x64): MabiPro 700.2 only has channels 0..6 (Default, Party, Whisper, Guild, Trade,
+        // System, ...; the EChatChannel name table in FUN_1804ba2ac stops at 6 and FUN_180456990
+        // drops anything >= 7), so "squad" (channel 8 in the official client) never reaches this
+        // setter and the old rule below can never fire. The port keeps the old behaviour (8 -> 0);
+        // if the wanted behaviour is "party/auto-switch never moves my chat tab", change this to
+        // force channel = 0 unconditionally while enabled.
+        if (g_mod != nullptr && g_mod->m_isEnabled && channel == 8) {
+            channel = 0;
+        }
+
+        original(chatWindow, channel);
+    }
+
+    void DontMoveToSquadChat::onUI() {
+        if (m_hook == nullptr || !m_hook->isValid()) {
             return;
         }
 
-        if (ImGui::Checkbox("Don't Move To Squad Chat", &m_isEnabled)) {
-            apply();
+        if (ImGui::TreeNode("Don't Move To Squad Chat")) {
+            ImGui::TextWrapped("Goes to All chat instead of Squad chat.");
+            ImGui::Spacing();
+            ImGui::Checkbox("Enabled##DontMoveToSquadChat", &m_isEnabled);
+            ImGui::TextDisabled("MabiPro 700.2 has no Squad channel, so this has nothing to replace yet.");
+
+            ImGui::TreePop();
         }
     }
 
@@ -51,54 +91,5 @@ namespace kanan {
 
     void DontMoveToSquadChat::onConfigSave(Config& cfg) {
         cfg.set<bool>("DontMoveToSquadChat.Enabled", m_isEnabled);
-    }
-
-    void DontMoveToSquadChat::apply() {
-        if (m_patch.address == 0) {
-            return;
-        }
-
-        if (m_isEnabled) {
-            log("Applying DontMoveToSquadChat...");
-
-            code_address = VirtualAlloc(nullptr, 0x1000, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE);
-
-            if (code_address == NULL) {
-                log("Failed to allocate memory for DontMoveToSquadChat.");
-                return;
-            }
-            else {
-                log("Successfully allocated memory for DontMoveToSquadChat %p", (uintptr_t)code_address);
-            }
-
-            memcpy(code_address, code.data(), code.size());
-
-            //because we are using a relative jmp we can calculate the offset to get the bytes
-            uintptr_t jmpToBytes = (uintptr_t)code_address - (m_patch.address + 5);
-
-            //convert the address holding the bytes into a byte array
-            unsigned char jmpToArray[sizeof(void*)];
-            memcpy(jmpToArray, &jmpToBytes, sizeof(void*));
-
-            m_patch.bytes = { 0xE9, jmpToArray[0], jmpToArray[1], jmpToArray[2], jmpToArray[3], 0x90 };
-
-            //now we calculate the jmp back
-            uintptr_t jmpFromBytes = m_patch.address - ((uintptr_t)code_address + (code.size() - m_patch.bytes.size()));
-
-            unsigned char jmpFromArray[sizeof(void*)];
-            memcpy(jmpFromArray, &jmpFromBytes, sizeof(void*));
-
-            auto jmpBack = vector<uint8_t>{ 0xE9, jmpFromArray[0], jmpFromArray[1], jmpFromArray[2], jmpFromArray[3] };
-            uintptr_t jmpBackAddress = (uintptr_t)code_address + (code.size() - jmpBack.size());
-            memcpy((void *)jmpBackAddress, jmpBack.data(), jmpBack.size());
-
-            patch(m_patch);
-        }
-        else {
-            log("Disabling DontMoveToSquadChat...");
-
-            undoPatch(m_patch);
-            VirtualFree(code_address, 0, MEM_RELEASE);
-        }
     }
 }

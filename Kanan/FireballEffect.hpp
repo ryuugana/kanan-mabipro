@@ -62,7 +62,8 @@ namespace kanan {
         // Internal hook trampolines (called from static hook callbacks).
         bool handleAddEffect(void* ep, const void* emitterName, const void* instanceName, uint32_t* outIdx, bool flag);
         void handlePlay(void* ep, uint32_t idx, uint32_t time, bool restart, bool flag);
-        uint8_t handleFireballTick(void* controller, int param1);
+        // 700.2 (x64): void FireballTick(controller in rcx, owner context in rdx).
+        void handleFireballTick(void* controller, void* owner);
 
     private:
         struct TimedFlag {

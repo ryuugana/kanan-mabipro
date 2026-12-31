@@ -39,8 +39,9 @@ namespace kanan {
         static void menuBuildCallback(void* list);
         static bool dispatchCallback(void* popup, uint32_t id);
 
-        // Pleione hook (__thiscall in the game; hooked as __fastcall with a dummy edx).
-        static void __fastcall clickMove(void* self, void* edx, float x, float z, int mode, int flag);
+        // Pleione cursor click handler (x64 __fastcall: self RCX, x XMM1, z XMM2, mode R9D, flag
+        // on the stack). No dummy edx in x64.
+        static void __fastcall clickMove(void* self, float x, float z, int mode, int flag);
 
         // Runs once per character per frame, on the game thread (CharacterHook).
         void onCharacterUpdate(uintptr_t character);

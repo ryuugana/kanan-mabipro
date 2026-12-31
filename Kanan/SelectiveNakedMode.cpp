@@ -14,22 +14,21 @@ using namespace std;
 
 namespace kanan {
 
-    static uintptr_t g_trampolineAddr{ 0 };
-    static uintptr_t g_clothingTrampolineAddr{ 0 };
-
     namespace {
         // Pleione pocket rendering & refresh functions (found by AOB so client rebuilds don't break them).
-        // 605.0: EH frame 60h, ecx spilled to [ebp-10h] instead of ebx, pocket record is [eax+ecx].
+        // 700.2 x64: FUN_1802181c8 (body render), FUN_180211c9e (clothing render),
+        // FUN_180213348 (clear pocket), FUN_180218c76 (rebuild pockets). Each pattern hits its
+        // function once in Test\Pleione.dll (700.2).
         constexpr const char* kBodyRenderPattern =
-            "6A ? B8 ? ? ? ? E8 ? ? ? ? 89 4D ? 8B 45 08 FF 75 08 6B C0 2C 33 DB 89 5D ? 8D 3C 08 E8";
+            "55 41 57 41 56 41 54 56 57 53 48 83 EC 40 48 8D 6C 24 40 48 C7 45 F8 FE FF FF FF 4C 89 CE 44 88 C3 41 89 D4 49 89 CF E8 ? ? ? ? 41 83 FC 0D";
         constexpr const char* kClothingRenderPattern =
-            "6A ? B8 ? ? ? ? E8 ? ? ? ? 8B D9 89 5D ? 83 65 ? 00 FF 75 08 C7 45 ? 01 00 00 00";
+            "55 41 57 41 56 56 57 53 48 83 EC 68 48 8D 6C 24 60 48 C7 45 00 FE FF FF FF 4C 89 4D E0 4C 89 C3 89 D6 48 89 CF E8 ? ? ? ? 84 C0 75 12";
         // "this pocket is now empty": detaches the pocket's part and clears its built flag.
         constexpr const char* kClearPocketPattern =
-            "55 8B EC 51 53 56 57 8B D9 E8 ? ? ? ? 8B F0 85 F6 0F 84 ? ? ? ? 8B 7D ? 83 FF 07";
+            "41 57 41 56 56 57 55 53 48 83 EC 48 89 D7 48 89 CE 48 8B 05 ? ? ? ? 48 31 E0 48 89 44 24 40 E8 ? ? ? ? 48 85 C0 0F 84 ? ? ? ?";
         // Rebuilds pockets 0x0-0x10 from the equipment info the client already has.
         constexpr const char* kRebuildPocketsPattern =
-            "6A ? B8 ? ? ? ? E8 ? ? ? ? 8B D9 8B 35 ? ? ? ? 33 FF 51 8B CC 89 65 ? FF D6 83 65 ? 00 51 8B CC 89 65 ? FF D6";
+            "55 41 57 41 56 56 57 53 48 83 EC 48 48 8D 6C 24 40 48 C7 45 00 FE FF FF FF 48 89 CE 31 FF 4C 8B 3D ? ? ? ? 48 8D 5D F8 4C 8D 75 F0 48 89 D9 41 FF D7";
 
         uintptr_t g_bodyRenderAddr{ 0 };
         uintptr_t g_clothingRenderAddr{ 0 };
@@ -47,11 +46,10 @@ namespace kanan {
         }
 
         // pleione::CCharacter::equipment - the appearance object the pocket functions
-        // take as `this`. CCharacter.hpp labels this 0x19c, but the header's padding
-        // actually puts the member at 0x1a0, and the client code uses 0x19c (see
-        // FUN_63928664, which passes [this+0x19c] to FUN_638e5f70), so spell the
-        // offset out rather than going through the header.
-        constexpr uintptr_t kAppearanceOffset = 0x19C;
+        // take as `this`. 700.2 x64: CCharacter+0x2D0 (was 0x19C; e.g. `mov rcx,[rsi+0x2d0];
+        // call FUN_180218c76` at 0x1801c8091), so spell the offset out rather than going through
+        // the header.
+        constexpr uintptr_t kAppearanceOffset = 0x2D0;
 
         // Pocket indices, as FUN_638e9b58's switch knows them.
         constexpr int kFirstPocket = 0;
@@ -71,8 +69,12 @@ namespace kanan {
         // clear routine.
         constexpr int kBodyPocket  = 0;
 
-        // pleione::CCharacter's render entry, see FUN_63928664 which reads it as well.
-        constexpr uintptr_t kRenderEntryOffset = 0x198;
+        // pleione::CCharacter's render entry (700.2 x64: +0x2C8, was 0x198).
+        constexpr uintptr_t kRenderEntryOffset = 0x2C8;
+        // renderEntry->owner (+8, was +4) and renderEntry->partManager (+0x10, was +8) - the two
+        // fields the render entry's part manager getter (FUN_180127784) reads before use.
+        constexpr uintptr_t kRenderEntryOwnerOffset = 8;
+        constexpr uintptr_t kRenderEntryPartManagerOffset = 0x10;
 
         // CCharacter::entityID (a pointer to the id), used to keep the refresh away from
         // anything that is not a player character.
@@ -110,61 +112,92 @@ namespace kanan {
             }
         }
 
-        using ClearPocket = void(__thiscall*)(void* appearance, int pocket);
-        using RebuildPockets = void(__thiscall*)(void* appearance);
+        // 700.2 x64 calling conventions (MS x64: rcx, rdx, r8, r9, then stack):
+        //  - body render (FUN_1802181c8): (appearance, pocket, partType, partBuilder, hasCustom, nameCString)
+        //  - clothing render (FUN_180211c9e): (appearance, pocket, partBuilder, nameCString, extraCString)
+        //  - clear pocket (FUN_180213348), rebuild (FUN_180218c76): (appearance[, pocket])
+        using ClearPocket = void(__fastcall*)(void* appearance, int pocket);
+        using RebuildPockets = void(__fastcall*)(void* appearance);
+        using ShowBodyFn = void(__fastcall*)(void* renderEntry, int show);
+        using BodyRenderFn = void(__fastcall*)(void* appearance, unsigned pocket, uint8_t partType, void* partBuilder,
+            uint8_t hasCustom, void* nameCString);
+        using ClothingRenderFn = void(__fastcall*)(void* appearance, unsigned pocket, void* partBuilder,
+            void* nameCString, void* extraCString);
+
+        SelectiveNakedMode* g_mod{ nullptr };
     }
 
-    static __declspec(naked) void hookedPocketRender()
+    // 700.2 x64: the pocket index is the second argument (RDX) and both pocket functions are plain
+    // __fastcall - the old naked stubs read [esp+4] and returned with `ret 0x14` / `ret 0x10`.
+    // Skipping a pocket is just not calling the original.
+    void __fastcall SelectiveNakedMode::hookedPocketRender(void* appearance, unsigned pocket, uint8_t partType,
+        void* partBuilder, uint8_t hasCustom, void* nameCString)
     {
-        __asm
-        {
-            mov     eax, [esp + 4]
-            cmp     eax, 6
-            je      call_original
-            cmp     eax, 7
-            je      call_original
-            ret 0x14
+        auto self = g_mod;
 
-        call_original:
-            mov     eax, g_trampolineAddr
-            jmp     eax
+        if (self == nullptr || self->m_bodyHook == nullptr) {
+            return;
         }
+
+        if (pocket != kFacePocket && pocket != kHairPocket) {
+            return;
+        }
+
+        auto original = (BodyRenderFn)self->m_bodyHook->getOriginal();
+        original(appearance, pocket, partType, partBuilder, hasCustom, nameCString);
     }
 
-    static __declspec(naked) void hookedClothingRender()
+    void __fastcall SelectiveNakedMode::hookedClothingRender(void* appearance, unsigned pocket, void* partBuilder,
+        void* nameCString, void* extraCString)
     {
-        __asm
-        {
-            mov     eax, [esp + 4]
-            cmp     eax, 6
-            je      call_original
-            cmp     eax, 7
-            je      call_original
-            ret 0x10
+        auto self = g_mod;
 
-        call_original:
-            mov     eax, g_clothingTrampolineAddr
-            jmp     eax
+        if (self == nullptr || self->m_clothingHook == nullptr) {
+            return;
         }
+
+        if (pocket != kFacePocket && pocket != kHairPocket) {
+            return;
+        }
+
+        auto original = (ClothingRenderFn)self->m_clothingHook->getOriginal();
+        original(appearance, pocket, partBuilder, nameCString, extraCString);
     }
 
     SelectiveNakedMode::SelectiveNakedMode()
         : PatchMod{ "Naked Mode",
             "Keeps Face and Hair and removes all clothing.\nMay cause some entities to appear white when toggling, this can be fixed by changing maps." }
-        , m_hookPatch{}
-        , m_clothingHookPatch{}
+        , m_bodyHook{}
+        , m_clothingHook{}
         , m_hooked{ false }
         , m_refreshMutex{}
         , m_refresh{ Refresh::None }
         , m_refreshStart{}
         , m_refreshed{}
     {
+        g_mod = this;
+
         // The refresh below needs a character pointer that is known to be valid, which
         // is exactly what this hook gives every frame. Without it, enabling the mod
         // needs a map change to take effect.
         if (!addCharacterUpdateCallback([this](uintptr_t character) { onCharacterUpdate(character); })) {
             log("[SelectiveNakedMode] Failed to hook the character update - toggling will need a map change");
         }
+    }
+
+    SelectiveNakedMode::~SelectiveNakedMode()
+    {
+        if (m_bodyHook != nullptr) {
+            m_bodyHook->remove();
+            m_bodyHook.reset();
+        }
+
+        if (m_clothingHook != nullptr) {
+            m_clothingHook->remove();
+            m_clothingHook.reset();
+        }
+
+        g_mod = nullptr;
     }
 
     void SelectiveNakedMode::installHook()
@@ -187,79 +220,26 @@ namespace kanan {
             return;
         }
 
-        const size_t trampolineSize = 32;
+        // The pocket hooks are plain MinHook detours now: skipping a pocket is just not calling
+        // the original (the old x86 code built its own trampolines and returned with `ret imm`).
+        m_bodyHook = std::make_unique<FunctionHook>(bodyRenderAddr, (uintptr_t)&SelectiveNakedMode::hookedPocketRender);
+        m_clothingHook = std::make_unique<FunctionHook>(clothingRenderAddr, (uintptr_t)&SelectiveNakedMode::hookedClothingRender);
 
-        void* trampoline = VirtualAlloc(nullptr, trampolineSize,
-            MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE);
+        if (!m_bodyHook->isValid() || !m_clothingHook->isValid()) {
+            log("[SelectiveNakedMode] Failed to hook the pocket render functions (body %d at %p, clothing %d at %p)",
+                m_bodyHook->isValid() ? 1 : 0, (void*)bodyRenderAddr,
+                m_clothingHook->isValid() ? 1 : 0, (void*)clothingRenderAddr);
 
-        if (!trampoline) {
-            log("[SelectiveNakedMode] Failed to allocate body trampoline memory");
-            return;
-        }
+            if (m_bodyHook != nullptr) {
+                m_bodyHook->remove();
+            }
 
-        uint8_t* t = reinterpret_cast<uint8_t*>(trampoline);
-        memcpy(t, reinterpret_cast<void*>(bodyRenderAddr), 7);
+            if (m_clothingHook != nullptr) {
+                m_clothingHook->remove();
+            }
 
-        intptr_t relJump = (intptr_t)(bodyRenderAddr + 7) - ((intptr_t)trampoline + 12);
-        t[7] = 0xE9;
-        *(int32_t*)(t + 8) = (int32_t)relJump;
-
-        g_trampolineAddr = reinterpret_cast<uintptr_t>(trampoline);
-
-        m_hookPatch.address = bodyRenderAddr;
-        m_hookPatch.bytes = {
-            0xE9,
-            (uint8_t)(((uintptr_t)&hookedPocketRender - (bodyRenderAddr + 5)) & 0xFF),
-            (uint8_t)(((uintptr_t)&hookedPocketRender - (bodyRenderAddr + 5)) >> 8) & 0xFF,
-            (uint8_t)(((uintptr_t)&hookedPocketRender - (bodyRenderAddr + 5)) >> 16) & 0xFF,
-            (uint8_t)(((uintptr_t)&hookedPocketRender - (bodyRenderAddr + 5)) >> 24) & 0xFF,
-            0x90, 0x90
-        };
-
-        if (!patch(m_hookPatch)) {
-            log("[SelectiveNakedMode] patch() FAILED at %p — hook NOT installed", (void*)bodyRenderAddr);
-            VirtualFree(trampoline, 0, MEM_RELEASE);
-            g_trampolineAddr = 0;
-            return;
-        }
-
-        void* clothingTrampoline = VirtualAlloc(nullptr, trampolineSize,
-            MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE);
-
-        if (!clothingTrampoline) {
-            log("[SelectiveNakedMode] Failed to allocate clothing trampoline memory");
-            undoPatch(m_hookPatch);
-            VirtualFree(trampoline, 0, MEM_RELEASE);
-            g_trampolineAddr = 0;
-            return;
-        }
-
-        uint8_t* ct = reinterpret_cast<uint8_t*>(clothingTrampoline);
-        memcpy(ct, reinterpret_cast<void*>(clothingRenderAddr), 7);
-
-        intptr_t clothingRelJump = (intptr_t)(clothingRenderAddr + 7) - ((intptr_t)clothingTrampoline + 12);
-        ct[7] = 0xE9;
-        *(int32_t*)(ct + 8) = (int32_t)clothingRelJump;
-
-        g_clothingTrampolineAddr = reinterpret_cast<uintptr_t>(clothingTrampoline);
-
-        m_clothingHookPatch.address = clothingRenderAddr;
-        m_clothingHookPatch.bytes = {
-            0xE9,
-            (uint8_t)(((uintptr_t)&hookedClothingRender - (clothingRenderAddr + 5)) & 0xFF),
-            (uint8_t)(((uintptr_t)&hookedClothingRender - (clothingRenderAddr + 5)) >> 8) & 0xFF,
-            (uint8_t)(((uintptr_t)&hookedClothingRender - (clothingRenderAddr + 5)) >> 16) & 0xFF,
-            (uint8_t)(((uintptr_t)&hookedClothingRender - (clothingRenderAddr + 5)) >> 24) & 0xFF,
-            0x90, 0x90
-        };
-
-        if (!patch(m_clothingHookPatch)) {
-            log("[SelectiveNakedMode] patch() FAILED at %p — clothing hook NOT installed", (void*)clothingRenderAddr);
-            undoPatch(m_hookPatch);
-            VirtualFree(trampoline, 0, MEM_RELEASE);
-            VirtualFree(clothingTrampoline, 0, MEM_RELEASE);
-            g_trampolineAddr = 0;
-            g_clothingTrampolineAddr = 0;
+            m_bodyHook.reset();
+            m_clothingHook.reset();
             return;
         }
 
@@ -270,17 +250,14 @@ namespace kanan {
     {
         if (!m_hooked) return;
 
-        undoPatch(m_hookPatch);
-        undoPatch(m_clothingHookPatch);
-
-        if (g_trampolineAddr) {
-            VirtualFree(reinterpret_cast<LPVOID>(g_trampolineAddr), 0, MEM_RELEASE);
-            g_trampolineAddr = 0;
+        if (m_bodyHook != nullptr) {
+            m_bodyHook->remove();
+            m_bodyHook.reset();
         }
 
-        if (g_clothingTrampolineAddr) {
-            VirtualFree(reinterpret_cast<LPVOID>(g_clothingTrampolineAddr), 0, MEM_RELEASE);
-            g_clothingTrampolineAddr = 0;
+        if (m_clothingHook != nullptr) {
+            m_clothingHook->remove();
+            m_clothingHook.reset();
         }
 
         m_hooked = false;
@@ -384,15 +361,14 @@ namespace kanan {
             auto renderEntry = *reinterpret_cast<void**>(character + kRenderEntryOffset);
 
             if (renderEntry != nullptr) {
-                // FUN_638f2116 dereferences the render entry's owner (+0x4) and its part
-                // manager (+0x8) without checking them, which is what FUN_638bbf25 does
-                // before every other caller.
-                auto owner = *reinterpret_cast<void**>(reinterpret_cast<uintptr_t>(renderEntry) + 4);
-                auto partManager = *reinterpret_cast<void**>(reinterpret_cast<uintptr_t>(renderEntry) + 8);
+                // The body-show routine dereferences the render entry's owner (+8 in 700.2, was
+                // +4) and its part manager (+0x10 in 700.2, was +8) without checking them.
+                auto owner = *reinterpret_cast<void**>(reinterpret_cast<uintptr_t>(renderEntry) + kRenderEntryOwnerOffset);
+                auto partManager = *reinterpret_cast<void**>(reinterpret_cast<uintptr_t>(renderEntry) + kRenderEntryPartManagerOffset);
 
                 if (owner != nullptr && partManager != nullptr) {
                     auto vtable = *reinterpret_cast<uintptr_t**>(renderEntry);
-                    auto showBody = reinterpret_cast<void(__thiscall*)(void*, char)>(vtable[5]);
+                    auto showBody = reinterpret_cast<ShowBodyFn>(vtable[5]);
 
                     showBody(renderEntry, 1);
                 }

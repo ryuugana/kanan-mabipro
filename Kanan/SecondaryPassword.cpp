@@ -43,44 +43,22 @@ namespace kanan {
 
     bool SecondaryPassword::InitCStrings()
     {
-        // looking for CString allocator
-        auto someToken_addr = scan("client.exe", wstringToHex(L"&#xD;"));
-        if (someToken_addr)
-        {
-            log("[SecondaryPassword] Found address of &#xD; %p", someToken_addr);
-        }
-        else {
-            log("[SecondaryPassword] Failed to get address of address of &#xD;");
-            return false;
-        }
-        auto someXmlFunc_addr = scan("client.exe", "68" + memoryToHex(&*someToken_addr, 4)); // push string
-        if (someXmlFunc_addr)
-        {
-            someXmlFunc_addr = scan(*someXmlFunc_addr, 20, "E8 ? ? ? FF"); // call
-        }
-        if (someXmlFunc_addr)
-        {
-            someXmlFunc_addr = scan(*someXmlFunc_addr + 1, 20, "E8 ? ? ? FF"); // call CString allocator
-        }
-        if (someXmlFunc_addr)
-        {
-            auto cStringAllocator_offset = *reinterpret_cast<intptr_t*>(*someXmlFunc_addr + 1);
-            log("[SecondaryPassword] cStringAllocator_offset %d", cStringAllocator_offset);
-            m_CStringAllocate = reinterpret_cast<CString *(*)(int)>(reinterpret_cast<uintptr_t*>(*someXmlFunc_addr + 5 + cStringAllocator_offset));
-            // todo: add sanity check
-            log("[SecondaryPassword] Found address of CString allocator %p", m_CStringAllocate);
-        }
-        else {
-            log("[SecondaryPassword] Failed to get address of CString allocator");
-            return false;
-        }
-        return true;
+        // TODO(x64): the old code scanned client.exe for L"&#xD;" and chased two `E8` calls to the
+        // client's CString allocator. In 700.2 that wide string lives in ESL.dll (0x180098e8c,
+        // xref 0x1800105aa) and x64 has no `push imm32` string references / that call shape.
+        // Build the password CString with esl::CStringT<wchar_t> (or the game's CString ctor)
+        // instead; until then CStringConstructor cannot allocate.
+        return false;
     }
 
     CString* SecondaryPassword::CStringConstructor(wchar_t* str)
     {
+        if (m_CStringAllocate == nullptr) {
+            return nullptr;
+        }
+
         auto len = wcslen(str);
-        CString* result = m_CStringAllocate(len + 1);
+        CString* result = m_CStringAllocate((int)len + 1);
         if(result)
         {
             wcsncpy_s((wchar_t*)&result->buffer[0], len + 1, str, len + 1);
@@ -98,78 +76,58 @@ namespace kanan {
         m_isSetup = true;
 
         log("[SecondaryPassword] Entering setup...");
-        if (!InitCStrings()) return;
 
-        // Looking for pleione::CVisualKeyboardView constructor
-        auto PLI_WindowVisualKeyboard_7_addr = scan("client.exe", wstringToHex(L"code.interface.PLI_WindowVisualKeyboard.7"));
-        if (PLI_WindowVisualKeyboard_7_addr)
-        {
-            log("[SecondaryPassword] Found code.interface.PLI_WindowVisualKeyboard.7: %p", PLI_WindowVisualKeyboard_7_addr);
-        }
-        else {
-            log("[SecondaryPassword] Failed to get address of \"code.interface.PLI_WindowVisualKeyboard.7\"");
-            return;
-        }
-        auto constructorTmpAddr = scan("client.exe", "68" + memoryToHex(&*PLI_WindowVisualKeyboard_7_addr, 4));
-        if (constructorTmpAddr)
-        {
-            log("[SecondaryPassword] Found pleione::CVisualKeyboardView constructor: %p", constructorTmpAddr);
-        }
-        else {
-            log("[SecondaryPassword] Failed to get address of pleione::CVisualKeyboardView constructor");
-            return;
-        }
-        // Looking for pleione::CVisualKeyboardView vtable
-        auto cVisualKeyboardViewVtableTmp = scan(*constructorTmpAddr - 350, 1000, "C7 03 ? ? ? ? C7");
-        uintptr_t *cVisualKeyboardViewVtable;
-        if (cVisualKeyboardViewVtableTmp)
-        {
-            cVisualKeyboardViewVtable = reinterpret_cast<uint32_t*>(*reinterpret_cast<uint32_t*>(*cVisualKeyboardViewVtableTmp + 2));
-            log("[SecondaryPassword] Found pleione::CVisualKeyboardView vtable: %p", cVisualKeyboardViewVtable);
-        }
-        else {
-            log("[SecondaryPassword] Failed to get address of pleione::CVisualKeyboardView vtable");
-            return;
-        }
+        // 700.2 x64: pleione::CVisualKeyboardView constructor (the mode-7 / secondary password
+        // keyboard) = Pleione.dll FUN_18050f110 (0x18050f110, 493 bytes). It inlines the wide
+        // string L"code.interface.PLI_WindowVisualKeyboard.7" (now at 0x180910904 in Pleione.dll;
+        // client.exe has neither of the old strings any more) and writes its vtable with
+        // `lea rax,[rip+disp]; mov [rsi],rax` at ctor+0x25 (0x18050f135).
+        constexpr auto visualKeyboardCtorPattern = "55 56 48 81 EC 98 00 00 00 48 8D AC 24 80 00 00 00 0F 29 75 00";
+        constexpr uintptr_t vtableLeaOffset = 0x25;
 
-        // RIP: 'type cast': cannot convert from 'void (__thiscall kanan::CWindow::* )(int *)' to 'void *'
-        // log("[SecondaryPassword] pleione::CVisualKeyboardView::OnPostCreate addr: %p", (void*)(tempViewPtr->OnPostCreate));
-        log("[SecondaryPassword] pleione::CVisualKeyboardView::OnPostCreate addr: %p", cVisualKeyboardViewVtable[90]);
-        m_setCVisualKeyboardViewOnPostCreateHook = make_unique<FunctionHook>(cVisualKeyboardViewVtable[90], (uintptr_t)&SecondaryPassword::hookedCVisualKeyboardViewOnPostCreate);
-        // todo: sanity check
+        auto ctor = scan("Pleione.dll", visualKeyboardCtorPattern);
+        if (!ctor)
+        {
+            log("[SecondaryPassword] Failed to get pleione::CVisualKeyboardView constructor");
+            return;
+        }
+        log("[SecondaryPassword] Found pleione::CVisualKeyboardView constructor: %p", (void*)*ctor);
+
+        uintptr_t cVisualKeyboardViewVtable = 0;
+        if (*(uint8_t*)(*ctor + vtableLeaOffset) == 0x48 && *(uint8_t*)(*ctor + vtableLeaOffset + 1) == 0x8D)
+        {
+            cVisualKeyboardViewVtable = *ctor + vtableLeaOffset + 7 +
+                (uintptr_t)(intptr_t)(*(int32_t*)(*ctor + vtableLeaOffset + 3));
+        }
+        log("[SecondaryPassword] pleione::CVisualKeyboardView vtable: %p", (void*)cVisualKeyboardViewVtable);
+
+        // TODO(x64): the old code hooked vtable[90] (CVisualKeyboardView::OnPostCreate) and, for
+        // Mode == 7, filled view->inputBox and enabled view->okButton (see the commented-out body
+        // described on hookedCVisualKeyboardViewOnPostCreate). The 700.2 vtable (0x180910628) has
+        // only 78 entries, so slot 90 is past its end (it was already out of range in 606.1). The
+        // view's own overrides are slots 0 (deleting dtor 0x180511f20), 5 (0x18050f746, key
+        // handler) and 43 (0x18050fb02, child-event handler). OnPostCreate - or a replacement hook
+        // point: the mode-7 ctor above, the factory FUN_180510256, or the slot-43 event handler -
+        // and the view's Mode / inputBox / okButton offsets still have to be derived (see G6.md).
+        // Until then the hook is not installed and the mod only logs its anchors:
+        //
+        //   m_setCVisualKeyboardViewOnPostCreateHook = make_unique<FunctionHook>(
+        //       cVisualKeyboardViewVtable[90], (uintptr_t)&SecondaryPassword::hookedCVisualKeyboardViewOnPostCreate);
+
         log("[SecondaryPassword] Leaving setup...");
     }
 
+    // TODO(x64): not wired up - see setup(). Old x86 flow: call the original OnPostCreate, then
+    // for Mode == 7 (secondary password keyboard), savedPassword non-empty and !isFirstUse:
+    //   convert savedPassword to a wide CString (CStringConstructor -> m_CStringAllocate),
+    //   view->inputBox->SetTitle(&password), view->okButton->SetEnable(true) and, with
+    //   AutoLogin on the first try, view->okButton->OnMouseLButtonDown/Up(0, 0, true).
+    // Kept as a stub so the port can be finished once the hook point and the offsets are known.
     void SecondaryPassword::hookedCVisualKeyboardViewOnPostCreate(CVisualKeyboardView* view, uint32_t EDX, int metaData) {
-        log("[SecondaryPassword] OnPostCreate hook called %p", view);
-
-        auto orig = (decltype(hookedCVisualKeyboardViewOnPostCreate)*)g_secondaryPassword->m_setCVisualKeyboardViewOnPostCreateHook->getOriginal();
-        orig(view, EDX, metaData);
-
-        if (view->Mode != 7) return; // not Second Password Keyboard
-        if (view->isFirstUse) return;
-        if (strnlen(g_secondaryPassword->savedPassword, 60) == 0) return;
-
-        wchar_t tempString[60];
-        size_t numOfCharConverted;
-        mbstowcs_s(&numOfCharConverted, tempString, g_secondaryPassword->savedPassword, 60);
-        g_secondaryPassword->password = g_secondaryPassword->CStringConstructor(tempString);
-        if (g_secondaryPassword->password)
-        {
-            view->inputBox->SetTitle(&g_secondaryPassword->password);
-            view->okButton->SetEnable(true);
-            if(g_secondaryPasswordAutoLogin 
-                && g_secondaryPasswordAutoConfirm_tries == 0)//avoid wrong password message loop
-            { 
-                view->okButton->OnMouseLButtonDown(0, 0, true);
-                view->okButton->OnMouseLButtonUp(0, 0, true);
-                g_secondaryPasswordAutoConfirm_tries++;
-            }
-        }
-        else
-        {
-            log("[SecondaryPassword] can't allocate CString");
-        }
+        (void)view;
+        (void)EDX;
+        (void)metaData;
+        log("[SecondaryPassword] OnPostCreate hook called (unimplemented x64 stub)");
     }
 
     void SecondaryPassword::onUI() {

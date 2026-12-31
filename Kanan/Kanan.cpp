@@ -1237,11 +1237,19 @@ namespace kanan {
         }
     }
 
-    //6A 08 B8 D9 34 D4 63 E8 67 89 3F 00 8B 0D 38 DF
+    // 700.2 x64 (Pleione.dll): FUN_180247954 (0x180247954, 142 bytes) - opens the Housing Board
+    // window (window id 0x80000025; the window object grew 0x184 -> 0x230 in x64). The function
+    // takes no arguments and doesn't use rcx (it loads the CWindowMgr / console singletons
+    // RIP-relative itself), so it is called as a plain void(void) and returns through the
+    // security-cookie check. Pattern hits the function entry.
     void Kanan::housingBoard() {
 
-        static auto housing = (char(__thiscall*)())scan("Pleione.dll", "6A ? B8 ? ? ? ? E8 ? ? ? ? 8B 0D ? ? ? ? 68 25 00 00 80 E8 ? ? ? ? 85 C0 75 4C").value_or(0);
-        housing();
+        static auto housing = (void(*)())scan("Pleione.dll",
+            "56 57 48 83 EC 38 48 8B 05 ? ? ? ? 48 31 E0 48 89 44 24 30 48 8B 0D ? ? ? ? BA 25 00 00 80 E8 ? ? ? ? 48 85 C0 75 ? 48 8B 0D ? ? ? ? BA 30 02 00 00").value_or(0);
+
+        if (housing != nullptr) {
+            housing();
+        }
     }
 
     // Buttons for the pages Kanan opens in the browser: the Mabinogi Wiki and the Erinn Tracker (as

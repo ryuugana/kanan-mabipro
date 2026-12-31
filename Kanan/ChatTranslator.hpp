@@ -38,12 +38,15 @@ namespace kanan {
         bool handleMessengerReceive(void* clientSelf, const void* buf, unsigned long size);
         void* onMessengerDestroyed(void* clientSelf, unsigned int flags);
 
-        // 12-byte ABI-compatible representation of mint::CMessage passed by value on x86.
+        // 700.2 x64: mint::CMessage is 24 bytes (x86 was 12). Opaque storage: every access goes
+        // through the Mint exports (Ctor/Read*/Write*/Get*) with a pointer, so the field layout
+        // doesn't matter here.
+        // TODO(x64): the outgoing Send hooks that pass this by value are disabled (see
+        // installOutgoingHooks); the x64 by-value calling convention of CMessage was not verified.
         struct RawCMessage {
-            uint32_t w0;
-            uint32_t w1;
-            uint32_t w2;
+            alignas(8) uint8_t storage[24];
         };
+        static_assert(sizeof(RawCMessage) == 24, "RawCMessage must hold the x64 mint::CMessage (24 bytes)");
 
         // Called by our outgoing send hooks on CGameClient::Send and CMessengerClient::Send.
         bool handleGameClientSend(void* clientSelf, RawCMessage msg);

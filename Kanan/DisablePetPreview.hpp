@@ -30,9 +30,10 @@ namespace kanan {
         static bool shouldSkip();
 
         // The portrait renderer's two add entries (large and small preview), which the pet tab
-        // calls with the pet every frame.
-        static void __fastcall addPreview(void* self, uintptr_t edx, void* character, void* target, float value);
-        static void __fastcall addPreviewSmall(void* self, uintptr_t edx, void* character, void* target);
+        // calls with the pet every frame. x64: rcx = this (CCharacter*), rdx = character,
+        // r8 = name (const esl::CStringT*), xmm3 = value (large only).
+        static void __fastcall addPreview(void* self, void* character, void* target, float value);
+        static void __fastcall addPreviewSmall(void* self, void* character, void* target);
 
         bool m_isEnabled;
         bool m_isForced;

@@ -19,49 +19,69 @@
 using namespace std;
 
 namespace kanan {
-    // G13 client layout (Pleione.dll / Standard.dll):
-    //   pleione::CCharacter +0x198 -> render entry, render entry +0x0C -> CCharacterSticker (the in-world name)
-    //   CCharacterSticker +0x10 layer its texts are drawn at, +0x14 depth, +0x54 camera distance,
-    //   +0x58/+0x5A screen x/y, +0x64 chat balloon, +0xA5 enabled
-    //   CCharacter vtable +0x50 -> core::IParameter
-    //   pleione::CCharacter +0x04 -> its object id (u64), +0x168 -> CDemiGodComponent (+0x10: the id of
-    //   the character a Demigod afterimage copies; 0 on real characters)
+    // 700.2 (x64) client layout (Pleione.dll / Standard.dll):
+    //   pleione::CCharacterSticker fields re-derived from FUN_180047470 (CCharacterSticker::PreRender,
+    //   the successor of the x86 CCharacterSticker::PreRender 0x6382F2A8):
+    //     enabled 0xA5 -> 0xF9, depth 0x14 -> 0x20, distance 0x54 -> 0x68, screen x 0x58 -> 0x6C,
+    //     screen y 0x5A -> 0x6E (and the tag's own corners 0x5C/0x5E -> 0x70/0x72, 0x60 -> 0x74).
+    //   TODO(x64): still the x86 values - NOT re-derived for 700.2, so these reads are unverified
+    //   and must be re-derived before the mod can work on the x64 client:
+    //     * CCharacter +0x198 -> render entry, render entry +0x0C -> CCharacterSticker (the
+    //       character -> sticker link; if it reads the wrong thing the SEH guard in readNameTag
+    //       just reports "no name tag" and no label is ever drawn),
+    //     * sticker layer (+0x10), the chat balloon at sticker+0x64, the getParameter vtable slot,
+    //     * CCharacter +0x04 object id, +0x168 CDemiGodComponent (+0x10 parent id),
+    //     * every CWindowMgr / CWindow / CBalloon field in windowOffsets / balloonOffsets, and the
+    //       RTTI walk in readClassName (x64: COL at *(vtable-8), type descriptor = base +
+    //       *(u32*)(COL+12), name at TD+0x10 - see the notes in readClassName).
     namespace offsets {
-        constexpr uintptr_t objectId = 0x04;
-        constexpr uintptr_t demiGod = 0x168;
-        constexpr uintptr_t demiGodParent = 0x10;
-        constexpr uintptr_t renderEntry = 0x198;
-        constexpr uintptr_t sticker = 0x0C;
-        constexpr uintptr_t stickerLayer = 0x10;
-        constexpr uintptr_t stickerDepth = 0x14;
-        constexpr uintptr_t stickerDistance = 0x54;
-        constexpr uintptr_t stickerScreenX = 0x58;
-        constexpr uintptr_t stickerScreenY = 0x5A;
-        constexpr uintptr_t stickerBalloon = 0x64;   // its chat balloon (CBalloon, a CWindow)
-        constexpr uintptr_t stickerEnabled = 0xA5;
-        constexpr uintptr_t getParameter = 0x50;
+        constexpr uintptr_t objectId = 0x04;        // TODO(x64): x86 value
+        constexpr uintptr_t demiGod = 0x168;        // TODO(x64): x86 value
+        constexpr uintptr_t demiGodParent = 0x10;   // TODO(x64): x86 value
+        constexpr uintptr_t renderEntry = 0x198;    // TODO(x64): x86 value
+        constexpr uintptr_t sticker = 0x0C;         // TODO(x64): x86 value
+        constexpr uintptr_t stickerLayer = 0x10;    // TODO(x64): x86 value
+        constexpr uintptr_t stickerDepth = 0x20;    // 700.2: was 0x14
+        constexpr uintptr_t stickerDistance = 0x68; // 700.2: was 0x54 (compared against 3000.0f in PreRender)
+        constexpr uintptr_t stickerScreenX = 0x6C;  // 700.2: was 0x58
+        constexpr uintptr_t stickerScreenY = 0x6E;  // 700.2: was 0x5A
+        constexpr uintptr_t stickerBalloon = 0x64;  // TODO(x64): x86 value
+        constexpr uintptr_t stickerEnabled = 0xF9;  // 700.2: was 0xA5
+        // Byte offset of the IParameter getter in CCharacter's vtable. x86 0x50 was slot 20; x64
+        // slots are 8 bytes, so the same index is byte offset 0xA0 - unverified.
+        constexpr uintptr_t getParameter = 0xA0;    // TODO(x64): slot index guessed from x86, not verified
     }
 
-    using GetFloat = float(__thiscall*)(uintptr_t object);
-    using GetBool = bool(__thiscall*)(uintptr_t object);
-    using GetPointer = uintptr_t(__thiscall*)(uintptr_t object);
+    // x64 member ABI: this in rcx (no __thiscall on x64; __fastcall is equivalent there).
+    using GetFloat = float(__fastcall*)(uintptr_t object);
+    using GetBool = bool(__fastcall*)(uintptr_t object);
+    using GetPointer = uintptr_t(__fastcall*)(uintptr_t object);
 
     static GetFloat g_getLife{ nullptr };
     static GetFloat g_getLifeMax{ nullptr };
     static GetBool g_isNPC{ nullptr };
 
-    // pleione::TSingleton<CWindowMgr>::GetInstance - the interface window manager, used to hide HP
-    // labels behind open windows the way the game hides name tags.
-    using GetWindowMgr = uintptr_t(__cdecl*)();
-    static GetWindowMgr g_getWindowMgr{ nullptr };
+    // pleione::CWindowMgr - the interface window manager, used to hide HP labels behind open
+    // windows the way the game hides name tags.
+    // 700.2: esl::TSingleton<CWindowMgr>::GetInstance is no longer exported from Pleione.dll.
+    // Its s_pInstanceBlock slot (a CWindowMgr*) is at Pleione+0xD300C8 (VA 0x180D300C8, between the
+    // exported CPleione 0x180D300A8 and CAccount 0x180D300C0 singleton slots); the name-tag code
+    // passes *slot as `this` to the CWindowMgr text functions.
+    static uintptr_t* g_windowMgrSlot{ nullptr };
+
+    static uintptr_t getWindowMgr() {
+        return g_windowMgrSlot != nullptr ? *g_windowMgrSlot : 0;
+    }
 
     // Text drawing of the client's interface (pleione::CWindowMgr), the same calls its name tags
     // use: the text is drawn into the interface's 2D scene at the tag's layer, so windows cover
     // it the way they cover names.
-    using StringConstruct = void*(__thiscall*)(void* string, const wchar_t* text);
-    using StringDestruct = void(__thiscall*)(void* string);
-    using MeasureString = void(__thiscall*)(uintptr_t windowMgr, const void* string, uint32_t* width, uint32_t* height, uint32_t flags);
-    using RenderString = void(__thiscall*)(uintptr_t windowMgr, const void* string, int32_t x, int32_t y, float layer,
+    // 700.2: esl::CStringT<wchar_t> is a single pointer (8 bytes); MeasureString writes 8-byte
+    // width/height (ulong), not 4-byte.
+    using StringConstruct = void*(__fastcall*)(void* string, const wchar_t* text);
+    using StringDestruct = void(__fastcall*)(void* string);
+    using MeasureString = void(__fastcall*)(uintptr_t windowMgr, const void* string, uint64_t* width, uint64_t* height, uint32_t flags);
+    using RenderString = void(__fastcall*)(uintptr_t windowMgr, const void* string, int32_t x, int32_t y, float layer,
         uint32_t color, uint32_t outlineColor, uint32_t outline, uint32_t unknown1, uint32_t unknown2, uintptr_t scene);
 
     static StringConstruct g_stringConstruct{ nullptr };
@@ -69,29 +89,35 @@ namespace kanan {
     static MeasureString g_measureString{ nullptr };
     static RenderString g_renderString{ nullptr };
 
+    // TODO(x64): every field offset below is still the x86 (606.1) layout - CWindowMgr's window
+    // list / CWindow's rect, colours, visibility and base image were not re-derived for 700.2.
+    // Known for 700.2: CWindowMgr's 2D scene pointer is at +0x5A8 (was x86 +0x5A0-ish); the rest
+    // needs live re-derivation (the reads are SEH-guarded, so wrong offsets just hide no labels
+    // behind windows / list no windows by id).
     namespace windowOffsets {
-        constexpr uintptr_t firstWindow = 0x4B4;  // CWindowMgr: first top-level window
-        constexpr uintptr_t nextWindow = 0xD4;    // CWindow: next top-level window (0 ends the list)
-        constexpr uintptr_t id = 0x08;            // CWindow: id (diagnostics only)
-        constexpr uintptr_t rectX1 = 0x44;        // CWindow: pick-area rect x1, y1, x2, y2 (int16,
+        constexpr uintptr_t firstWindow = 0x4B4;  // CWindowMgr: first top-level window   TODO(x64)
+        constexpr uintptr_t nextWindow = 0xD4;    // CWindow: next top-level window       TODO(x64)
+        constexpr uintptr_t id = 0x08;            // CWindow: id (diagnostics only)        TODO(x64)
+        constexpr uintptr_t rectX1 = 0x44;        // CWindow: pick-area rect x1, y1, x2, y2 (int16,   TODO(x64)
         constexpr uintptr_t rectY1 = 0x46;        //   the interface's layout pixels)
         constexpr uintptr_t rectX2 = 0x48;
         constexpr uintptr_t rectY2 = 0x4A;
-        constexpr uintptr_t color0 = 0x50;        // CWindow: background gradient colors (0xAARRGGBB)
+        constexpr uintptr_t color0 = 0x50;        // CWindow: background gradient colors (0xAARRGGBB)  TODO(x64)
         constexpr uintptr_t color1 = 0x54;
-        constexpr uintptr_t visible = 0x99;       // CWindow::IsVisible
-        constexpr uintptr_t baseImage = 0x9C;     // CWindow: base-panel image handle (0 if none)
+        constexpr uintptr_t visible = 0x99;       // CWindow::IsVisible                    TODO(x64)
+        constexpr uintptr_t baseImage = 0x9C;     // CWindow: base-panel image handle (0 if none)  TODO(x64)
     }
 
     // Chat balloon (CBalloon, a CWindow over a character's head). Its pick rect (+0x44) is never
     // filled in, so its place is read from its position and size instead (int16, the name tags'
     // pixels). Seen live: over a name tag at x 429, a 61x28 balloon at x 427 and a 196x52 one at
     // x 407 (the balloon extends right from its tail at the bottom left), bottom 8 pixels above the tag.
+    // TODO(x64): x86 offsets, not re-derived for 700.2 (same caveat as windowOffsets).
     namespace balloonOffsets {
-        constexpr uintptr_t left = 0x3C;          // CBalloon: left edge
-        constexpr uintptr_t top = 0x3E;           // CBalloon: top edge
-        constexpr uintptr_t width = 0x40;
-        constexpr uintptr_t height = 0x42;
+        constexpr uintptr_t left = 0x3C;          // CBalloon: left edge        TODO(x64)
+        constexpr uintptr_t top = 0x3E;           // CBalloon: top edge         TODO(x64)
+        constexpr uintptr_t width = 0x40;                                    // TODO(x64)
+        constexpr uintptr_t height = 0x42;                                   // TODO(x64)
 
         // The speaker's name is drawn just above the balloon, outside its rect: about one line of
         // name tag text (estimated, in the name tags' pixels).
@@ -119,14 +145,21 @@ namespace kanan {
 
     // Reads a window's RTTI class name (e.g. ".?AVCMiniMapView@pleione@@") into OUT.
     // Kept free of C++ objects so the SEH guard can protect the raw reads.
+    // 700.2 (x64) MSVC RTTI layout: the vtable is preceded by a full 8-byte pointer to the
+    // complete object locator (*(vtable-8)); the COL holds 32-bit RVAs, pTypeDescriptor at +12; the
+    // type descriptor is {vftable*, spare, char name[]} so the name is inline at TD+0x10 (was TD+8
+    // with a 4-byte COL pointer at vtable-4 on x86). The RVAs are relative to the module that owns
+    // the vtable; every CWindow subclass lives in Pleione.dll.
     static void readClassName(uintptr_t window, char* out, int size) {
         out[0] = '\0';
 
+        auto pleione = (uintptr_t)GetModuleHandleA("Pleione.dll");
+
         __try {
             auto vtable = *(uintptr_t*)window;
-            auto locator = *(uintptr_t*)(vtable - 4);     // RTTI complete object locator
-            auto type = *(uintptr_t*)(locator + 12);      // its type descriptor
-            auto name = (const char*)(type + 8);          // the decorated class name
+            auto locator = *(uintptr_t*)(vtable - 8);     // x64: pointer to the RTTI complete object locator
+            auto type = pleione + *(uint32_t*)(locator + 12);  // its type descriptor (RVA)
+            auto name = (const char*)(type + 0x10);       // the decorated class name
 
             int i = 0;
 
@@ -157,12 +190,12 @@ namespace kanan {
     static int readWindows(float scale, WindowInfo* out, int maxOut) {
         int n = 0;
 
-        if (g_getWindowMgr == nullptr) {
+        if (g_windowMgrSlot == nullptr) {
             return 0;
         }
 
         __try {
-            auto mgr = g_getWindowMgr();
+            auto mgr = getWindowMgr();
 
             if (mgr == 0) {
                 return 0;
@@ -318,6 +351,15 @@ namespace kanan {
     // get labels. Server characters' ids have a high half of 0x0010...; the client's own have 0
     // (temporary ids from 0x10000001, or 0). SEH-guarded.
     static bool isClientOnly(uintptr_t character) {
+        // TODO(x64): disabled until the CCharacter offsets are re-derived for 700.2 (object id
+        // pointer at +0x04, CDemiGodComponent at +0x168 and its parent id at +0x10 are x86 values).
+        // With the old offsets the read would be garbage on x64, so every character would look
+        // client-only and no label would be drawn. Returning false keeps the filter off (Demigod
+        // afterimages / clones get a label until the fields are found).
+        (void)character;
+        return false;
+
+        /* x86 original:
         __try {
             auto id = *(uint64_t**)(character + offsets::objectId);
 
@@ -332,6 +374,7 @@ namespace kanan {
         __except (EXCEPTION_EXECUTE_HANDLER) {
             return true;
         }
+        */
     }
 
     struct NameTag {
@@ -377,14 +420,16 @@ namespace kanan {
     // Kept free of C++ objects so the SEH guard can protect it.
     static void drawInGame(const NameTag& tag, float scale, const wchar_t* text, float offsetY, uint32_t color, bool outline) {
         __try {
-            auto windowMgr = g_getWindowMgr();
+            auto windowMgr = getWindowMgr();
 
             if (windowMgr == 0) {
                 return;
             }
 
+            // 700.2: esl::CStringT<wchar_t> is one pointer (8 bytes) - the old 16-byte buffer is
+            // plenty; width/height are 8-byte (MeasureString writes ulong).
             alignas(8) uint8_t string[16]{};
-            uint32_t width{}, height{};
+            uint64_t width{}, height{};
 
             g_stringConstruct(string, text);
             g_measureString(windowMgr, string, &width, &height, 0);
@@ -423,10 +468,13 @@ namespace kanan {
                 return false;
             }
 
-            // Beyond name range. Read through the client's FLD operand so a patch
-            // that raises the range (Display Names From Far) is honored.
+            // Beyond name range. Read through the client's range load (movss xmm0,[rip+disp32]) so
+            // a patch that raises the range (Display Names From Far) is honored.
+            // 700.2: the float is at (load + 8 + disp32), e.g. 0x18086C428 (3000.0f), the same
+            // displacement DisplayNamesFar retargets to Pleione's 30000.0f.
             if (nameRangeLoad != 0) {
-                auto range = **(float**)(nameRangeLoad + 2);
+                auto disp = *(const int32_t*)(nameRangeLoad + 4);
+                auto range = *(const float*)(nameRangeLoad + 8 + (intptr_t)disp);
 
                 if (*(float*)(sticker + offsets::stickerDistance) >= range) {
                     return false;
@@ -487,9 +535,10 @@ namespace kanan {
         auto standard = GetModuleHandleA("Standard.dll");
 
         if (standard != nullptr) {
-            g_getLife = (GetFloat)GetProcAddress(standard, "?GetLife@IParameterBase2@core@@QAEMXZ");
-            g_getLifeMax = (GetFloat)GetProcAddress(standard, "?GetLifeMax@IParameterBase2@core@@QAEMXZ");
-            g_isNPC = (GetBool)GetProcAddress(standard, "?IsNPC@ICharacter@core@@QBE_NXZ");
+            // 700.2 (x64) mangling: QAE -> QEAA, QBE -> QEBA.
+            g_getLife = (GetFloat)GetProcAddress(standard, "?GetLife@IParameterBase2@core@@QEAAMXZ");
+            g_getLifeMax = (GetFloat)GetProcAddress(standard, "?GetLifeMax@IParameterBase2@core@@QEAAMXZ");
+            g_isNPC = (GetBool)GetProcAddress(standard, "?IsNPC@ICharacter@core@@QEBA_NXZ");
         }
 
         if (g_getLife == nullptr || g_getLifeMax == nullptr || g_isNPC == nullptr) {
@@ -498,8 +547,9 @@ namespace kanan {
             return;
         }
 
-        // FLD [name range] inside pleione::CCharacterSticker's per-frame update.
-        auto rangeLoad = scan("Pleione.dll", "D9 05 ? ? ? ? D8 5B ? DF E0 F6 C4 41 0F 85 ? ? ? ? D9 EE D8 5B 14");
+        // The name-range load (`movss xmm0,[rip+disp32](3000.0f); ucomiss xmm0,[rsi+0x68]; ...`)
+        // inside pleione::CCharacterSticker::PreRender (FUN_180047470), 1-of-1 at 0x1800475C1.
+        auto rangeLoad = scan("Pleione.dll", "F3 0F 10 05 ? ? ? ? 0F 2E 46 68 76 41 F3 0F 10 46 20 0F 57 C9 0F 2E C1 76 34");
 
         if (rangeLoad) {
             m_nameRangeLoad = *rangeLoad;
@@ -509,34 +559,37 @@ namespace kanan {
         }
 
         // The interface window manager, to hide labels behind open windows.
+        // 700.2: esl::TSingleton<CWindowMgr>::GetInstance is no longer exported; its singleton slot
+        // (a CWindowMgr*) is at Pleione+0xD300C8.
         auto pleione = GetModuleHandleA("Pleione.dll");
 
         if (pleione != nullptr) {
-            g_getWindowMgr = (GetWindowMgr)GetProcAddress(pleione,
-                "?GetInstance@?$TSingleton@VCWindowMgr@pleione@@@esl@@SAAAVCWindowMgr@pleione@@XZ");
+            g_windowMgrSlot = (uintptr_t*)((uintptr_t)pleione + 0xD300C8);
         }
 
-        if (g_getWindowMgr == nullptr) {
-            log("[EntityHP] Failed to find the window manager, labels will not hide behind windows");
+        if (g_windowMgrSlot == nullptr) {
+            log("[EntityHP] Failed to find the window manager slot, labels will not hide behind windows");
         }
 
         // pleione::CWindowMgr's text measuring and drawing, used by the name tags themselves.
-        // 605.0: EH frame size 0x134 (measure) / 0x144 (render); 606.1: 0xEC / 0xFC, so the
-        // frame immediate (first push of the _EH_prolog3 stub) is wildcarded.
+        // 700.2 (x64): both are interior 1-of-1 signatures; the function starts sit a fixed
+        // distance before the hit:
+        //   MeasureString = FUN_18011009C (282 bytes): hit 0x1801100E0 = start + 0x44
+        //   RenderString  = FUN_180111E96 (398 bytes): hit 0x180111EB8 = start + 0x22
         auto esl = GetModuleHandleA("ESL.dll");
-        auto measureString = scan("Pleione.dll", "68 ? ? 00 00 B8 ? ? ? ? E8 ? ? ? ? 8B F1 8D 8D ? ? ? ? FF 15 ? ? ? ? 8B 45 ? 83 65 ? 00");
-        auto renderString = scan("Pleione.dll", "68 ? ? 00 00 B8 ? ? ? ? E8 ? ? ? ? 8B F9 8D 4D ? FF 15 ? ? ? ? 83 65 ? 00 8D 8D ? ? ? ?");
+        auto measureString = scan("Pleione.dll", "45 89 67 78 41 C6 47 51 01 48 8B 0D ? ? ? ? FF 15 ? ? ? ? 83 F8 01 75 ?");
+        auto renderString = scan("Pleione.dll", "44 89 CF 44 89 C3 48 89 D6 49 89 CE 48 8D 8D ? ? ? ? FF 15 ? ? ? ? 48 8D 4D ? FF 15 ? ? ? ? 8B 85");
 
         if (esl != nullptr && measureString && renderString) {
             g_stringConstruct = (StringConstruct)GetProcAddress(esl,
-                "??0?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@QAE@PB_W@Z");
+                "??0?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@QEAA@PEB_W@Z");
             g_stringDestruct = (StringDestruct)GetProcAddress(esl,
-                "??1?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@QAE@XZ");
-            g_measureString = (MeasureString)*measureString;
-            g_renderString = (RenderString)*renderString;
+                "??1?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@QEAA@XZ");
+            g_measureString = (MeasureString)(*measureString - 0x44);
+            g_renderString = (RenderString)(*renderString - 0x22);
         }
 
-        m_canDrawInGame = g_getWindowMgr != nullptr && g_stringConstruct != nullptr && g_stringDestruct != nullptr &&
+        m_canDrawInGame = g_windowMgrSlot != nullptr && g_stringConstruct != nullptr && g_stringDestruct != nullptr &&
             g_measureString != nullptr && g_renderString != nullptr;
 
         if (!m_canDrawInGame) {

@@ -30,9 +30,13 @@ namespace kanan {
         constexpr uintptr_t characterParameterSlot = 0x38;  // 606.1: was 0x50
         constexpr uintptr_t characterSkillMgr = 0x90;
         constexpr uintptr_t characterConditionMgrSlot = 0x90;  // 606.1: was 0xA8
-        constexpr uintptr_t characterRenderEntryOffset = 0x198;
-        constexpr uintptr_t inventoryOwnerOffset = 0x28;
-        constexpr uintptr_t actionOwnerOffset = 0x40;
+        constexpr uintptr_t characterRenderEntryOffset = 0x198; // TODO(x64): 606.1 offset, unverified on 700.2 (state moved +0x24->+0x48 etc.)
+        // 700.2 x64: CInventory::ownerCharacter moved 0x28 -> 0x40 (new UseItemDefault
+        // FUN_18034f0b8 reads the owning character at inv+0x40 throughout).
+        constexpr uintptr_t inventoryOwnerOffset = 0x40;
+        // 700.2 x64: candidate 0x48 (was 0x40) — the new action item-sound FUN_180226eec reads
+        // *(this+0x48) as its 3D-position object. TODO(x64): verify this is the owner character.
+        constexpr uintptr_t actionOwnerOffset = 0x48;
 
         // core::SConditionDesc offsets (Standard.dll).
         constexpr uintptr_t condEngNameOffset = 0x0C;
@@ -96,13 +100,17 @@ namespace kanan {
         constexpr float barPad = 6.0f;
         constexpr float iconGap = 4.0f;
 
-        // Verified 1-of-1 unique byte patterns in MabiPro's Pleione.dll for food consumption hooks.
+        // Verified 1-of-1 unique byte patterns in MabiPro 700.2 x64 Pleione.dll for food consumption hooks.
+        // CInventory::UseItemDefault — Pleione 0x18034f0b8 (FUN_18034f0b8, 3826 bytes).
         constexpr auto useItemDefaultPattern =
-            "55 83 EC ? 8D 6C 24 ? A1 ? ? ? ? 33 C5 89 45 ? 6A ? B8 ? ? ? ? E8 ? ? ? ? 8B F9 8B 4D ? 89 4D ?";
+            "55 41 57 41 56 41 55 41 54 56 57 53 48 81 EC C8 01 00 00 48 8D AC 24 80 00 00 00 "
+            "48 C7 85 40 01 00 00 FE FF FF FF 4C 89 85 A0 00 00 00 48 89 D7 48 89 CE 48 89 D1 FF 15 ? ? ? ? 3D 46 64 01 00";
+        // inventory item-use sound — Pleione 0x180351b5a (FUN_180351b5a, 250 bytes; ignores this).
         constexpr auto invPlayItemSoundPattern =
-            "6A ? B8 ? ? ? ? E8 ? ? ? ? FF 75 08 FF 15 ? ? ? ? 8B F8 59 85 FF 0F 84 ? ? ? ? 8B 35 ? ? ? ? 68";
+            "55 56 57 48 83 EC 30 48 8D 6C 24 30 48 C7 45 F8 FE FF FF FF 89 D1 FF 15 ? ? ? ? 48 85 C0 0F 84";
+        // action item-use sound — Pleione 0x180226eec (FUN_180226eec, 275 bytes; keeps this in rsi).
         constexpr auto actionPlayItemSoundPattern =
-            "6A ? B8 ? ? ? ? E8 ? ? ? ? 8B F9 FF 75 08 FF 15 ? ? ? ? 8B F0 59 85 F6 0F 84 ? ? ? ? 68 ? ? ? ? 56 FF 15";
+            "55 56 57 53 48 83 EC 38 48 8D 6C 24 30 48 C7 45 00 FE FF FF FF 48 89 CE 89 D1 FF 15 ? ? ? ? 48 85 C0 0F 84";
 
         // esl::CStringT<wchar_t>: a single pointer.
         struct EslString {
@@ -110,19 +118,20 @@ namespace kanan {
         };
 
         // core::SSkillContext layout.
+        // TODO(x64): the 700.2 x64 SSkillContext layout is not verified; the existing hooks read
+        // ctx->me only (the x64 build passes the context by pointer in rdx for the skill handlers).
         struct SkillContext {
             void* me;
             bool hasState;
             void* state;
         };
 
-        // mint::CMessage POD layout (12 bytes, verified in MintD/Mint.dll).
+        // mint::CMessage on 700.2 x64 is 24 bytes (was 12 on x86). Opaque: the message is only
+        // ever passed by pointer to the Mint exports (ReadU64), so the layout doesn't matter.
         struct MintMessage {
-            void* vftable;
-            uint32_t readingOffset;
-            void* data;
+            alignas(8) uint8_t storage[24];
         };
-        static_assert(sizeof(MintMessage) == 12, "mint::CMessage must be 12 bytes");
+        static_assert(sizeof(MintMessage) == 24, "mint::CMessage x64 must be 24 bytes");
 
         using StringFromTextFn = EslString*(__thiscall*)(EslString* self, const wchar_t* text);
         using StringFreeFn = void(__thiscall*)(EslString* self);
@@ -167,15 +176,19 @@ namespace kanan {
         using HailstormPhaseFn = uint8_t(__thiscall*)(void* handler, SkillContext* ctx);
         using MsgReadU64Fn = uint64_t(__thiscall*)(MintMessage* msg);
         using GetObjectIdFn = uint64_t(__thiscall*)(const void* obj);
-        using HealingOnProcessingFn = void(__thiscall*)(void* handler, SkillContext* ctx, MintMessage msg);
+        // 700.2 x64: Skill OnProcessing(this, SSkillContext*, CMessage*) — the by-value CMessage is
+        // passed as a hidden pointer in r8 (Skill.dll 0x180090c40 decompile: CMessage *param_3).
+        using HealingOnProcessingFn = void(__fastcall*)(void* handler, SkillContext* ctx, MintMessage* msg);
 
         using ItemGetClassIdFn = uint32_t(__thiscall*)(const void* item);
         using ItemGetQualityFn = int32_t(__thiscall*)(const void* item);
         using FindItemDbDescFn = const void*(__cdecl*)(uint32_t itemClassId);
         using ItemDescStrFn = const void*(__thiscall*)(const void* desc);
 
-        using InvPlaySoundFn = void(__fastcall*)(void* inv, void* edx, uint32_t itemClassId);
-        using ActionPlaySoundFn = void(__fastcall*)(void* action, void* edx, uint32_t itemClassId);
+        // 700.2 x64: no `edx` filler argument on x64 hooks.
+        using InvPlaySoundFn = void(__fastcall*)(void* inv, uint32_t itemClassId);
+        using ActionPlaySoundFn = void(__fastcall*)(void* action, uint32_t itemClassId);
+        using UseItemDefaultFn = uint64_t(__fastcall*)(void* inv, void* item, MintMessage* msg);
 
         struct GameFns {
             StringFromTextFn stringFromText{ nullptr };
@@ -1257,10 +1270,12 @@ namespace kanan {
         }
 
         static uint64_t peekMsgU64Safe(MintMessage* msg) {
-            if (msg == nullptr || msg->data == nullptr || g_fns.msgReadU64 == nullptr) {
+            if (msg == nullptr || g_fns.msgReadU64 == nullptr) {
                 return 0;
             }
-            uint32_t savedOffset = msg->readingOffset;
+            // TODO(x64): CMessage is opaque here on x64; the old x86 code saved/restored
+            // readingOffset@+4. The message is a hidden-pointer copy owned by the caller's frame;
+            // reading advances its offset (add ResetReadingOffset export if this matters).
             uint64_t value = 0;
             __try {
                 value = g_fns.msgReadU64(msg);
@@ -1268,7 +1283,6 @@ namespace kanan {
             __except (EXCEPTION_EXECUTE_HANDLER) {
                 value = 0;
             }
-            msg->readingOffset = savedOffset;
             return value;
         }
 
@@ -2272,10 +2286,10 @@ namespace kanan {
 
         // ---- Pleione.dll food consumption hooks (main game thread) ----
 
-        // CInventory::UseItemDefault takes (IItem*, mint::CMessage by value) and returns bool (ret 0x10).
-        // Use a naked tail-jump trampoline so the by-value CMessage on the stack and all registers/flags
-        // pass straight through untouched.
-        static void __stdcall peekUseItemDefault(void* inv, void* item) {
+        // CInventory::UseItemDefault(IItem*, mint::CMessage) -> bool. 700.2 x64 (Pleione 0x18034f0b8):
+        // decompiled as FUN_18034f0b8(CInventory* this /*rcx*/, IItem* item /*rdx*/,
+        // CMessage* msg /*r8, hidden pointer for the by-value CMessage*/).
+        static void peekUseItemDefault(void* inv, void* item) {
             if (g_instance != nullptr && inv != nullptr && item != nullptr) {
                 auto localChar = ground::localCharacter();
                 auto owner = readPtrSafe(inv, inventoryOwnerOffset);
@@ -2290,22 +2304,20 @@ namespace kanan {
             }
         }
 
-        static __declspec(naked) void hookedUseItemDefault() {
-            __asm {
-                pushad
-                pushfd
-                push    dword ptr [esp + 28h] // arg1: IItem* (past 0x20 pushad + 0x04 pushfd + 0x04 retaddr)
-                push    ecx                   // this: CInventory*
-                call    peekUseItemDefault
-                popfd
-                popad
-                jmp     g_origUseItemDefault
+        // 700.2 x64: plain __fastcall hook (args in rcx/rdx/r8), replacing the x86 naked tail-jump
+        // trampoline that had to read the IItem* off the x86 stack.
+        static uint64_t __fastcall hookedUseItemDefault(void* inv, void* item, MintMessage* msg) {
+            peekUseItemDefault(inv, item);
+
+            if (g_origUseItemDefault != 0) {
+                return ((UseItemDefaultFn)g_origUseItemDefault)(inv, item, msg);
             }
+            return 0;
         }
 
-        static void __fastcall hookedInvPlaySound(void* inv, void* edx, uint32_t itemClassId) {
+        static void __fastcall hookedInvPlaySound(void* inv, uint32_t itemClassId) {
             if (g_origInvPlaySound != nullptr) {
-                g_origInvPlaySound(inv, edx, itemClassId);
+                g_origInvPlaySound(inv, itemClassId);
             }
 
             if (g_instance != nullptr && inv != nullptr && itemClassId != 0) {
@@ -2318,9 +2330,9 @@ namespace kanan {
             }
         }
 
-        static void __fastcall hookedActionPlaySound(void* action, void* edx, uint32_t itemClassId) {
+        static void __fastcall hookedActionPlaySound(void* action, uint32_t itemClassId) {
             if (g_origActionPlaySound != nullptr) {
-                g_origActionPlaySound(action, edx, itemClassId);
+                g_origActionPlaySound(action, itemClassId);
             }
 
             if (g_instance != nullptr && action != nullptr && itemClassId != 0) {
@@ -2333,9 +2345,11 @@ namespace kanan {
             }
         }
 
-        // Hook on core::CSkillHealing::OnProcessing (core::CSkillRestoration in 606.1+; Skill.dll, skill 30001 = Restoration).
-        // Only tracks casts initiated by the local player (caster == localCharacter) on self or another player.
-        static void __fastcall hookedHealingOnProcessing(void* handler, void* /*edx*/, SkillContext* ctx, MintMessage msg) {
+        // Hook on core::CSkillRestoration::OnProcessing (Skill.dll 0x180090c40, 700.2 x64;
+        // skill 30001 = Restoration). Only tracks casts initiated by the local player
+        // (caster == localCharacter) on self or another player. CMessage by value arrives as a
+        // hidden pointer in r8 (Skill.dll decompile signature: OnProcessing(this, SSkillContext*, CMessage*)).
+        static void __fastcall hookedHealingOnProcessing(void* handler, SkillContext* ctx, MintMessage* msg) {
             void* caster = nullptr;
             uint64_t targetId = 0;
 
@@ -2343,7 +2357,7 @@ namespace kanan {
                 auto localChar = ground::localCharacter();
                 if (localChar != nullptr && ctx->me == localChar) {
                     caster = localChar;
-                    targetId = peekMsgU64Safe(&msg);
+                    targetId = peekMsgU64Safe(msg);
                 }
             }
 
@@ -2948,10 +2962,10 @@ namespace kanan {
                 // 606.1 renamed core::CSkillHealing to core::CSkillRestoration (same skill 30001);
                 // try the current export first and fall back to the 605.0 name.
                 auto addr = (uintptr_t)GetProcAddress(skill,
-                    "?OnProcessing@CSkillRestoration@core@@UBEXAAUSSkillContext@2@VCMessage@mint@@@Z");
+                    "?OnProcessing@CSkillRestoration@core@@UEBAXAEAUSSkillContext@2@VCMessage@mint@@@Z");
                 if (addr == 0) {
                     addr = (uintptr_t)GetProcAddress(skill,
-                        "?OnProcessing@CSkillHealing@core@@UBEXAAUSSkillContext@2@VCMessage@mint@@@Z");
+                        "?OnProcessing@CSkillHealing@core@@UEBAXAEAUSkillContext@2@VCMessage@mint@@@Z");
                 }
                 if (addr != 0) {
                     auto hook = make_unique<FunctionHook>(addr, (uintptr_t)&hookedHealingOnProcessing);
@@ -2986,113 +3000,113 @@ namespace kanan {
             const string t = eslStringTmpl;
 
             if (esl != nullptr) {
-                g_fns.stringFromText = (StringFromTextFn)GetProcAddress(esl, ("??0" + t + "@esl@@QAE@PB_W@Z").c_str());
-                g_fns.stringFree = (StringFreeFn)GetProcAddress(esl, ("??1" + t + "@esl@@QAE@XZ").c_str());
-                g_fns.stringContent = (StringContentFn)GetProcAddress(esl, ("?GetSafeContent@" + t + "@esl@@QBEPB_WXZ").c_str());
+                g_fns.stringFromText = (StringFromTextFn)GetProcAddress(esl, ("??0" + t + "@esl@@QEAA@PEB_W@Z").c_str());
+                g_fns.stringFree = (StringFreeFn)GetProcAddress(esl, ("??1" + t + "@esl@@QEAA@XZ").c_str());
+                g_fns.stringContent = (StringContentFn)GetProcAddress(esl, ("?GetSafeContent@" + t + "@esl@@QEBAPEB_WXZ").c_str());
                 g_fns.fileSystem = (uintptr_t)GetProcAddress(esl, "?g_cFileSystemBlock@esl@@3PAEA");
                 g_fns.fileLoad = (FileLoadFn)GetProcAddress(esl,
-                    "?LoadImmediate@CFileSystem@esl@@QAEPBEABV?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@2@AAKPAUfile_desc@2@@Z");
-                g_fns.fileFree = (FileFreeFn)GetProcAddress(esl, "?FreeImmediate@CFileSystem@esl@@QAEXPBE@Z");
+                    "?LoadImmediate@CFileSystem@esl@@QEAAPEBEAEBV?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@2@AEAKPEAUfile_desc@2@@Z");
+                g_fns.fileFree = (FileFreeFn)GetProcAddress(esl, "?FreeImmediate@CFileSystem@esl@@QEAAXPEBE@Z");
             }
 
             if (standard != nullptr) {
                 g_fns.conditionDescMgr = (uintptr_t)GetProcAddress(standard, "?g_cConditionMgrBlock@core@@3PAEA");
                 g_fns.conditionFind = (ConditionFindFn)GetProcAddress(standard,
-                    "?Find@CConditionDescMgr@core@@QAEPBUSConditionDesc@2@W4ECharacterCondition@@@Z");
+                    "?Find@CConditionDescMgr@core@@QEAAPEBUSConditionDesc@2@W4ECharacterCondition@@@Z");
                 g_fns.conditionGetFlag = (ConditionGetFlagFn)GetProcAddress(standard,
-                    "?GetFlag@IConditionMgr@core@@QBE_KK@Z");
+                    "?GetFlag@IConditionMgr@core@@QEBA_KK@Z");
 
-                g_fns.isTurnedOn = (IsTurnedOnFn)GetProcAddress(standard, "?IsTurnedOn@ISkillMgr@core@@QAE_NG@Z");
-                g_fns.findSkill = (FindSkillFn)GetProcAddress(standard, "?FindSkill@ISkillMgr@core@@QAEPAUSSkillState@2@G@Z");
-                g_fns.getSkillLevel = (GetSkillLevelFn)GetProcAddress(standard, "?GetSkillLevel@ISkillMgr@core@@QBEGG@Z");
+                g_fns.isTurnedOn = (IsTurnedOnFn)GetProcAddress(standard, "?IsTurnedOn@ISkillMgr@core@@QEAA_NG@Z");
+                g_fns.findSkill = (FindSkillFn)GetProcAddress(standard, "?FindSkill@ISkillMgr@core@@QEAAPEAUSSkillState@2@G@Z");
+                g_fns.getSkillLevel = (GetSkillLevelFn)GetProcAddress(standard, "?GetSkillLevel@ISkillMgr@core@@QEBAGG@Z");
                 g_fns.getCurrentSkill = (GetCurrentSkillFn)GetProcAddress(standard,
-                    "?GetCurrentSkill@ISkillMgr@core@@QBEGW4ESkillAlternativeType@2@@Z");
+                    "?GetCurrentSkill@ISkillMgr@core@@QEBAGW4ESkillAlternativeType@2@@Z");
                 g_fns.getSkillProgress = (GetSkillProgressFn)GetProcAddress(standard,
-                    "?GetProgress@ISkillMgr@core@@QBE?AW4ESkillProgress@2@G@Z");
+                    "?GetProgress@ISkillMgr@core@@QEBA?AW4ESkillProgress@2@G@Z");
                 g_fns.getStackLimitTime = (GetStackLimitTimeFn)GetProcAddress(standard,
-                    "?GetStackLimitTime@ISkillMgr@core@@QAE_KW4ESkillAlternativeType@2@@Z");
+                    "?GetStackLimitTime@ISkillMgr@core@@QEAA_KW4ESkillAlternativeType@2@@Z");
                 g_fns.getGlobalTime = (GetGlobalTimeFn)GetProcAddress(standard,
                     "?stdapi_GetGlobalTime@core@@YA_KXZ");
                 g_fns.skillHandlerMgr = (SkillHandlerMgrFn)GetProcAddress(standard,
-                    "?Instance@CSkillHandlerMgr@core@@SAAAV12@XZ");
+                    "?Instance@CSkillHandlerMgr@core@@SAAEAV12@XZ");
                 g_fns.findHandler = (FindHandlerFn)GetProcAddress(standard,
-                    "?FindHandler@CSkillHandlerMgr@core@@QAEPBVISkillHandler@2@G@Z");
+                    "?FindHandler@CSkillHandlerMgr@core@@QEAAPEBVISkillHandler@2@G@Z");
                 g_fns.getLevelDesc = (LevelDescFn)GetProcAddress(standard,
-                    "?GetCurLevelDesc@ISkillHandler@core@@QBEPBUSSkillLevelDesc@2@AAUSSkillContext@2@@Z");
+                    "?GetCurLevelDesc@ISkillHandler@core@@QEBAPEBUSSkillLevelDesc@2@AEAUSSkillContext@2@@Z");
 
-                g_fns.skillDescMgr = (SkillDescMgrFn)GetProcAddress(standard, "?Instance@CSkillDescMgr@core@@SAAAV12@XZ");
+                g_fns.skillDescMgr = (SkillDescMgrFn)GetProcAddress(standard, "?Instance@CSkillDescMgr@core@@SAAEAV12@XZ");
                 g_fns.skillDescReady = (SkillDescReadyFn)GetProcAddress(standard, "?IsInitialized@CSkillDescMgr@core@@QBE_NXZ");
                 g_fns.findSkillDesc = (FindSkillDescFn)GetProcAddress(standard,
-                    "?Find@CSkillDescMgr@core@@QBEPBUSSkillDesc@2@GW4ERaceType@@@Z");
+                    "?Find@CSkillDescMgr@core@@QEBAPEBUSSkillDesc@2@GW4ERaceType@@@Z");
 
-                g_fns.raceType = (RaceTypeFn)GetProcAddress(standard, "?GetType@IParameterBase2@core@@QBEKXZ");
-                g_fns.isStatusDead = (ParamBoolFn)GetProcAddress(standard, "?IsStatusDead@IParameter@core@@QBE_NXZ");
-                g_fns.getRebirthCount = (ParamU16Fn)GetProcAddress(standard, "?GetRebirthCount@IParameterBase2@core@@QBEGXZ");
-                g_fns.getAppearanceAge = (ParamU16Fn)GetProcAddress(standard, "?GetAppearanceAge@IParameter@core@@QBEGXZ");
-                g_fns.getAge = (ParamU16Fn)GetProcAddress(standard, "?GetAge@IParameterBase2@core@@QBEGXZ");
-                g_fns.featureMatrixInst = (FeatureMatrixInstFn)GetProcAddress(standard, "?Instance@CFeatureMatrix@core@@SAAAV12@XZ");
-                g_fns.featureIsEnable = (FeatureIsEnableFn)GetProcAddress(standard, "?IsEnable@CFeatureMatrix@core@@QBE_NW4_EGameFeature@2@@Z");
+                g_fns.raceType = (RaceTypeFn)GetProcAddress(standard, "?GetType@IParameterBase2@core@@QEBAKXZ");
+                g_fns.isStatusDead = (ParamBoolFn)GetProcAddress(standard, "?IsStatusDead@IParameter@core@@QEBA_NXZ");
+                g_fns.getRebirthCount = (ParamU16Fn)GetProcAddress(standard, "?GetRebirthCount@IParameterBase2@core@@QEBAGXZ");
+                g_fns.getAppearanceAge = (ParamU16Fn)GetProcAddress(standard, "?GetAppearanceAge@IParameter@core@@QEBAGXZ");
+                g_fns.getAge = (ParamU16Fn)GetProcAddress(standard, "?GetAge@IParameterBase2@core@@QEBAGXZ");
+                g_fns.featureMatrixInst = (FeatureMatrixInstFn)GetProcAddress(standard, "?Instance@CFeatureMatrix@core@@SAAEAV12@XZ");
+                g_fns.featureIsEnable = (FeatureIsEnableFn)GetProcAddress(standard, "?IsEnable@CFeatureMatrix@core@@QEBA_NW4_EGameFeature@2@@Z");
 
-                g_fns.getLifeMax = (ParamFloatFn)GetProcAddress(standard, "?GetLifeMax@IParameterBase2@core@@QAEMXZ");
-                g_fns.getManaMax = (ParamFloatFn)GetProcAddress(standard, "?GetManaMax@IParameterBase2@core@@QAEMXZ");
-                g_fns.getStaminaMax = (ParamFloatFn)GetProcAddress(standard, "?GetStaminaMax@IParameterBase2@core@@QAEMXZ");
-                g_fns.getStrength = (ParamFloatFn)GetProcAddress(standard, "?GetStrength@IParameter@core@@QAEMXZ");
-                g_fns.getIntelligence = (ParamFloatFn)GetProcAddress(standard, "?GetIntelligence@IParameter@core@@QAEMXZ");
-                g_fns.getDexterity = (ParamFloatFn)GetProcAddress(standard, "?GetDexterity@IParameter@core@@QAEMXZ");
-                g_fns.getWill = (ParamFloatFn)GetProcAddress(standard, "?GetWill@IParameter@core@@QAEMXZ");
-                g_fns.getLuck = (ParamFloatFn)GetProcAddress(standard, "?GetLuck@IParameter@core@@QAEMXZ");
-                g_fns.getDefense = (ParamI16Fn)GetProcAddress(standard, "?GetDefense@IParameter@core@@QAEFXZ");
-                g_fns.getProtect = (ParamFloatFn)GetProcAddress(standard, "?GetProtect@IParameter@core@@QAEMXZ");
-                g_fns.getAttackMin = (ParamWeaponI16Fn)GetProcAddress(standard, "?GetAttackMin@IParameter@core@@QAEFW4EWeaponParameterType@@@Z");
-                g_fns.getAttackMax = (ParamWeaponI16Fn)GetProcAddress(standard, "?GetAttackMax@IParameter@core@@QAEFW4EWeaponParameterType@@@Z");
-                g_fns.getCritical = (ParamWeaponBoolFloatFn)GetProcAddress(standard, "?GetCritical@IParameter@core@@QAEMW4EWeaponParameterType@@_N@Z");
-                g_fns.getRate = (ParamWeaponBoolI16Fn)GetProcAddress(standard, "?GetRate@IParameter@core@@QAEFW4EWeaponParameterType@@_N@Z");
+                g_fns.getLifeMax = (ParamFloatFn)GetProcAddress(standard, "?GetLifeMax@IParameterBase2@core@@QEAAMXZ");
+                g_fns.getManaMax = (ParamFloatFn)GetProcAddress(standard, "?GetManaMax@IParameterBase2@core@@QEAAMXZ");
+                g_fns.getStaminaMax = (ParamFloatFn)GetProcAddress(standard, "?GetStaminaMax@IParameterBase2@core@@QEAAMXZ");
+                g_fns.getStrength = (ParamFloatFn)GetProcAddress(standard, "?GetStrength@IParameter@core@@QEAAMXZ");
+                g_fns.getIntelligence = (ParamFloatFn)GetProcAddress(standard, "?GetIntelligence@IParameter@core@@QEAAMXZ");
+                g_fns.getDexterity = (ParamFloatFn)GetProcAddress(standard, "?GetDexterity@IParameter@core@@QEAAMXZ");
+                g_fns.getWill = (ParamFloatFn)GetProcAddress(standard, "?GetWill@IParameter@core@@QEAAMXZ");
+                g_fns.getLuck = (ParamFloatFn)GetProcAddress(standard, "?GetLuck@IParameter@core@@QEAAMXZ");
+                g_fns.getDefense = (ParamI16Fn)GetProcAddress(standard, "?GetDefense@IParameter@core@@QEAAFXZ");
+                g_fns.getProtect = (ParamFloatFn)GetProcAddress(standard, "?GetProtect@IParameter@core@@QEAAMXZ");
+                g_fns.getAttackMin = (ParamWeaponI16Fn)GetProcAddress(standard, "?GetAttackMin@IParameter@core@@QEAAFW4EWeaponParameterType@@@Z");
+                g_fns.getAttackMax = (ParamWeaponI16Fn)GetProcAddress(standard, "?GetAttackMax@IParameter@core@@QEAAFW4EWeaponParameterType@@@Z");
+                g_fns.getCritical = (ParamWeaponBoolFloatFn)GetProcAddress(standard, "?GetCritical@IParameter@core@@QEAAMW4EWeaponParameterType@@_N@Z");
+                g_fns.getRate = (ParamWeaponBoolI16Fn)GetProcAddress(standard, "?GetRate@IParameter@core@@QEAAFW4EWeaponParameterType@@_N@Z");
 
-                g_fns.getCondStr = (ParamFloatFn)GetProcAddress(standard, "?GetconditionStr@IParameterBase2@core@@QAEMXZ");
-                g_fns.getCondInt = (ParamFloatFn)GetProcAddress(standard, "?GetconditionInt@IParameterBase2@core@@QAEMXZ");
-                g_fns.getCondDex = (ParamFloatFn)GetProcAddress(standard, "?GetconditionDex@IParameterBase2@core@@QAEMXZ");
-                g_fns.getCondWill = (ParamFloatFn)GetProcAddress(standard, "?GetconditionWill@IParameterBase2@core@@QAEMXZ");
-                g_fns.getCondLuck = (ParamFloatFn)GetProcAddress(standard, "?GetconditionLuck@IParameterBase2@core@@QAEMXZ");
+                g_fns.getCondStr = (ParamFloatFn)GetProcAddress(standard, "?GetconditionStr@IParameterBase2@core@@QEAAMXZ");
+                g_fns.getCondInt = (ParamFloatFn)GetProcAddress(standard, "?GetconditionInt@IParameterBase2@core@@QEAAMXZ");
+                g_fns.getCondDex = (ParamFloatFn)GetProcAddress(standard, "?GetconditionDex@IParameterBase2@core@@QEAAMXZ");
+                g_fns.getCondWill = (ParamFloatFn)GetProcAddress(standard, "?GetconditionWill@IParameterBase2@core@@QEAAMXZ");
+                g_fns.getCondLuck = (ParamFloatFn)GetProcAddress(standard, "?GetconditionLuck@IParameterBase2@core@@QEAAMXZ");
 
-                g_fns.getToxicStr = (ParamFloatFn)GetProcAddress(standard, "?GettoxicStr@IParameterBase2@core@@QAEMXZ");
-                g_fns.getToxicInt = (ParamFloatFn)GetProcAddress(standard, "?GettoxicInt@IParameterBase2@core@@QAEMXZ");
-                g_fns.getToxicDex = (ParamFloatFn)GetProcAddress(standard, "?GettoxicDex@IParameterBase2@core@@QAEMXZ");
-                g_fns.getToxicWill = (ParamFloatFn)GetProcAddress(standard, "?GettoxicWill@IParameterBase2@core@@QAEMXZ");
-                g_fns.getToxicLuck = (ParamFloatFn)GetProcAddress(standard, "?GettoxicLuck@IParameterBase2@core@@QAEMXZ");
+                g_fns.getToxicStr = (ParamFloatFn)GetProcAddress(standard, "?GettoxicStr@IParameterBase2@core@@QEAAMXZ");
+                g_fns.getToxicInt = (ParamFloatFn)GetProcAddress(standard, "?GettoxicInt@IParameterBase2@core@@QEAAMXZ");
+                g_fns.getToxicDex = (ParamFloatFn)GetProcAddress(standard, "?GettoxicDex@IParameterBase2@core@@QEAAMXZ");
+                g_fns.getToxicWill = (ParamFloatFn)GetProcAddress(standard, "?GettoxicWill@IParameterBase2@core@@QEAAMXZ");
+                g_fns.getToxicLuck = (ParamFloatFn)GetProcAddress(standard, "?GettoxicLuck@IParameterBase2@core@@QEAAMXZ");
 
-                g_fns.itemGetClassId = (ItemGetClassIdFn)GetProcAddress(standard, "?GetDBClassId@IItem@core@@QBEKXZ");
-                g_fns.itemGetQuality = (ItemGetQualityFn)GetProcAddress(standard, "?GetQuality@IItem@core@@QBEJXZ");
-                g_fns.findItemDbDesc = (FindItemDbDescFn)GetProcAddress(standard, "?stdapi_FindItemDBDesc@core@@YAPBUSItemDBDesc@@K@Z");
+                g_fns.itemGetClassId = (ItemGetClassIdFn)GetProcAddress(standard, "?GetDBClassId@IItem@core@@QEBAKXZ");
+                g_fns.itemGetQuality = (ItemGetQualityFn)GetProcAddress(standard, "?GetQuality@IItem@core@@QEBAJXZ");
+                g_fns.findItemDbDesc = (FindItemDbDescFn)GetProcAddress(standard, "?stdapi_FindItemDBDesc@core@@YAPEBUSItemDBDesc@@K@Z");
                 g_fns.itemDescGetName = (ItemDescStrFn)GetProcAddress(standard,
-                    ("?GetName@SItemDBDesc@@QBEABV" + t + "@esl@@XZ").c_str());
+                    ("?GetName@SItemDBDesc@@QEBAAEBV" + t + "@esl@@XZ").c_str());
                 g_fns.itemDescGetImageName = (ItemDescStrFn)GetProcAddress(standard,
-                    ("?GetImageName@SItemDBDesc@@QBEABV" + t + "@esl@@XZ").c_str());
+                    ("?GetImageName@SItemDBDesc@@QEBAAEBV" + t + "@esl@@XZ").c_str());
             }
 
             if (skill != nullptr) {
                 g_fns.durBerserk = (SkillDurationFn)GetProcAddress(skill,
-                    "?_GetDuration@CSkillBerserker@core@@ABEKAAUSSkillContext@2@@Z");
+                    "?_GetDuration@CSkillBerserker@core@@AEBAKAEAUSSkillContext@2@@Z");
                 g_fns.durFinalHit = (SkillDurationFn)GetProcAddress(skill,
-                    "?get_duration@CSkillInfiniteSlash@core@@ABEKAAUSSkillContext@2@@Z");
+                    "?get_duration@CSkillInfiniteSlash@core@@AEBAKAEAUSSkillContext@2@@Z");
                 g_fns.durFinalShot = (SkillDurationFn)GetProcAddress(skill,
-                    "?get_duration@CSkillFinalShot@core@@ABEKAAUSSkillContext@2@@Z");
+                    "?get_duration@CSkillFinalShot@core@@AEBAKAEAUSSkillContext@2@@Z");
                 g_fns.durWindGuard = (SkillDurationFn)GetProcAddress(skill,
-                    "?get_duration@CSkillWindBreaker@core@@ABEKAAUSSkillContext@2@@Z");
+                    "?get_duration@CSkillWindBreaker@core@@AEBAKAEAUSSkillContext@2@@Z");
                 g_fns.durDemigod = (SkillDurationFn)GetProcAddress(skill,
-                    "?get_duration@CSkillDemigodTransform@core@@ABEKABUSSkillContext@2@@Z");
+                    "?get_duration@CSkillDemigodTransform@core@@AEBAKAEBUSSkillContext@2@@Z");
                 g_fns.durHailstorm = (SkillDurationFn)GetProcAddress(skill,
-                    "?_GetSkillDuration@CSkillBlizzardStrike@core@@ABEKAAUSSkillContext@2@@Z");
+                    "?_GetSkillDuration@CSkillBlizzardStrike@core@@AEBAKAEAUSSkillContext@2@@Z");
                 g_fns.hailstormGetPrepareTime = (HailstormPrepareTimeFn)GetProcAddress(skill,
-                    "?_GetPrepareTime@CSkillBlizzardStrike@core@@ABE_KAAUSSkillContext@2@@Z");
+                    "?_GetPrepareTime@CSkillBlizzardStrike@core@@AEBA_KAEAUSSkillContext@2@@Z");
                 g_fns.hailstormGetCurrentPhase = (HailstormPhaseFn)GetProcAddress(skill,
-                    "?_GetCurrentPhase@CSkillBlizzardStrike@core@@ABEEAAUSSkillContext@2@@Z");
+                    "?_GetCurrentPhase@CSkillBlizzardStrike@core@@AEBAEAEAUSSkillContext@2@@Z");
                 g_fns.hailstormGetMaxPhase = (HailstormPhaseFn)GetProcAddress(skill,
-                    "?_GetMaxPhase@CSkillBlizzardStrike@core@@ABEEAAUSSkillContext@2@@Z");
+                    "?_GetMaxPhase@CSkillBlizzardStrike@core@@AEBAEAEAUSSkillContext@2@@Z");
             }
 
             if (mint != nullptr) {
-                g_fns.msgReadU64 = (MsgReadU64Fn)GetProcAddress(mint, "?ReadU64@CMessage@mint@@QAE_KXZ");
-                g_fns.getObjectId = (GetObjectIdFn)GetProcAddress(mint, "?GetObjectId@CObject@mint@@QBE_KXZ");
+                g_fns.msgReadU64 = (MsgReadU64Fn)GetProcAddress(mint, "?ReadU64@CMessage@mint@@QEAA_KXZ");
+                g_fns.getObjectId = (GetObjectIdFn)GetProcAddress(mint, "?GetObjectId@CObject@mint@@QEBA_KXZ");
             }
         }
 

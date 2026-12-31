@@ -24,15 +24,28 @@ static string gameFolder() {
     return path.substr(0, path.find_last_of("\\/"));
 }
 
-// Only initialize when the file is named Kanan.asi so renamed backups kept in system\mss\
-// (e.g. Kanan_old.asi, Kanan (1).asi) are skipped when Miles loads every *.asi in that folder.
+// On x64 the DLL is the version.dll proxy in the game folder (the game's ESL.dll imports
+// GetFileVersionInfoSizeW/GetFileVersionInfoW/VerQueryValueW from it). Its exports are
+// forwarded to version_real.dll (a copy of the system DLL) next to it.
+#ifdef _WIN64
+#pragma comment(linker, "/export:GetFileVersionInfoSizeW=version_real.GetFileVersionInfoSizeW")
+#pragma comment(linker, "/export:GetFileVersionInfoW=version_real.GetFileVersionInfoW")
+#pragma comment(linker, "/export:VerQueryValueW=version_real.VerQueryValueW")
+#endif
+
+// Only initialize when the file has the expected name so renamed backups in the game folder
+// are skipped.
 static bool isExpectedDllName(HMODULE hModule) {
     wchar_t path[MAX_PATH]{};
     if (GetModuleFileNameW(hModule, path, MAX_PATH) == 0) {
         return true; // Fail open if the path can't be queried.
     }
     auto name = wcsrchr(path, L'\\');
+#ifdef _WIN64
+    return _wcsicmp(name != nullptr ? name + 1 : path, L"version.dll") == 0;
+#else
     return _wcsicmp(name != nullptr ? name + 1 : path, L"Kanan.asi") == 0;
+#endif
 }
 
 // Single-instance guard so two copies of Kanan.asi loaded into the same Client.exe

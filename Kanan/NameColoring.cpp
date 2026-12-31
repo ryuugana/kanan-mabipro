@@ -1,5 +1,6 @@
 #include <imgui.h>
 
+#include <FunctionHook.hpp>
 #include <Scan.hpp>
 
 #include "Log.hpp"
@@ -8,19 +9,33 @@
 using namespace std;
 
 namespace kanan {
-    // G13 client (Pleione.dll), where a character's ALT name gets its colors. The name object is in
-    // esi (text color at +0x58, outline color at +0x5C, both 0xAARRGGBB), the character in edi:
-    //   jmp +0Eh                             (you: keep the colors just set)
-    //   mov dword ptr [esi+58h], FF3366FFh   (everyone else)
-    //   mov dword ptr [esi+5Ch], 303366FFh
-    //   mov ecx, edi
-    //   call [core::ICharacter::IsNPC]
-    // The call is pointed at our hook, which sets the colors and then calls IsNPC itself.
+    // 700.2 x64 (Pleione.dll): FUN_180419476 (0x180419476, 272 bytes), the routine that gives a
+    // character's ALT name its colours. param_1 (rcx) is the name object, param_2 (rdx) the
+    // ICharacter. Same code as the old x86 site (0x63a77215 in 606.1), recompiled:
+    //   mov eax, 0ff99cc00h / mov ecx, 0ff3366ffh / cmove ecx, eax   ; text colour ("you" = 99cc00)
+    //   mov eax, 3099cc00h  / mov edx, 303366ffh  / cmove edx, eax   ; outline colour
+    //   mov dword ptr [rsi+84h], ecx        ; text colour     (old +0x58)
+    //   mov dword ptr [rsi+88h], edx        ; outline colour  (old +0x5C)
+    //   mov rcx, rdi                        ; character
+    //   call qword ptr [rip+..]             ; core::ICharacter::IsNPC  (0x1804194df, old hook point)
+    //   ...                                 ; NPC -> race name, else GetName
+    // rsi = name object, rdi = character at the call.
+    //
+    // The old mod replaced the IsNPC call with a naked stub that set the colours and tail-jumped
+    // into IsNPC. On x64 the call is an indirect `ff 15` and the client's IsNPC still lives in
+    // Standard.dll, so instead we hook the whole function (MinHook), let it run, then overwrite
+    // the two colour fields (they are read later, when the name is drawn).
     namespace {
-        constexpr auto namePattern = "EB ? C7 46 ? FF 66 33 FF C7 46 ? FF 66 33 30 8B CF FF 15";
-        constexpr uintptr_t callOffset = 0x12;
-        constexpr uintptr_t textColorOffset = 0x58;
-        constexpr uintptr_t outlineColorOffset = 0x5C;
+        constexpr auto namePattern = "FF 66 33 FF 0F 44 C8 B8 00 CC 99 30 BA FF 66 33 30 0F 44 D0";
+
+        // Offsets in the name object (700.2). Old x86: text +0x58, outline +0x5C.
+        constexpr uintptr_t textColorOffset = 0x84;
+        constexpr uintptr_t outlineColorOffset = 0x88;
+
+        // "You" detection, as in FUN_180419476: [nameObj+0x128] == *(*(Pleione+0xD300B0) + 0x120).
+        constexpr uintptr_t nameOwnerOffset = 0x128;
+        constexpr uintptr_t worldGlobalRva = 0xD300B0;
+        constexpr uintptr_t localIdOffset = 0x120;
 
         struct NameColor {
             uint32_t text;
@@ -34,9 +49,12 @@ namespace kanan {
         constexpr NameColor petColor{ 0xFFFFCC00, 0x00FFCC00 };
         constexpr NameColor friendlyNPCColor{ 0xFFFF6600, 0x00993300 };
         constexpr NameColor monsterColor{ 0xFFFF00FF, 0x003E62FF };
+
+        static NameColoring* g_mod{ nullptr };
+        static uintptr_t g_worldGlobal{ 0 };
     }
 
-    using IsCharacterType = bool(__thiscall*)(uintptr_t character);
+    using IsCharacterType = bool(__fastcall*)(uintptr_t character);
 
     static IsCharacterType g_nameIsElf{ nullptr };
     static IsCharacterType g_nameIsGiant{ nullptr };
@@ -44,38 +62,77 @@ namespace kanan {
     static IsCharacterType g_nameIsGoodNPC{ nullptr };
     static IsCharacterType g_nameIsNPC{ nullptr };
 
-    static void __stdcall setNameColor(uintptr_t character, uintptr_t name) {
-        auto color = humanColor;
-
-        if (g_nameIsElf(character)) {
-            color = elfColor;
-        }
-        else if (g_nameIsGiant(character)) {
-            color = giantColor;
-        }
-        else if (g_nameIsPet(character)) {
-            color = petColor;
-        }
-        else if (g_nameIsGoodNPC(character)) {
-            color = friendlyNPCColor;
-        }
-        else if (g_nameIsNPC(character)) {
-            color = monsterColor;
+    // Whether the name object belongs to the local player ("you"), whose colours the client sets
+    // itself (0xFF99CC00 / 0x3099CC00). SEH-guarded: the world pointer is null outside the game.
+    static bool isOwnName(uintptr_t name) {
+        if (g_worldGlobal == 0) {
+            return false;
         }
 
-        *(uint32_t*)(name + textColorOffset) = color.text;
-        *(uint32_t*)(name + outlineColorOffset) = color.outline;
+        __try {
+            const uintptr_t block = *(const uintptr_t*)g_worldGlobal;
+
+            if (block == 0) {
+                return false;
+            }
+
+            return *(const uint64_t*)(name + nameOwnerOffset) == *(const uint64_t*)(block + localIdOffset);
+        }
+        __except (EXCEPTION_EXECUTE_HANDLER) {
+            return false;
+        }
     }
 
-    // Stands in for the client's call to IsNPC: sets the colors, then does the call the client
-    // made (IsNPC returns straight to the client).
-    static __declspec(naked) void hookNameColor() {
-        __asm {
-            push    esi
-            push    edi
-            call    setNameColor
-            mov     ecx, edi
-            jmp     dword ptr [g_nameIsNPC]
+    static NameColor nameColorFor(uintptr_t character) {
+        if (g_nameIsElf(character)) {
+            return elfColor;
+        }
+
+        if (g_nameIsGiant(character)) {
+            return giantColor;
+        }
+
+        if (g_nameIsPet(character)) {
+            return petColor;
+        }
+
+        if (g_nameIsGoodNPC(character)) {
+            return friendlyNPCColor;
+        }
+
+        if (g_nameIsNPC(character)) {
+            return monsterColor;
+        }
+
+        return humanColor;
+    }
+
+    // void __fastcall FUN_180419476(nameObj* name, ICharacter* character)
+    void __fastcall NameColoring::hookedSetNameColor(void* name, void* character) {
+        if (g_mod == nullptr || g_mod->m_hook == nullptr) {
+            return;
+        }
+
+        auto original = (decltype(hookedSetNameColor)*)g_mod->m_hook->getOriginal();
+
+        original(name, character);
+
+        if (!g_mod->m_isEnabled || name == nullptr || character == nullptr) {
+            return;
+        }
+
+        if (isOwnName((uintptr_t)name)) {
+            return;
+        }
+
+        __try {
+            const auto color = nameColorFor((uintptr_t)character);
+
+            *(uint32_t*)((uintptr_t)name + textColorOffset) = color.text;
+            *(uint32_t*)((uintptr_t)name + outlineColorOffset) = color.outline;
+        }
+        __except (EXCEPTION_EXECUTE_HANDLER) {
+            log("[NameColoring] access violation while colouring a name");
         }
     }
 
@@ -83,18 +140,20 @@ namespace kanan {
         : PatchMod{ "Name Coloring", "" },
         m_isEnabled{ false },
         m_isReady{ false },
-        m_patch{}
+        m_hook{}
     {
         log("[NameColoring] Entering constructor...");
+
+        g_mod = this;
 
         auto standard = GetModuleHandleA("Standard.dll");
 
         if (standard != nullptr) {
-            g_nameIsElf = (IsCharacterType)GetProcAddress(standard, "?IsElf@ICharacter@core@@QBE_NXZ");
-            g_nameIsGiant = (IsCharacterType)GetProcAddress(standard, "?IsGiant@ICharacter@core@@QBE_NXZ");
-            g_nameIsPet = (IsCharacterType)GetProcAddress(standard, "?IsPet@ICharacter@core@@QBE_NXZ");
-            g_nameIsGoodNPC = (IsCharacterType)GetProcAddress(standard, "?IsGoodNPC@ICharacter@core@@QBE_NXZ");
-            g_nameIsNPC = (IsCharacterType)GetProcAddress(standard, "?IsNPC@ICharacter@core@@QBE_NXZ");
+            g_nameIsElf = (IsCharacterType)GetProcAddress(standard, "?IsElf@ICharacter@core@@QEBA_NXZ");
+            g_nameIsGiant = (IsCharacterType)GetProcAddress(standard, "?IsGiant@ICharacter@core@@QEBA_NXZ");
+            g_nameIsPet = (IsCharacterType)GetProcAddress(standard, "?IsPet@ICharacter@core@@QEBA_NXZ");
+            g_nameIsGoodNPC = (IsCharacterType)GetProcAddress(standard, "?IsGoodNPC@ICharacter@core@@QEBA_NXZ");
+            g_nameIsNPC = (IsCharacterType)GetProcAddress(standard, "?IsNPC@ICharacter@core@@QEBA_NXZ");
         }
 
         if (g_nameIsElf == nullptr || g_nameIsGiant == nullptr || g_nameIsPet == nullptr ||
@@ -113,26 +172,26 @@ namespace kanan {
             return;
         }
 
-        auto call = *address + callOffset;
-        auto target = **(uintptr_t**)(call + 2);
+        // The pattern is inside FUN_180419476, which starts 0x46 bytes before the match
+        // (the match is the `mov ecx, 0ff3366ffh` at 0x1804194bc; the function entry is
+        // 0x180419476). Derive the entry from the pattern so a rebuild that shifts the function
+        // still hooks the start of it.
+        const auto fn = *address - 0x46;
 
-        // Only take over the call if it is the IsNPC call expected.
-        if (target != (uintptr_t)g_nameIsNPC) {
-            log("[NameColoring] The name color code at %p isn't the one expected (calls %p)", *address, target);
+        if (*(const uint8_t*)fn != 0x55 || *(const uint8_t*)(fn + 1) != 0x56 || *(const uint8_t*)(fn + 2) != 0x57) {
+            log("[NameColoring] Unexpected code at %p, not hooking", (void*)fn);
             log("[NameColoring] Leaving constructor");
             return;
         }
 
-        auto rel = (int32_t)((uintptr_t)&hookNameColor - (call + 6));
+        if (auto pleione = GetModuleHandleA("Pleione.dll")) {
+            g_worldGlobal = (uintptr_t)pleione + worldGlobalRva;
+        }
 
-        m_patch.address = call;
-        m_patch.bytes = {
-            0x90, 0xE8,
-            (int16_t)(rel & 0xFF), (int16_t)((rel >> 8) & 0xFF), (int16_t)((rel >> 16) & 0xFF), (int16_t)((rel >> 24) & 0xFF)
-        };
-        m_isReady = true;
+        m_hook = make_unique<FunctionHook>(fn, (uintptr_t)&NameColoring::hookedSetNameColor);
+        m_isReady = m_hook->isValid();
 
-        log("[NameColoring] Found the name color code at %p", *address);
+        log("[NameColoring] Name color code at %p (function %p): %s", (void*)*address, (void*)fn, m_isReady ? "hooked" : "failed to hook");
         log("[NameColoring] Leaving constructor");
     }
 
@@ -142,13 +201,6 @@ namespace kanan {
         }
 
         log("[NameColoring] Toggling %s", m_isEnabled ? "on" : "off");
-
-        if (m_isEnabled) {
-            patch(m_patch);
-        }
-        else {
-            undoPatch(m_patch);
-        }
     }
 
     void NameColoring::onPatchUI() {

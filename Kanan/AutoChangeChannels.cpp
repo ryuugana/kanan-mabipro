@@ -4,40 +4,50 @@
 
 #include "Kanan.hpp"
 #include "Log.hpp"
+#include "GroundDrawing.hpp"
 
 #include "AutoChangeChannels.hpp"
 
 namespace kanan {
 static AutoChangeChannels* g_auto_cc{};
+using OnAddFn = void(__fastcall*)(void* condMgr, int conditionId, bool flag);
+static OnAddFn g_orig_on_add{};
+
+// 700.2 x64: the character's condition manager (core::IConditionMgr*) lives at CCharacter+0xE0
+// (was +0xA4 in the x86 headers; verified via Standard/Pleione code that reads
+// *(IConditionMgr**)(character+0xe0) and CCharacter vtable getter 0x1801274f8 mov rax,[rcx+0xe0]).
+static constexpr uintptr_t characterConditionMgrOffset = 0xE0;
+
 AutoChangeChannels::AutoChangeChannels() {
     log("[AutoChangeChannels] Entering constructor");
 
-    auto call_something = scan("client.exe", "E8 ? ? ? ? C6 45 FC ? 8D 45 A4 89 45 14");
+    // The old x86 code scanned client.exe for a call chain into
+    // CCharacter::CConditionMgr::AddCondition(ConditionInfo*). Client.exe is only a launcher on
+    // 606.1/700.2 (the pattern matched nothing there), and CConditionMgr no longer exists as an
+    // exported/RTTI class in 700.2 Pleione.dll. The condition add now goes through the Standard.dll
+    // core::IConditionMgr interface; hook OnAdd (void OnAdd(this, id, bool), Standard 0x1801e9596).
+    auto standard = GetModuleHandleA("Standard.dll");
+    auto onAdd = standard != nullptr
+        ? GetProcAddress(standard, "?OnAdd@IConditionMgr@core@@EEAAXW4ECharacterCondition@@_N@Z")
+        : nullptr;
 
-    if (!call_something) {
-        log("[AutoChangeChannels] Failed to find call_something address!");
+    if (onAdd == nullptr) {
+        log("[AutoChangeChannels] Failed to find core::IConditionMgr::OnAdd!");
         return;
-    } else {
-        log("[AutoChangeChannels] Found call_something @ %p", *call_something);
     }
 
-    auto call_add_condition = scan("client.exe", rel_to_abs(*call_something + 1), "E8 ? ? ? ? 8B 08");
+    log("[AutoChangeChannels] Found core::IConditionMgr::OnAdd @ %p", (void*)onAdd);
 
-    if (!call_add_condition) {
-        log("[AutoChangeChannels] Failed to find call_add_condition address!");
-        return;
-    } else {
-        log("[AutoChangeChannels] Found call_add_condition @ %p", *call_add_condition);
+    m_add_condition_hook = std::make_unique<FunctionHook>((uintptr_t)onAdd, (uintptr_t)&AutoChangeChannels::hooked_on_add);
+
+    if (m_add_condition_hook->isValid()) {
+        g_orig_on_add = (OnAddFn)m_add_condition_hook->getOriginal();
+        log("[AutoChangeChannels] Hooked OnAdd");
     }
-
-    auto add_condition = rel_to_abs(*call_add_condition + 1);
-
-    log("[AutoChangeChannels] Found add_condition @ %p", add_condition);
-
-    m_add_condition_hook =
-        std::make_unique<FunctionHook>(add_condition, (uintptr_t)&AutoChangeChannels::hooked_add_condition);
-
-    log("[AutoChangeChannels] Hooked add_condition");
+    else {
+        log("[AutoChangeChannels] Failed to hook OnAdd");
+        m_add_condition_hook.reset();
+    }
 
     g_auto_cc = this;
 
@@ -123,32 +133,39 @@ void AutoChangeChannels::onConfigSave(Config& cfg) {
     cfg.set<bool>("AutoChangeChannels.WhenTargetted", m_cc_when_targeted);
 }
 
-int __fastcall AutoChangeChannels::hooked_add_condition(CCharacter::CConditionMgr::CCondition* condition, uint32_t EDX,
-    int a2, char a3, int a4, int a5, ConditionInfo* info) {
-
-    if (g_auto_cc->m_is_enabled && info != nullptr) {
+// 700.2 x64: core::IConditionMgr::OnAdd (Standard.dll 0x1801e9596):
+//   void OnAdd(IConditionMgr* this /*rcx*/, ECharacterCondition id /*edx*/, bool flag /*r8b*/)
+// Hooks the condition manager the local character owns (CCharacter+0xE0).
+// TODO(x64): if a Pleione subclass overrides this virtual and doesn't call the base, the hook
+// may not fire - verify in client; fall back to IConditionMgr::Add if needed.
+void __fastcall AutoChangeChannels::hooked_on_add(void* condMgr, int conditionId, bool flag) {
+    if (g_auto_cc != nullptr && g_auto_cc->m_is_enabled && condMgr != nullptr) {
         // Note: you can find the IDs in data/db/characondition.xml if they ever change or more need
         // to be added.
-        switch (info->id) {
+        switch (conditionId) {
         case 360: // Fairy
         case 317: // Smash bleed
         case 296: // Celestial spike
         {
-            auto game = g_kanan->getGame();
-            auto me = game->getLocalCharacter();
+            auto me = ground::localCharacter();
 
             if (me != nullptr) {
-                auto condition_mgr = me->condition;
+                auto localCondMgr = *reinterpret_cast<void**>(reinterpret_cast<uintptr_t>(me) + characterConditionMgrOffset);
 
-                if (condition_mgr != nullptr && condition == condition_mgr->condition) {
-                    game->changeChannel(g_auto_cc->m_channel);
+                if (localCondMgr != nullptr && condMgr == localCondMgr) {
+                    auto game = g_kanan->getGame();
+
+                    if (game != nullptr) {
+                        game->changeChannel(g_auto_cc->m_channel);
+                    }
                 }
             }
         }
         }
     }
 
-    auto orig = (decltype(hooked_add_condition)*)g_auto_cc->m_add_condition_hook->getOriginal();
-    return orig(condition, EDX, a2, a3, a4, a5, info);
+    if (g_orig_on_add != nullptr) {
+        g_orig_on_add(condMgr, conditionId, flag);
+    }
 }
 } // namespace kanan

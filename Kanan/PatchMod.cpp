@@ -240,11 +240,18 @@ namespace kanan {
         }
         DWORD curProtection;
         VirtualProtect(toHook, len, PAGE_EXECUTE_READWRITE, &curProtection);
-        memset(toHook, 0x90, len);
 
-        DWORD relativeAddress = ((DWORD)ourFunct - (DWORD)toHook) - 5;
+        // x64: addresses are 64-bit; the rel32 is (target - site - 5) and must fit in int32.
+        const int64_t relativeAddress = (int64_t)ourFunct - (int64_t)toHook - 5;
+        if (relativeAddress < INT32_MIN || relativeAddress > INT32_MAX)
+        {
+            VirtualProtect(toHook, len, curProtection, &curProtection);
+            return false;
+        }
+
+        memset(toHook, 0x90, len);
         *(BYTE*)toHook = 0xE8;
-        *(DWORD*)((DWORD)toHook + 1) = relativeAddress;
+        *(int32_t*)((BYTE*)toHook + 1) = (int32_t)relativeAddress;
 
         DWORD temp;
         VirtualProtect(toHook, len, curProtection, &temp);
@@ -260,11 +267,17 @@ namespace kanan {
 		}
 		DWORD curProtection;
 		VirtualProtect(toHook, len, PAGE_EXECUTE_READWRITE, &curProtection);
-		memset(toHook, 0x90, len);
 
-		DWORD relativeAddress = ((DWORD)ourFunct - (DWORD)toHook) - 5;
+		const int64_t relativeAddress = (int64_t)ourFunct - (int64_t)toHook - 5;
+		if (relativeAddress < INT32_MIN || relativeAddress > INT32_MAX)
+		{
+			VirtualProtect(toHook, len, curProtection, &curProtection);
+			return false;
+		}
+
+		memset(toHook, 0x90, len);
 		*(BYTE*)toHook = 0xE9;
-		*(DWORD*)((DWORD)toHook + 1) = relativeAddress;
+		*(int32_t*)((BYTE*)toHook + 1) = (int32_t)relativeAddress;
 
 		DWORD temp;
 		VirtualProtect(toHook, len, curProtection, &temp);

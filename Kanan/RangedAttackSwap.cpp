@@ -13,12 +13,20 @@ namespace kanan {
         m_choice{ 0 },
         m_patch{}
     {
-        auto address = scan("client.exe", "B8 09 52 00 00 5F");
+        // 700.2 x64: the action-name -> skill-id table the client builds at start-up is
+        // pleione::FUN_1800a0958 (Pleione.dll 0x1800a0958, 3414 bytes; 606.1 x86:
+        // FUN_638b77e2). Each entry builds a CString for the action name and calls
+        // 0x1800a1736(this, id16 in dx, &name):
+        //   1800a1532: 66 BA 09 52   mov dx, 5209h   ; "ranged_attack"
+        //   1800a1536: E8 FB 01 00 00 call 0x1800a1736
+        // (the old mod patched `mov eax,5209h` in Client.exe, which no longer contains it).
+        // The skill id is the 16-bit immediate at match + 2 (0x1800a1534).
+        auto address = scan("Pleione.dll", "66 BA 09 52 E8 ? ? ? ? 48 8D 15");
 
         if (address) {
-            log("Got RangedAttackSwap %p", *address);
+            log("Got RangedAttackSwap %p", (void*)*address);
 
-            m_patch.address = *address + 1;
+            m_patch.address = *address + 2;
             m_patch.bytes = { 0x09, 0x52 };
         }
         else {
@@ -72,9 +80,13 @@ namespace kanan {
             m_patch.bytes = { 0xFB, 0x55 };
             break;
         case 6: //Spider Shot
+            // TODO(x64): 0x5214 has no `mov dx,imm16` entry in the 700.2 mapping table
+            // (FUN_1800a0958) - neither does Urgent Shot (0x5216). Patching ranged_attack to it
+            // probably maps the basic ranged attack to an unknown skill; verify before enabling.
             m_patch.bytes = { 0x14, 0x52 };
             break;
         case 7: //Urgent Shot
+            // TODO(x64): see case 6 (0x5216 missing from the 700.2 table).
             m_patch.bytes = { 0x16, 0x52 };
             break;
         default: //Disable on default

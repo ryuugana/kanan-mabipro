@@ -9,69 +9,107 @@
 using namespace std;
 
 namespace kanan {
+    // 700.2 x64 anchors (see recon/G4.md):
+    // - Renderer2 keeps the renderer context in the exported globals
+    //   g_cRendererContextBlock (0x1802A0DD8, the object) / g_cRendererBlock (0x1802A0DD0, pointer
+    //   to it). The renderer's first pointer-sized field (old +0x24, now +0x38) is CRendererContext::
+    //   Default2DScene; the old mod's CRenderer::camera was that slot.
+    // - CWorld / CAccount / CInterfaceMgr / CPleione singletons are TSingleton<> blocks in Pleione's
+    //   .data (8-byte pointer variables): 0x180D300B8 (CWorld), 0x180D300C0 (CAccount),
+    //   0x180D300B0 (CInterfaceMgr), 0x180D300A8 (CPleione). Only CAccount (and CPleione) still have
+    //   an exported s_pInstanceBlock; the others are found by their TSingleton ctor allocation.
+    constexpr auto rendererInitPattern =
+        "56 48 83 EC 20 48 89 CE 8B 05 ? ? ? ? 85 C0 75 ? 48 8D 0D ? ? ? ? 48 89 0D ? ? ? ? "
+        "E8 ? ? ? ? 8B 05 ? ? ? ? FF C0 89 05 ? ? ? ? 48 89 F0 48 83 C4 20 5E C3";
+    // TSingleton<CWorld> ctor: operator_new(0x158) stored into s_pInstanceBlock.
+    constexpr auto worldBlockPattern = "B9 58 01 00 00 E8 ? ? ? ? 48 89 05 ? ? ? ? BA 58 01 00 00";
+    // TSingleton<CAccount> ctor: operator_new(0x1D8).
+    constexpr auto accountBlockPattern = "B9 D8 01 00 00 E8 ? ? ? ? 48 89 05 ? ? ? ? BA D8 01 00 00";
+
+    // Reads the RIP-relative target of `48 89 05 disp32` at pattern start + 0xA (disp32 at +0xD,
+    // next instruction at +0x11).
+    static uintptr_t blockAddressFromCtorPattern(const char* module, const char* pattern) {
+        auto hit = scan(module, pattern);
+
+        if (!hit) {
+            return 0;
+        }
+
+        auto next = *hit + 0x11;
+
+        return next + (uintptr_t)(intptr_t)*(int32_t*)(*hit + 0xD);
+    }
+
     Game::Game()
         : m_rendererPtr{ nullptr },
-        m_entityListPtr{ nullptr }, 
-        m_worldPtr{nullptr}, 
-        m_accountPtr{nullptr}
+        m_entityListPtr{ nullptr },
+        m_worldPtr{ nullptr },
+        m_accountPtr{ nullptr }
     {
         log("Entering Game constructor.");
 
-        // Find the game's global renderer pointer (g_cRenderer2 + 0x24 = m_pCamera).
-        if (auto rendererInit = scan("Renderer2.dll", "83 3D ? ? ? ? 00 75 17 B9 ? ? ? ? 89 0D ? ? ? ? 89 4D ? 83 65 ? 00")) {
-            m_rendererPtr = (CRenderer*)(*(uintptr_t*)(*rendererInit + 10) + 0x24);
+        // Find the game's renderer context pointer.
+        auto hRenderer = GetModuleHandleA("Renderer2.dll");
 
-            log("Got CRendererPtr %p", m_rendererPtr);
-        }
-        else {
-            error("Failed to find address of CRendererPtr.");
-        }
-        
-        // Find the games global entity list pointer.
-        auto entityListAddress = scan("Pleione.dll", "? ? 03 01 00 00 00 00 00 00 00 00 00 00 00 D8");
+        if (hRenderer != nullptr) {
+            auto context = (uintptr_t)GetProcAddress(hRenderer, "?g_cRendererContextBlock@pleione@@3PAEA");
 
-        if (entityListAddress) {
-            m_entityListPtr = *(CEntityListPtr**)(*entityListAddress);
-
-            log("Got CEntityListPtr %p", m_entityListPtr);
-        }
-        else {
-            // MabiPro's client has no such static list; characters are looked up through the
-            // game's own core::stdapi_FindCharacter instead (see getCharacterByID).
-            log("No static CEntityListPtr; using the game's character lookup instead.");
-        }
-
-        // Find the game's global world pointer via Pleione's exported TSingleton<CWorld> block.
-        HMODULE hPleione = GetModuleHandleA("Pleione.dll");
-        if (hPleione != nullptr) {
-            if (auto pWorldBlock = GetProcAddress(hPleione, "?s_pInstanceBlock@?$TSingleton@VCWorld@pleione@@@esl@@0PAEA")) {
-                m_worldPtr = reinterpret_cast<CWorldPtr*>(pWorldBlock);
-            }
-            else if (auto pGetWorld = GetProcAddress(hPleione, "?GetInstance@?$TSingleton@VCWorld@pleione@@@esl@@SAAAVCWorld@pleione@@XZ")) {
-                auto bytes = reinterpret_cast<const uint8_t*>(pGetWorld);
-                if (bytes[0] == 0xA1 && bytes[5] == 0xC3) {
-                    m_worldPtr = *(CWorldPtr**)(bytes + 1);
+            if (context == 0) {
+                if (auto rendererInit = scan("Renderer2.dll", rendererInitPattern)) {
+                    // lea rcx,[rip+disp32] at hit+0x12, disp at hit+0x15, next instruction hit+0x19.
+                    context = *rendererInit + 0x19 + (uintptr_t)(intptr_t)*(int32_t*)(*rendererInit + 0x15);
                 }
             }
+
+            if (context != 0) {
+                m_rendererPtr = (CRenderer*)(context + 0x38);
+
+                log("Got CRendererPtr %p", (void*)m_rendererPtr);
+            }
+            else {
+                error("Failed to find address of CRendererPtr.");
+            }
         }
 
-        if (m_worldPtr != nullptr) {
-            log("Got CWorldPtr %p", m_worldPtr);
-        }
-        else {
-            log("Failed to find CWorldPtr.");
+        // The legacy static entity list is not present in MabiPro's client. getCharacterByID
+        // falls back to the game's own core::stdapi_FindCharacter (see GroundDrawing).
+        m_entityListPtr = nullptr;
+        log("No static CEntityListPtr; using the game's character lookup instead.");
+
+        // Find the game's global CWorld singleton block (Pleione, 700.2: not exported any more).
+        if (auto hPleione = GetModuleHandleA("Pleione.dll")) {
+            auto block = (uintptr_t)GetProcAddress(hPleione, "?s_pInstanceBlock@?$TSingleton@VCWorld@pleione@@@esl@@0PEAEEA");
+
+            if (block == 0) {
+                block = blockAddressFromCtorPattern("Pleione.dll", worldBlockPattern);
+            }
+
+            if (block != 0) {
+                m_worldPtr = (CWorldPtr*)block;
+
+                log("Got CWorldPtr %p", (void*)m_worldPtr);
+            }
+            else {
+                log("Failed to find CWorldPtr.");
+            }
         }
 
-         // Find the games global account pointer.
-        auto accountAddress = scan("Pleione.dll", "8B 0D ? ? ? ? 56 8D 45 ? 50 E8 ? ? ? ? 8B C8 E8 ? ? ? ? 84 C0");
+        // Find the game's global CAccount singleton block (Pleione; still exported, new x64 mangling).
+        if (auto hPleione = GetModuleHandleA("Pleione.dll")) {
+            auto block = (uintptr_t)GetProcAddress(hPleione, "?s_pInstanceBlock@?$TSingleton@VCAccount@pleione@@@esl@@0PEAEEA");
 
-        if (accountAddress) {
-            m_accountPtr = *(CAccountPtr**)(*accountAddress + 2);
+            if (block == 0) {
+                block = blockAddressFromCtorPattern("Pleione.dll", accountBlockPattern);
+            }
 
-            log("Got CAccountPtr %p", m_accountPtr);
-        }
-        else {
-            log("Failed to find CAccountPtr.");
+            if (block != 0) {
+                m_accountPtr = (CAccountPtr*)block;
+
+                log("Got CAccountPtr %p", (void*)m_accountPtr);
+            }
+            else {
+                log("Failed to find CAccountPtr.");
+            }
         }
 
         log("Leaving Game constructor.");
@@ -117,102 +155,97 @@ namespace kanan {
     }
 
     KCharacter* Game::getLocalCharacter() {
-        // Your character's id as the interface manager keeps it (CInterfaceMgr +0xC0).
+        // Your character's id as the interface manager keeps it (CInterfaceMgr +0x120 in 700.2).
         if (ground::init()) {
             if (auto id = ground::localId(); id != 0) {
                 return getCharacterByID(id);
             }
         }
 
+        // Fallback: the world's local-player wrapper (CWorld +0xC0 -> wrapper, id at +0x10).
         auto world = getWorld();
 
         if (world == nullptr) {
             return nullptr;
         }
 
-        return getCharacterByID(world->localPlayerID);
+        __try {
+            auto local = *(void**)((uint8_t*)world + 0xC0);
+
+            if (local != nullptr) {
+                return getCharacterByID(*(uint64_t*)((uint8_t*)local + 0x10));
+            }
+        }
+        __except (EXCEPTION_EXECUTE_HANDLER) {
+        }
+
+        return nullptr;
     }
 
     void Game::changeChannel(int channel) {
-        static auto cc = (char(__thiscall*)(void*, CString**, char, char))scan("client.exe", "55 8B EC 6A ? 68 ? ? ? ? 64 A1 ? ? ? ? 50 83 EC ? 53 56 57 A1 ? ? ? ? 33 C5 50 8D 45 F4 64 A3 ? ? ? ? 8B D9 A1 ? ? ? ? 83 78 20 ?").value_or(0);
+        // TODO(x64): MabiPro's client has no channel-change function (the old official-client
+        // signature never matched 606.1 or 700.2 either - Client.exe is only a launcher, and no
+        // matching Pleione entry point was identified). The feature stays a no-op.
         static auto logged = false;
 
         if (!logged) {
-            log("Change channel function = %p", cc);
+            log("Change channel function unavailable on this client");
             logged = true;
         }
 
-        // MabiPro's client has no such function (the signature is from the official client), so
-        // never call through a null pointer.
-        if (cc == nullptr) {
-            return;
-        }
-        //patching to allow to work on nao
-        if (channel < 1 || channel > 10) {
-            return;
-        }
-
-        auto account = getAccount();
-
-        if (!account) {
-            return;
-        }
-
-        log("Account = %p", account);
-
-        string str{ "Ch" };
-
-        str += to_string(channel);
-
-        log("Channel = %s", str.c_str());
-
-        CString val{};
-
-        // CMessage::WriteString only needs these members.
-        val.capacity = sizeof(val.buffer) / 2;
-        val.length = str.length();
-        val.referenceCount = 1;
-
-        wcscpy_s((wchar_t*)val.buffer, val.capacity, widen(str).c_str());
-
-        auto val2 = &val;
-
-        cc(account, &val2, 0, 0);
+        (void)channel;
     }
 
     CRenderer* Game::getRenderer() const {
-        if (m_rendererPtr == nullptr || m_rendererPtr->camera == nullptr) {
+        if (m_rendererPtr == nullptr) {
             return nullptr;
         }
 
-        return m_rendererPtr;
+        // The struct is packed with 4-byte pointers from the x86 dump; read the pointer-sized
+        // scene slot directly (offset 0 of the CRenderer view at context + 0x38).
+        auto scene = *(void**)(void*)m_rendererPtr;
+
+        return scene != nullptr ? m_rendererPtr : nullptr;
     }
 
     CEntityList* Game::getEntityList() const {
-        if (m_entityListPtr == nullptr || m_entityListPtr->entityList == nullptr) {
+        if (m_entityListPtr == nullptr) {
             return nullptr;
         }
 
-        return m_entityListPtr->entityList + 0x28; // subtract offset to pointer
+        auto entityList = *(CEntityList**)m_entityListPtr;
+
+        if (entityList == nullptr) {
+            return nullptr;
+        }
+
+        return entityList + 0x28; // subtract offset to pointer (legacy layout)
     }
 
     CWorld* Game::getWorld() const {
-        if (m_worldPtr == nullptr || m_worldPtr->world == nullptr) {
+        if (m_worldPtr == nullptr) {
             return nullptr;
         }
 
-        return m_worldPtr->world;
+        // m_worldPtr is the address of Pleione's TSingleton<CWorld> block: an 8-byte pointer
+        // variable filled at runtime. Read it without touching the packed x86 struct.
+        auto world = *(CWorld**)(void*)m_worldPtr;
+
+        return world != nullptr ? world : nullptr;
     }
 
     CAccount* Game::getAccount() const {
-		if (m_accountPtr == nullptr || m_accountPtr->account == nullptr) {
-			return nullptr;
-		}
+        if (m_accountPtr == nullptr) {
+            return nullptr;
+        }
 
-		return m_accountPtr->account;
+        auto account = *(CAccount**)(void*)m_accountPtr;
+
+        return account != nullptr ? account : nullptr;
     }
 
-    // The login account name (CAccount + 0x10, wide); empty until the login form was submitted.
+    // The login account name (CAccount + 0x20 in 700.2 x64: wide, NUL-terminated inline buffer);
+    // empty until the login form was submitted.
     std::wstring Game::getAccountName() const {
         auto account = getAccount();
 
@@ -220,6 +253,6 @@ namespace kanan {
             return {};
         }
 
-        return std::wstring(account->accountName);
+        return std::wstring((const wchar_t*)((const uint8_t*)account + 0x20));
     }
-    }
+}

@@ -9,9 +9,13 @@ namespace kanan {
     // nighttime (held at midnight). Ported from AstralWorld's SetSkyTime
     // (pleione::CAtmosphere::SetSkyTime, Renderer2.dll); it was Disable Nighttime before it had the
     // nighttime choice.
+    //
+    // 700.2 (x64): SetSkyTime is hooked once with a FunctionHook (MinHook) and stays installed;
+    // m_choice only selects what the hook does with the time.
     class DisableNighttime : public PatchMod {
     public:
         DisableNighttime();
+        ~DisableNighttime();
 
         void onPatchUI() override;
 
@@ -26,9 +30,10 @@ namespace kanan {
             CHOICE_COUNT,
         };
 
-        Patch m_dayPatch;
-        Patch m_nightPatch;
         int m_choice;
+
+        // Hooked pleione::CAtmosphere::SetSkyTime(float): this = rcx, time = xmm1.
+        static void hookedSetSkyTime(void* self, float time);
 
         void apply();
     };

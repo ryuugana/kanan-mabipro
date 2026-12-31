@@ -17,7 +17,8 @@ namespace kanan {
     private:
         bool m_isEnabled;
         uintptr_t m_fileSystem;
-        int(__thiscall* m_setLookUpOrder)(uintptr_t fileSystem, int a2);
+        // esl::CFileSystem::SetLookUpOrder(EFileLookUpOrder): x64 member call, rcx = this, edx = order.
+        void(*m_setLookUpOrder)(uintptr_t fileSystem, int order);
 
         void apply();
     };
