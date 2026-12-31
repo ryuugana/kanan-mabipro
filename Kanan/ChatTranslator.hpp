@@ -41,16 +41,18 @@ namespace kanan {
         // 700.2 x64: mint::CMessage is 24 bytes (x86 was 12). Opaque storage: every access goes
         // through the Mint exports (Ctor/Read*/Write*/Get*) with a pointer, so the field layout
         // doesn't matter here.
-        // TODO(x64): the outgoing Send hooks that pass this by value are disabled (see
-        // installOutgoingHooks); the x64 by-value calling convention of CMessage was not verified.
+        // x64 ABI: CGameClient::Send / CMessengerClient::Send take the by-value CMessage as a
+        // hidden pointer in rdx (rcx = this); the callee destroys that temp before returning. The
+        // hook signatures therefore take RawCMessage* (matching rcx/rdx exactly) instead of a
+        // by-value copy, and the callee (our hook or the original) owns destroying the message.
         struct RawCMessage {
             alignas(8) uint8_t storage[24];
         };
         static_assert(sizeof(RawCMessage) == 24, "RawCMessage must hold the x64 mint::CMessage (24 bytes)");
 
         // Called by our outgoing send hooks on CGameClient::Send and CMessengerClient::Send.
-        bool handleGameClientSend(void* clientSelf, RawCMessage msg);
-        bool handleMessengerClientSend(void* clientSelf, RawCMessage msg);
+        bool handleGameClientSend(void* clientSelf, RawCMessage* msg);
+        bool handleMessengerClientSend(void* clientSelf, RawCMessage* msg);
 
         // Handles .tr <args> chat command and returns the local status message to display.
         std::wstring handleTranslateCommand(const std::wstring& args);
@@ -204,7 +206,7 @@ namespace kanan {
         void ensureMessengerDtorHook(void* clientSelf);
         void drainMessengerReplayQueue();
         void drainOutgoingReplayQueue();
-        bool handleOutgoingSend(bool isMessenger, void* clientSelf, RawCMessage msg);
+        bool handleOutgoingSend(bool isMessenger, void* clientSelf, RawCMessage* msg);
         bool sendRebuiltOutgoingMessage(bool isMessenger, void* clientSelf, int op, uint64_t receiverId,
             uint8_t normalFlag, uint64_t sessionId, const std::wstring& whisperTarget,
             const std::string& utf8Text);

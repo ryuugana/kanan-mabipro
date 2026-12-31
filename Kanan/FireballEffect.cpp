@@ -135,7 +135,10 @@ namespace kanan {
                 return 0;
             }
 
-            const uint8_t* holder = *reinterpret_cast<const uint8_t* const*>(material + 0x30);
+            // 700.2: material + 0x58 is the pointer to the id holder (was +0x30 in 606.1);
+            // verified in CMaterialMgr::GetMaterialIdFromTextureName (0x1800026F6), which reads
+            // **(uint32_t**)(material + 0x58); 606.1 read material + 8 -> +0x30.
+            const uint8_t* holder = *reinterpret_cast<const uint8_t* const*>(material + 0x58);
             return holder != nullptr ? *reinterpret_cast<const uint32_t*>(holder) : 0u;
         }
         MatMgrGetMatIdFromTexFn g_matMgrGetMatIdFromTex = nullptr;
@@ -322,29 +325,52 @@ namespace kanan {
             outMatMgr = nullptr;
             outEffMgr = nullptr;
 
-            // TODO(x64): re-anchor the 700.2 vtable slots for the Renderer2 sub-managers.
-            //
-            // 700.2 changes on the way to the renderer:
-            //   * ?g_cRendererBlock@pleione@@3PEAEEA (0x1802A0DD0) is now a *pointer* export
-            //     (unsigned char*): block = *(void**)export; rendererObj = *(void**)block
-            //     (Render2 code: `mov rcx,[g_cRendererBlock]; mov rax,[rcx]; call [rax+0x298]`
-            //     at 0x18000DEBD). The old x86 build had the object pointer in the block itself.
-            //   * ?g_cResourceMgrBlock@pleione@@3PAEA (0x1802A1620) is still an in-place object
-            //     (the EffectMgr call below is unchanged).
-            //   * The renderer / context vtable slot indices moved and were NOT re-derived for
-            //     700.2. The old x86 byte offsets (renderer 0x0C IsInitialized, 0x1C GetContext;
-            //     context 0xC0 TextureMgr, 0xC4 MaterialMgr) do not survive a naive slot*2
-            //     mapping - e.g. CRendererContext slot at byte 0x180 is an unrelated int getter
-            //     (0x18008C3C0). Renderer2 code calls the renderer vtable at [rax+0xB8] and
-            //     [rax+0x298] (0x18000DEBD / 0x18000FB60) - use those as the starting point.
-            //
-            // Returning false keeps the Stage 1 cast-emitter swap (handlePlay) inactive; the
-            // AddEffect / Play stages 2-4 and the Alchemy tracking still work without it.
-            (void)g_rendererBlockPtr;
-            (void)g_resourceMgrBlock;
-            (void)g_resMgrEffectMgr;
+            // 700.2 (x64) Renderer2 walk, verified against the 700.2 export table and vtables:
+            //   * ?g_cRendererBlock@pleione@@3PEAEEA (0x1802A0DD0) is the pointer variable that
+            //     Renderer2 startup (FUN_180089d82) fills with &g_cRendererContextBlock
+            //     (0x1802A0DD8, the CRendererContext object); dereference it once.
+            //   * CRendererContext vtable 0x1801BAFD8: slot 3 = IsInitialized (0x18008A736),
+            //     slot 7 = Device() returning the CDeviceContext (0x18008B4D8; old x86 byte
+            //     offsets 0x0C / 0x1C were slots 3 / 7, so the slot indices are unchanged and
+            //     the x64 byte offsets are 0x18 / 0x38).
+            //   * CDeviceContext vtable 0x1801BEBE8: slot 48 = TextureMgr (0x18004B6BE), slot 49 =
+            //     MaterialMgr (0x18004B6C4); old x86 byte offsets 0xC0 / 0xC4 were the same
+            //     slots 48 / 49 (x64 byte offsets 0x180 / 0x188).
+            //   * ?g_cResourceMgrBlock@pleione@@3PAEA (0x1802A1620) is still an in-place object;
+            //     EffectMgr comes from the same CResourceMgr::EffectMgr call as before (the
+            //     returned EffectMgr is the CEffectMgr behind g_cResourceMgrBlock).
+            if (g_rendererBlockPtr == nullptr || g_resourceMgrBlock == nullptr || g_resMgrEffectMgr == nullptr) {
+                return false;
+            }
 
-            return false;
+            void* rendererContext = *reinterpret_cast<void**>(g_rendererBlockPtr);
+            if (rendererContext == nullptr) {
+                return false;
+            }
+
+            auto** contextVtbl = *reinterpret_cast<void***>(rendererContext);
+            if (contextVtbl == nullptr || contextVtbl[3] == nullptr || contextVtbl[7] == nullptr) {
+                return false;
+            }
+
+            if (!reinterpret_cast<RendererIsInitFn>(contextVtbl[3])(rendererContext)) {
+                return false;
+            }
+
+            void* deviceContext = reinterpret_cast<RendererGetCtxFn>(contextVtbl[7])(rendererContext);
+            if (deviceContext == nullptr) {
+                return false;
+            }
+
+            auto** deviceVtbl = *reinterpret_cast<void***>(deviceContext);
+            if (deviceVtbl == nullptr || deviceVtbl[48] == nullptr || deviceVtbl[49] == nullptr) {
+                return false;
+            }
+
+            outTexMgr = reinterpret_cast<CtxGetSubMgrFn>(deviceVtbl[48])(deviceContext);
+            outMatMgr = reinterpret_cast<CtxGetSubMgrFn>(deviceVtbl[49])(deviceContext);
+            outEffMgr = g_resMgrEffectMgr(g_resourceMgrBlock);
+            return outTexMgr != nullptr && outMatMgr != nullptr && outEffMgr != nullptr;
         }
 
         bool readFileBytes(const fs::path& path, std::vector<uint8_t>& out) {
@@ -456,7 +482,8 @@ namespace kanan {
         // 700.2: GetMaterialId is still not exported (unchanged x86 name kept on purpose; the lookup
         // just returns null and materialIdForName falls back to ?Find).
         g_matMgrGetMatId        = reinterpret_cast<MatMgrGetMatIdFn>(GetProcAddress(r2, "?GetMaterialId@CMaterialMgr@pleione@@QAEKABV?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@@Z"));
-        // 605.0+ no longer exports GetMaterialId; ?Find is the same lookup without the id read.
+        // 605.0+ no longer exports GetMaterialId; ?Find returns the material and the id is read
+        // from the material+0x58 -> holder -> uint32 pair (700.2; 606.1 was material+0x30).
         g_matMgrFind            = reinterpret_cast<MatMgrFindFn>(GetProcAddress(r2, "?Find@CMaterialMgr@pleione@@QEAAPEBUmaterial@2@AEBV?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@@Z"));
         g_matMgrGetMatIdFromTex = reinterpret_cast<MatMgrGetMatIdFromTexFn>(GetProcAddress(r2, "?GetMaterialIdFromTextureName@CMaterialMgr@pleione@@QEAAKAEBV?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@@Z"));
         g_matMgrRegisterTex     = reinterpret_cast<MatMgrRegisterTexFn>(GetProcAddress(r2, "?RegisterTexture@CMaterialMgr@pleione@@QEAA_NAEBV?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@K@Z"));
@@ -1725,16 +1752,28 @@ namespace kanan {
                     }
                     g_effBaseMakeRef(desiredType);
                     *reinterpret_cast<void**>(unit + 0x00) = desiredType;
+                    // Old x86 zeroed the two timing dwords at unit+0x10/+0x14; in the 700.2 unit
+                    // layout those are start time at +0x1C and accumulated time at +0x20 (Play
+                    // 0x1800D007C reads [unit+0x1C] / [unit+0x20]; old Play 0x1008D07F read +0x10
+                    // / +0x14). Reset both when swapping the emitter type.
                     *reinterpret_cast<int*>(unit + 0x1C) = 0;
-                    // TODO(x64): the old x86 code also zeroed two dwords at unit+0x10/+0x14 and
-                    // wrote the casting-offset matrix at unit+0x20. In the 700.2 unit layout +0x10
-                    // is the instance-name CStringT pointer and +0x20 is the accumulated time, so
-                    // neither location was re-derived - left out until the 700.2 fields are known.
+                    *reinterpret_cast<int*>(unit + 0x20) = 0;
                 }
 
                 if (isRegularCast) {
-                    // TODO(x64): casting-offset matrix (old unit+0x20, mat[3]/[7]/[11]) not
-                    // re-derived for the 700.2 unit layout.
+                    // Casting-offset matrix: old x86 wrote translation entries mat[3]/[7]/[11]
+                    // at unit+0x20 (the old local transform matrix); in 700.2
+                    // GetLocalTransform (0x1800CFF88) / SetLocalTransform (0x1800D084A) use
+                    // unit+0x2C (old unit+0x20). Keep the preset offset for a selected pack, or
+                    // the 100/0/0 default (preset struct default) for the vanilla cast.
+                    std::array<float, 3> offset{ 100.0f, 0.0f, 0.0f };
+                    if (applyCustom && preset != nullptr) {
+                        offset = preset->castingOffset;
+                    }
+                    auto* matrix = reinterpret_cast<float*>(unit + 0x2C);
+                    matrix[3] = offset[0];
+                    matrix[7] = offset[1];
+                    matrix[11] = offset[2];
                 }
                 *reinterpret_cast<float*>(unit + 0x74) = desiredScale;  // 700.2: was unit+0x68
             }

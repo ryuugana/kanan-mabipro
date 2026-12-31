@@ -1,73 +1,83 @@
 #include <imgui.h>
-#include <sstream>
-#include <iomanip>
+#include <cstring>
+#include <string>
+
+#include <Windows.h>
 
 #include <Scan.hpp>
+#include <FunctionHook.hpp>
 
 #include "Log.hpp"
 #include "SecondaryPassword.hpp"
-#include "String.hpp"
-
 
 using namespace std;
 
 namespace kanan {
+    namespace {
+        // 700.2 x64 (Pleione.dll): the routine that builds a visual keyboard view after its
+        // constructor (FUN_180510256, 0x180510256, 3288 bytes):
+        //   undefined4 __fastcall build(CVisualKeyboardView* view /*rcx*/, CVisualKeyboardView* parent /*rdx*/,
+        //                               CStringT* initialText /*r8*/, uint8 flag /*r9b*/, int mode /*[rsp+20]*/)
+        // It is called by the only three keyboard creators in the client: CLoginView's event handler
+        // (0x180516b6e: mode 0, flag 0 = ID-field keyboard / flag 1 = password-field keyboard),
+        // CVisualLockView's handler (0x1804ff5f1: modes 1..3) and CVideoUploaderView's handler
+        // (0x1804bf188: mode 4 flag 0, mode 5 flag 1). When it returns, the view holds the input edit
+        // box (+0x1b8), the OK/submit button (+0x1d8), the cancel button (+0x1e0) and its mode
+        // (+0x20c) / flag (+0x200) - i.e. the post-create state the old mod reached through the
+        // (never existing) vtable[90] OnPostCreate hook.
+        // Pattern: function prologue + `sub rsp, 4d0h; lea rbp,[rsp+80h]; mov qword ptr [rbp+448h],-2;
+        // test rdx,rdx; je`. Verified: 1 hit in the 700.2 Pleione.dll image @0x180510256.
+        constexpr auto keyboardBuildPattern =
+            "55 41 57 41 56 41 54 56 57 53 48 81 EC D0 04 00 00 48 8D AC 24 80 00 00 00 "
+            "48 C7 85 48 04 00 00 FE FF FF FF 48 85 D2 0F 84";
+
+        // CVisualKeyboardView field offsets (see SecondaryPassword.hpp for the evidence).
+        constexpr uintptr_t vkInputBoxOffset = 0x1b8;
+        constexpr uintptr_t vkOkButtonOffset = 0x1d8;
+        constexpr uintptr_t vkFlagOffset = 0x200;
+        constexpr uintptr_t vkModeOffset = 0x20c;
+
+        // Only the CLoginView keyboard is the login / secondary-password keyboard (mode 0). The
+        // flag (+0x200) distinguishes the two CLoginView fields: 0 = the ID field's keyboard,
+        // 1 = the password field's keyboard (the 0x402 login message sends [0x1c0] then [0x1c8],
+        // and the build call for [0x1c8] passes r9b = 1). We only fill the password-field keyboard.
+        constexpr uint32_t vkModeLogin = 0;
+        constexpr uint8_t vkFlagPasswordField = 1;
+
+        // CVisualKeyboardView vtable (0x180910628) slots used by the client itself.
+        constexpr size_t vtableSlotChildEvent = 43; // 0x18050fb02 child-event handler
+        constexpr size_t vtableSlotSetText = 13;    // edit control: *(vtable + 0x68), used by the keyboard's own backspace/char handlers
+
+        constexpr uint32_t eventChildClick = 0x0f;  // event id for a button click (handler arg 2)
+        constexpr uintptr_t controlIdOffset = 0x0c; // uint32 control id inside a child window object
+
+        // ESL.dll (x64 mangling): esl::CStringT<wchar_t,...> ctor(const wchar_t*) / dtor.
+        // Exports: 0x180001C4A / 0x180001C9C.
+        constexpr auto eslWideCtorName = "??0?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@QEAA@PEB_W@Z";
+        constexpr auto eslWideDtorName = "??1?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@QEAA@XZ";
+
+        using EslCStringCtorFn = void*(__fastcall*)(void* self, const wchar_t* text);
+        using EslCStringDtorFn = void(__fastcall*)(void* self);
+        using BuildKeyboardFn = uint32_t(__fastcall*)(void* view, void* parent, void* initialText,
+            uint32_t flag, uint32_t mode);
+        using SetTextFn = void(__fastcall*)(void* control, void* text);
+        using ChildEventFn = bool(__fastcall*)(void* view, int eventId, uint64_t param3, uint64_t* param4);
+    }
+
     static SecondaryPassword* g_secondaryPassword{ nullptr };
     static bool g_secondaryPasswordAutoLogin;
     static int g_secondaryPasswordAutoConfirm_tries { 0 };
+    static EslCStringCtorFn g_eslWideCtor{ nullptr };
+    static EslCStringDtorFn g_eslWideDtor{ nullptr };
 
     SecondaryPassword::SecondaryPassword()
         : m_isEnabled{ false },
-        password{ nullptr },
-        savedPassword{ 0 },
-        m_setCVisualKeyboardViewOnPostCreateHook{},
-        m_CStringAllocate{}
+        m_buildHook{}
     {
         g_secondaryPassword = this;
     }
 
-    string SecondaryPassword::wstringToHex(wstring input)
-    {
-        return memoryToHex(&input[0], input.length() * 2);
-    }
-
-    string SecondaryPassword::memoryToHex(void *p, int size)
-    {
-        std::ostringstream result;
-        result << std::internal << std::setfill('0') << std::hex << std::uppercase;
-        auto buffer = reinterpret_cast<const uint8_t*>(p);
-        for (auto i = 0; i < size; ++i)
-            result << setw(2) << (int)buffer[i];
-        return result.str();
-    }
-
-    bool SecondaryPassword::InitCStrings()
-    {
-        // TODO(x64): the old code scanned client.exe for L"&#xD;" and chased two `E8` calls to the
-        // client's CString allocator. In 700.2 that wide string lives in ESL.dll (0x180098e8c,
-        // xref 0x1800105aa) and x64 has no `push imm32` string references / that call shape.
-        // Build the password CString with esl::CStringT<wchar_t> (or the game's CString ctor)
-        // instead; until then CStringConstructor cannot allocate.
-        return false;
-    }
-
-    CString* SecondaryPassword::CStringConstructor(wchar_t* str)
-    {
-        if (m_CStringAllocate == nullptr) {
-            return nullptr;
-        }
-
-        auto len = wcslen(str);
-        CString* result = m_CStringAllocate((int)len + 1);
-        if(result)
-        {
-            wcsncpy_s((wchar_t*)&result->buffer[0], len + 1, str, len + 1);
-            result->length = len;
-        }
-        return result;
-    }
-
-    void SecondaryPassword::setup() 
+    void SecondaryPassword::setup()
     {
         if (m_isSetup) {
             return;
@@ -77,57 +87,128 @@ namespace kanan {
 
         log("[SecondaryPassword] Entering setup...");
 
-        // 700.2 x64: pleione::CVisualKeyboardView constructor (the mode-7 / secondary password
-        // keyboard) = Pleione.dll FUN_18050f110 (0x18050f110, 493 bytes). It inlines the wide
-        // string L"code.interface.PLI_WindowVisualKeyboard.7" (now at 0x180910904 in Pleione.dll;
-        // client.exe has neither of the old strings any more) and writes its vtable with
-        // `lea rax,[rip+disp]; mov [rsi],rax` at ctor+0x25 (0x18050f135).
-        constexpr auto visualKeyboardCtorPattern = "55 56 48 81 EC 98 00 00 00 48 8D AC 24 80 00 00 00 0F 29 75 00";
-        constexpr uintptr_t vtableLeaOffset = 0x25;
-
-        auto ctor = scan("Pleione.dll", visualKeyboardCtorPattern);
+        auto ctor = scan("Pleione.dll", keyboardBuildPattern);
         if (!ctor)
         {
-            log("[SecondaryPassword] Failed to get pleione::CVisualKeyboardView constructor");
+            log("[SecondaryPassword] Failed to find pleione::CVisualKeyboardView layout builder (FUN_180510256)");
             return;
         }
-        log("[SecondaryPassword] Found pleione::CVisualKeyboardView constructor: %p", (void*)*ctor);
+        log("[SecondaryPassword] Found pleione::CVisualKeyboardView layout builder: %p", (void*)*ctor);
 
-        uintptr_t cVisualKeyboardViewVtable = 0;
-        if (*(uint8_t*)(*ctor + vtableLeaOffset) == 0x48 && *(uint8_t*)(*ctor + vtableLeaOffset + 1) == 0x8D)
+        auto esl = GetModuleHandleA("ESL.dll");
+        if (esl != nullptr)
         {
-            cVisualKeyboardViewVtable = *ctor + vtableLeaOffset + 7 +
-                (uintptr_t)(intptr_t)(*(int32_t*)(*ctor + vtableLeaOffset + 3));
+            g_eslWideCtor = reinterpret_cast<EslCStringCtorFn>(GetProcAddress(esl, eslWideCtorName));
+            g_eslWideDtor = reinterpret_cast<EslCStringDtorFn>(GetProcAddress(esl, eslWideDtorName));
         }
-        log("[SecondaryPassword] pleione::CVisualKeyboardView vtable: %p", (void*)cVisualKeyboardViewVtable);
+        if (g_eslWideCtor == nullptr || g_eslWideDtor == nullptr)
+        {
+            log("[SecondaryPassword] Failed to resolve esl::CStringT<wchar_t> ctor/dtor in ESL.dll");
+            return;
+        }
 
-        // TODO(x64): the old code hooked vtable[90] (CVisualKeyboardView::OnPostCreate) and, for
-        // Mode == 7, filled view->inputBox and enabled view->okButton (see the commented-out body
-        // described on hookedCVisualKeyboardViewOnPostCreate). The 700.2 vtable (0x180910628) has
-        // only 78 entries, so slot 90 is past its end (it was already out of range in 606.1). The
-        // view's own overrides are slots 0 (deleting dtor 0x180511f20), 5 (0x18050f746, key
-        // handler) and 43 (0x18050fb02, child-event handler). OnPostCreate - or a replacement hook
-        // point: the mode-7 ctor above, the factory FUN_180510256, or the slot-43 event handler -
-        // and the view's Mode / inputBox / okButton offsets still have to be derived (see G6.md).
-        // Until then the hook is not installed and the mod only logs its anchors:
-        //
-        //   m_setCVisualKeyboardViewOnPostCreateHook = make_unique<FunctionHook>(
-        //       cVisualKeyboardViewVtable[90], (uintptr_t)&SecondaryPassword::hookedCVisualKeyboardViewOnPostCreate);
+        m_buildHook = make_unique<FunctionHook>(*ctor, (uintptr_t)&SecondaryPassword::hookedKeyboardBuilt);
+        if (!m_buildHook->isValid())
+        {
+            log("[SecondaryPassword] Failed to hook the keyboard layout builder");
+            m_buildHook.reset();
+            return;
+        }
 
+        log("[SecondaryPassword] Hooked CVisualKeyboardView builder (mode %u = login keyboard)", vkModeLogin);
         log("[SecondaryPassword] Leaving setup...");
     }
 
-    // TODO(x64): not wired up - see setup(). Old x86 flow: call the original OnPostCreate, then
-    // for Mode == 7 (secondary password keyboard), savedPassword non-empty and !isFirstUse:
-    //   convert savedPassword to a wide CString (CStringConstructor -> m_CStringAllocate),
-    //   view->inputBox->SetTitle(&password), view->okButton->SetEnable(true) and, with
-    //   AutoLogin on the first try, view->okButton->OnMouseLButtonDown/Up(0, 0, true).
-    // Kept as a stub so the port can be finished once the hook point and the offsets are known.
-    void SecondaryPassword::hookedCVisualKeyboardViewOnPostCreate(CVisualKeyboardView* view, uint32_t EDX, int metaData) {
-        (void)view;
-        (void)EDX;
-        (void)metaData;
-        log("[SecondaryPassword] OnPostCreate hook called (unimplemented x64 stub)");
+    uint32_t __fastcall SecondaryPassword::hookedKeyboardBuilt(void* view, void* parent, void* initialText,
+        uint32_t flag, uint32_t mode)
+    {
+        auto self = g_secondaryPassword;
+        auto orig = (self != nullptr && self->m_buildHook) ? (BuildKeyboardFn)self->m_buildHook->getOriginal() : nullptr;
+
+        uint32_t result = 0;
+        if (orig != nullptr)
+        {
+            result = orig(view, parent, initialText, flag, mode);
+        }
+
+        if (self != nullptr && self->m_isEnabled && view != nullptr)
+        {
+            self->onKeyboardBuilt(view);
+        }
+
+        return result;
+    }
+
+    void SecondaryPassword::onKeyboardBuilt(void* view)
+    {
+        __try
+        {
+            auto mode = *(uint32_t*)((uintptr_t)view + vkModeOffset);
+            auto flag = *(uint8_t*)((uintptr_t)view + vkFlagOffset);
+            auto inputBox = *(void**)((uintptr_t)view + vkInputBoxOffset);
+            auto okButton = *(void**)((uintptr_t)view + vkOkButtonOffset);
+
+            log("[SecondaryPassword] Keyboard built: mode=%u flag=%u inputBox=%p okButton=%p",
+                mode, flag, inputBox, okButton);
+
+            if (mode != vkModeLogin || flag != vkFlagPasswordField)
+            {
+                return;
+            }
+            if (inputBox == nullptr || okButton == nullptr || savedPassword[0] == '\0')
+            {
+                return;
+            }
+
+            // Convert the saved password (UTF-8 from the config) to wide chars.
+            wchar_t widePassword[60]{};
+            auto converted = MultiByteToWideChar(CP_UTF8, 0, savedPassword, -1, widePassword, 60);
+            if (converted <= 0)
+            {
+                converted = MultiByteToWideChar(CP_ACP, 0, savedPassword, -1, widePassword, 60);
+            }
+            if (converted <= 0)
+            {
+                return;
+            }
+
+            // Build an esl::CStringT<wchar_t> with ESL's exported ctor, hand it to the edit
+            // control's text virtual (same call the client makes for backspace/char input), then
+            // release it.
+            uint64_t eslString[4]{}; // esl::CStringT<wchar_t,...> is one pointer; give it headroom.
+            g_eslWideCtor(eslString, widePassword);
+
+            auto editVtable = *(void***)inputBox;
+            auto setText = reinterpret_cast<SetTextFn>(editVtable[vtableSlotSetText]);
+            if (setText != nullptr)
+            {
+                setText(inputBox, eslString);
+            }
+
+            g_eslWideDtor(eslString);
+
+            if (g_secondaryPasswordAutoLogin && g_secondaryPasswordAutoConfirm_tries == 0)
+            {
+                g_secondaryPasswordAutoConfirm_tries++;
+
+                // Same path as clicking the OK button: the view's child-event handler (vtable slot 43)
+                // with event 0xf and the OK button's control id.
+                uint64_t eventArg[2]{};
+                eventArg[0] = *(uint32_t*)((uintptr_t)okButton + controlIdOffset);
+
+                auto viewVtable = *(void***)view;
+                auto childEvent = reinterpret_cast<ChildEventFn>(viewVtable[vtableSlotChildEvent]);
+                if (childEvent != nullptr)
+                {
+                    log("[SecondaryPassword] Auto-confirming the secondary password");
+                    childEvent(view, eventChildClick, 0, eventArg);
+                }
+            }
+        }
+        __except (EXCEPTION_EXECUTE_HANDLER)
+        {
+            log("[SecondaryPassword] Exception while filling the keyboard");
+        }
     }
 
     void SecondaryPassword::onUI() {
@@ -151,7 +232,7 @@ namespace kanan {
         len = len < 59 ? len : 59;
         pass.copy(savedPassword, len, 0);
         savedPassword[len] = 0;
- 
+
         if (m_isEnabled) setup();
 
         g_secondaryPasswordAutoLogin = cfg.get<bool>("SecondaryPassword.AutoLogin.Enabled").value_or(false);

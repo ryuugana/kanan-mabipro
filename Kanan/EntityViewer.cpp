@@ -22,20 +22,26 @@ using namespace std;
 namespace kanan {
 	namespace {
 		//
-		// Where the entities live (MabiPro 603.1 layout):
+		// Where the entities live (MabiPro 700.2 x64 layout):
 		//
 		// Characters: pleione::CFactory is the client's character factory (a TSingleton, its
-		// instance pointer sits at the exported s_pInstanceBlock). The character map is at
-		// factory + 0x24 and the entries are chained through factory + 0x28:
+		// instance pointer sits at Pleione+0xD300F0). The character map is at factory + 0x48 and
+		// its list head at factory + 0x50; the entries are chained through the node pointer:
 		//   node + 0x00 next, node + 0x08 object id (uint64), node + 0x10 pleione::CCharacter*.
 		//
-		// Props: CWorld (exported s_pInstanceBlock) + 0x0C -> ITerrain, + 0x140 -> IRegion
-		// (current region; 604.0 moved it from +0x15C), + 0xD0 -> area list head (node + 0x00
-		// next, node + 0x10 area; 604.0 moved it from +0xCC, where *(list + 4) was the head).
-		// Each area's context (area + 0x0C) holds a prop tree at +0x90
-		// (stlport RB tree: header at ctx + 0x90, root at +0x94, leftmost at +0x98; node
-		// + 0x04 parent, + 0x08 left, + 0x0C right, + 0x10 key (entity id), + 0x18
-		// core::IPropEntity*).
+		// Props: CWorld (pointer variable at Pleione+0xD300B8) + 0x18 -> core::ITerrain*
+		// (= pleione::CGameTerrain; FUN_180018f93). terrain + 0x248 -> core::IRegion*
+		// (= pleione::CGameRegion; FUN_180018f93 reads the region id at +0x7C, which is
+		// core::IRegion::GetID, Standard 0x1800d74d4). region + 0xF0 -> area list head
+		// (Standard core::IRegion::GetAreaList 0x180282f48 / GetLastArea 0x18028307c: node
+		// + 0x00 next, node + 0x10 core::IArea*). area + 0x10 -> core::IAreaContext*
+		// (Standard core::IArea::Context 0x1802609a6; the context is a core::CAreaContext,
+		// ctor 0x180285818, vtable 0x1803235c8). context + 0xF0 -> prop tree (stlpx_std RB tree:
+		// header at ctx + 0xF0, root at + 0xF8, leftmost at + 0x100, count at + 0x110; node
+		// + 0x08 parent, + 0x10 left, + 0x18 right, + 0x20 key (entity id), + 0x28
+		// core::IPropEntity*. Evidence: ctor 0x180285818, GetPropEntity 0x180287d42 (slot 0x1E0:
+		// tree walk on key +0x20, returns +0x28), iteration 0x180287dde/0x180287e56 (starts at
+		// *(ctx+0x100)), successor 0x1802a52d0).
 		//
 		uintptr_t g_factoryBlock = 0;
 		uintptr_t g_worldBlock = 0;
@@ -49,13 +55,21 @@ namespace kanan {
 		using ConditionIsInFn = bool (__thiscall*)(const void*, int);
 		ConditionIsInFn g_conditionIsIn = nullptr;
 
-		// Equipment: CCharacter + 0x19c -> pleione::CEquipment (0x618 bytes). The applied
-		// appearance records live at +0x08, 17 slots of 0x2c bytes each: byte 0 = valid,
-		// +0x04 item id, +0x0c the state/figures dword, +0x10 knock count, +0x14/+0x18/+0x1c
-		// the three colors. The slot for a pocket comes from the client's own pocket -> slot
-		// table (Pleione FUN_63941da1: 3->6, 4->7, 5->1, 6->4, 7->5, 8->2, 9->8, 10->10,
-		// 0xb->0xb, 0xc/0xe->0xc, 0xd/0xf->0xd, 0x10->0xf, 0x11->0x10). Unlike inventory
-		// (only the local player has one) this is filled for local, remote and NPC characters.
+		// Equipment: CCharacter + 0x2d0 -> pleione::CEquipment (0x820 bytes; allocated in
+		// FUN_1801c6940 via FUN_180210494). The applied appearance records start at +0x10, 17 slots
+		// of 0x38 bytes each (FUN_180210494 initialises the 0x3b8-byte record array at +0x10;
+		// FUN_180218c76 rebuilds slots 0..0x10). Record-relative fields, all from the 700.2
+		// Pleione corpus: +0x00 valid (FUN_1802159da tests == 1, FUN_180210db8 sets 1), +0x04 item
+		// id u32 (FUN_180210db8/FUN_180213156), +0x09 part-type byte (C4 layer; FUN_180210db8,
+		// FUN_180213348), +0x0c state/figures dword (FUN_180210db8 param_4; low byte tested by
+		// FUN_18021544e/FUN_1802154ca/FUN_180219c9c), +0x10 byte (FUN_180210db8 param_5),
+		// +0x14/+0x18/+0x1c the three colors c1/c2/c3 (FUN_180210db8, FUN_1802181c8), +0x20 built
+		// flag (FUN_180213348 clears), +0x28 esl::CMetaData 0x10 bytes (EBLM1..3 / EBCL1..2;
+		// FUN_180210c68, FUN_18021aa66). The slot for a pocket comes from the client's own pocket
+		// -> slot table (Pleione FUN_1802111d2 reads the 0x33 dword table at 0x1808a6624 indexed
+		// by pocket + 2: 3->6, 4->7, 5->1, 6->4, 7->5, 8->2, 9->8, 10->10, 0xb->0xb, 0xc/0xe->0xc,
+		// 0xd/0xf->0xd, 0x10->0xf, 0x11->0x10 — unchanged from 606.1). Unlike inventory (only the
+		// local player has one) this is filled for local, remote and NPC characters.
 		struct SlotPocket {
 			int slot;
 			uint32_t pocket;
@@ -81,8 +95,8 @@ namespace kanan {
 		constexpr int maxProps = 16384;
 		constexpr int conditionCount = 0xA1;
 		constexpr int maxItems = 32;
-		constexpr uintptr_t equipmentRecordSize = 0x2c;
-		constexpr uintptr_t equipmentRecords = 0x08;
+		constexpr uintptr_t equipmentRecordSize = 0x38;  // 700.2 (was 0x2c)
+		constexpr uintptr_t equipmentRecords = 0x10;     // 700.2: records start after vftable+owner (was 0x08)
 
 		struct CharacterRef {
 			uint64_t  id;
@@ -257,17 +271,25 @@ namespace kanan {
 					copyEslString(parameter + 0x28, out.name, _countof(out.name));
 					copyEslString(parameter + 0x1c0, out.standStyle, _countof(out.standStyle));
 
-					// Title manager: selected title (+0x10), applied time (+0x18), option title (+0x20).
-					// TODO(x64): the CTitleMgr/CMateMgr field offsets inside those managers were not re-verified.
+					// Title manager: CCharacter + 0xC8 -> pleione::CTitleMgr, which derives from
+					// core::ITitleMgr (Pleione FUN_1801c548a stores the new CTitleMgr at +0xC8;
+					// FUN_1801a4712 is its ctor). 700.2 field offsets from the Standard.dll
+					// ITitleMgr exports: GetSelectedTitle 0x1801e456e = *(u16*)(this+0x20),
+					// GetTitleAppliedTime 0x1801e4580 = *(u64*)(this+0x28), GetSelectedOption
+					// 0x1801e4574 = *(u16*)(this+0x30); the ITitleMgr ctor 0x1801e4dbc zeroes
+					// those same three slots (the old 606.1 offsets +0x10/+0x18/+0x20 are gone).
 					const uintptr_t titleMgr = *(const uintptr_t*)(character + 0xC8); // 700.2 (old +0x98)
 
 					if (titleMgr != 0) {
-						out.title = *(const uint16_t*)(titleMgr + 0x10);
-						out.titleApplied = *(const uint64_t*)(titleMgr + 0x18);
-						out.optionTitle = *(const uint16_t*)(titleMgr + 0x20);
+						out.title = *(const uint16_t*)(titleMgr + 0x20);
+						out.titleApplied = *(const uint64_t*)(titleMgr + 0x28);
+						out.optionTitle = *(const uint16_t*)(titleMgr + 0x30);
 					}
 
-					// Mate manager: the partner name is a CStringT at +0x10.
+					// Mate manager: CCharacter + 0xD0 -> pleione::CMateMgr, deriving from
+					// core::IMateMgr (Pleione FUN_1801c548a / ctor FUN_180325c5e). The partner
+					// name is the CStringT at +0x10 (Standard IMateMgr::GetMateName 0x1801f1b44
+					// copies the CStringT at this+0x10; IMateMgr ctor 0x1801f1750 builds it there).
 					const uintptr_t mateMgr = *(const uintptr_t*)(character + 0xD0); // 700.2 (old +0x9c)
 
 					if (mateMgr != 0) {
@@ -285,11 +307,36 @@ namespace kanan {
 						}
 					}
 
-					// TODO(x64): equipped items are not read yet. In 700.2 the CCharacter equipment pointer
-					// moved (old +0x19c), the appearance-slot stride is 0x38 (old 0x2c, see recon/G2.md) and
-					// the record field offsets changed (+0x10 valid, +0x14 id, +0x1c state, +0x20 knock,
-					// colours +0x24/+0x28/+0x2c). Re-anchor the CEquipment pointer (or read through
-					// CCharacter+0x2C8 CAppearance) before re-enabling; items stay empty meanwhile.
+					// Equipped items: the character's equipment appearance records.
+					const uintptr_t equipment = *(const uintptr_t*)(character + 0x2D0); // 700.2 (old +0x19c)
+
+					if (equipment != 0) {
+						for (const auto& slotPocket : slotPockets) {
+							if (out.itemCount >= maxItems) {
+								break;
+							}
+
+							const uintptr_t record = equipment + equipmentRecords + (uintptr_t)slotPocket.slot * equipmentRecordSize;
+
+							if (*(const uint8_t*)record == 0) {
+								continue;
+							}
+
+							ItemInfo& info = out.items[out.itemCount++];
+							memset(&info, 0, sizeof(info));
+							info.Pocket = (int)slotPocket.pocket;
+							info.Id = (int)*(const uint32_t*)(record + 0x04);
+							info.Color1 = *(const uint32_t*)(record + 0x14);
+							info.Color2 = *(const uint32_t*)(record + 0x18);
+							info.Color3 = *(const uint32_t*)(record + 0x1c);
+							// +0x0c is the 4-byte state/figures dword the client fills from the equip
+							// message (FUN_180210db8 param_4), +0x10 the companion byte (param_5) —
+							// same relative offsets as the old client; the 3 figure bytes proper now
+							// live in the record's CMetaData at +0x28 (EBLM1..3), not read here.
+							memcpy(&info.State, (const void*)(record + 0x0c), 4);
+							info.KnockCount = *(const uint8_t*)(record + 0x10);
+						}
+					}
 				}
 			}
 			__except (EXCEPTION_EXECUTE_HANDLER) {
@@ -375,34 +422,35 @@ namespace kanan {
 			return ok;
 		}
 
-		// In-order successor of an stlport RB tree node (node +4 parent, +8 left, +C right),
-		// the same traversal the client's own tree iteration uses.
+		// In-order successor of an stlpx_std RB tree node: node +0x08 parent, +0x10 left,
+		// +0x18 right. Same traversal as the client's own tree increment (Standard.dll
+		// FUN_1802a52d0); the old 606.1 x86 layout was parent +0x04, left +0x08, right +0x0c.
 		uintptr_t treeNext(uintptr_t node) {
-			uintptr_t right = *(const uintptr_t*)(node + 0x0c);
+			uintptr_t right = *(const uintptr_t*)(node + 0x18);
 
 			if (right == 0) {
-				uintptr_t parent = *(const uintptr_t*)(node + 0x04);
+				uintptr_t parent = *(const uintptr_t*)(node + 0x08);
 
-				if (node == *(const uintptr_t*)(parent + 0x0c)) {
+				if (node == *(const uintptr_t*)(parent + 0x18)) {
 					do {
 						node = parent;
-						parent = *(const uintptr_t*)(node + 0x04);
-					} while (node == *(const uintptr_t*)(parent + 0x0c));
+						parent = *(const uintptr_t*)(node + 0x08);
+					} while (node == *(const uintptr_t*)(parent + 0x18));
 				}
 
-				if (*(const uintptr_t*)(node + 0x0c) == parent) {
+				if (*(const uintptr_t*)(node + 0x18) == parent) {
 					parent = node;
 				}
 
 				return parent;
 			}
 
-			uintptr_t left = *(const uintptr_t*)(right + 0x08);
+			uintptr_t left = *(const uintptr_t*)(right + 0x10);
 
 			if (left != 0) {
 				do {
 					right = left;
-					left = *(const uintptr_t*)(left + 0x08);
+					left = *(const uintptr_t*)(left + 0x10);
 				} while (left != 0);
 			}
 
@@ -410,21 +458,67 @@ namespace kanan {
 		}
 
 		// Walks every area's prop tree of the current region into OUT. Plain data only.
+		//
+		// 700.2 chain (all verified in the 700.2 corpus):
+		//   CWorld + 0x18            -> core::ITerrain*       (Pleione FUN_180018f93)
+		//   terrain + 0x248          -> core::IRegion*        (FUN_180018f93; region id +0x7C =
+		//                                                        Standard core::IRegion::GetID 0x1800d74d4)
+		//   region + 0xF0            -> area list head        (Standard IRegion::GetAreaList 0x180282f48,
+		//                                                        GetLastArea 0x18028307c: node +0x00 next,
+		//                                                        node +0x10 core::IArea*)
+		//   area + 0x10              -> core::IAreaContext*   (Standard IArea::Context 0x1802609a6; the
+		//                                                        context is a core::CAreaContext, ctor
+		//                                                        0x180285818, vtable 0x1803235c8)
+		//   context + 0xF0           -> prop RB tree          (ctor 0x180285818: header at ctx+0xF0,
+		//                                                        root at +(0xF0+8), leftmost at +(0xF0+0x10))
+		//   node + 0x08 parent, +0x10 left, +0x18 right, +0x20 key (entity id), +0x28 IPropEntity*
+		//                              (Standard CAreaContext::GetPropEntity slot 0x1E0 = 0x180287d42;
+		//                               iteration 0x180287dde / 0x180287e56; successor 0x1802a52d0)
 		bool collectProps(uintptr_t worldBlock, PropRef* out, int capacity, int& count) {
+			bool ok = true;
 			count = 0;
 
-			// TODO(x64): prop enumeration is not re-anchored for 700.2 yet (old chain: CWorld+0x0C ->
-			// terrain -> +0x140 IRegion -> +0xD0 area list -> area+0x0C context -> +0x90 prop tree).
-			// In 700.2 the region chain is CWorld+0x18 -> terrain+0x248 -> region, but the area-list
-			// and prop-tree offsets inside IRegion/context were not verified; no props are listed
-			// until they are. Logged once so the missing part is visible.
-			static bool logged{ false };
-			if (!logged) {
-				logged = true;
-				log("[EntityViewer] Prop listing isn't ported to the 64-bit client yet; showing characters only");
+			__try {
+				const uintptr_t world = *(const uintptr_t*)worldBlock;
+				const uintptr_t terrain = world != 0 ? *(const uintptr_t*)(world + 0x18) : 0;
+				const uintptr_t region = terrain != 0 ? *(const uintptr_t*)(terrain + 0x248) : 0;
+
+				if (region != 0) {
+					// The area list node is { next +0x00, prev +0x08, IArea* +0x10 }.
+					uintptr_t areaNode = *(const uintptr_t*)(region + 0xF0);
+					int areaGuard = 0;
+
+					while (areaNode != 0 && count < capacity && areaGuard++ < 20000) {
+						const uintptr_t area = *(const uintptr_t*)(areaNode + 0x10);
+						const uintptr_t context = area != 0 ? *(const uintptr_t*)(area + 0x10) : 0;
+
+						if (context != 0) {
+							const uintptr_t header = context + 0xF0;
+							uintptr_t node = *(const uintptr_t*)(context + 0x100); // leftmost
+							int guard = 0;
+
+							while (node != 0 && node != header && count < capacity && guard++ < 20000) {
+								const uintptr_t prop = *(const uintptr_t*)(node + 0x28);
+
+								if (prop != 0) {
+									out[count].id = *(const uint64_t*)(node + 0x20);
+									out[count].pointer = prop;
+									++count;
+								}
+
+								node = treeNext(node);
+							}
+						}
+
+						areaNode = *(const uintptr_t*)areaNode;
+					}
+				}
 			}
-			(void)worldBlock; (void)out; (void)capacity;
-			return false;
+			__except (EXCEPTION_EXECUTE_HANDLER) {
+				ok = false;
+			}
+
+			return ok;
 		}
 
 		void applyCharacter(Creature& creature, const RawCharacter& raw) {

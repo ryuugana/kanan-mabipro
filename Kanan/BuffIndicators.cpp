@@ -27,15 +27,25 @@ using namespace std;
 namespace kanan {
     namespace {
         // Offsets on pleione::CCharacter, pleione::CInventory, and pleione::CAction (MabiPro G13 client).
-        constexpr uintptr_t characterParameterSlot = 0x38;  // 606.1: was 0x50
-        constexpr uintptr_t characterSkillMgr = 0x90;
-        constexpr uintptr_t characterConditionMgrSlot = 0x90;  // 606.1: was 0xA8
-        constexpr uintptr_t characterRenderEntryOffset = 0x198; // TODO(x64): 606.1 offset, unverified on 700.2 (state moved +0x24->+0x48 etc.)
+        // 700.2 x64 vtable byte offsets (CCharacter vtable 0x18089e538):
+        //   parameter getter = slot 14 (0x70) -> `mov rax,[rcx+0xA8]; ret` at 0x180127450 (the field
+        //     itself is CCharacter+0xA8; matches SkillRange.cpp's 0x70 slot and EntityViewer's 0xA8);
+        //   conditionMgr getter = slot 36 (0x120) -> `mov rax,[rcx+0xE0]; ret` at 0x1801274f8
+        //     (same slot MusicBuffTracker uses; CCharacter field +0xE0).
+        //   skillMgr is a plain field read, 700.2 CCharacter+0xB8 (was 0x90).
+        constexpr uintptr_t characterParameterSlot = 0x70;
+        constexpr uintptr_t characterSkillMgr = 0xB8;
+        constexpr uintptr_t characterConditionMgrSlot = 0x120;
+        // 700.2 x64: CCharacter::renderEntry is +0x2C8 (was 0x198). Verified in Pleione:
+        // FUN_1801c3544 reads/replaces [character+0x2c8] (CCharacter render-entry setter).
+        constexpr uintptr_t characterRenderEntryOffset = 0x2C8;
         // 700.2 x64: CInventory::ownerCharacter moved 0x28 -> 0x40 (new UseItemDefault
         // FUN_18034f0b8 reads the owning character at inv+0x40 throughout).
         constexpr uintptr_t inventoryOwnerOffset = 0x40;
-        // 700.2 x64: candidate 0x48 (was 0x40) — the new action item-sound FUN_180226eec reads
-        // *(this+0x48) as its 3D-position object. TODO(x64): verify this is the owner character.
+        // 700.2 x64: CAction::character (the owning pleione::CCharacter*) is +0x48 (was 0x40).
+        // Evidence: CAction ctor FUN_180225858 stores its character argument at [this+0x48]
+        // (called as FUN_180225858(action, character) from FUN_1801c548a); the action item-sound
+        // FUN_180226eec reads *(this+0x48) and passes it as the sound's 3D-position character.
         constexpr uintptr_t actionOwnerOffset = 0x48;
 
         // core::SConditionDesc offsets (Standard.dll).
@@ -117,21 +127,31 @@ namespace kanan {
             void* data;
         };
 
-        // core::SSkillContext layout.
-        // TODO(x64): the 700.2 x64 SSkillContext layout is not verified; the existing hooks read
-        // ctx->me only (the x64 build passes the context by pointer in rdx for the skill handlers).
+        // core::SSkillContext layout on 700.2 x64 (Standard.dll, sizeof 0x18):
+        //   +0x00 ICharacter* me       — SSkillContext::Me 0x1801c5c16/0x1801c5c1a: return *(this)
+        //   +0x08 bool hasState        — IsStateValid 0x1801b0806: return this[8]; ctor 0x1801c5c04
+        //                                clears it; ISkillMgr::MakeSkillContext sets it to 1
+        //   +0x10 SSkillState* state   — SkillState 0x1801c5c1e/0x1801c5c24: return *(this+0x10)
+        // operator= 0x180102ae8 copies exactly these three fields (0x18 bytes total).
         struct SkillContext {
             void* me;
             bool hasState;
             void* state;
         };
+        static_assert(sizeof(SkillContext) == 0x18, "core::SSkillContext x64 must be 24 bytes");
 
-        // mint::CMessage on 700.2 x64 is 24 bytes (was 12 on x86). Opaque: the message is only
-        // ever passed by pointer to the Mint exports (ReadU64), so the layout doesn't matter.
+        // mint::CMessage on 700.2 x64 is 24 bytes (was 12 on x86): +0x00 vftable,
+        // +0x08 uint32 reading offset, +0x10 data-block pointer.
         struct MintMessage {
             alignas(8) uint8_t storage[24];
         };
         static_assert(sizeof(MintMessage) == 24, "mint::CMessage x64 must be 24 bytes");
+        // mint::CMessage::readingOffset is the uint32 at +0x08 (was +0x04 on x86). Evidence
+        // (Mint.dll 700.2): ctor 0x180069ae0 clears dword [this+8]; ResetReadingOffset
+        // 0x180005a0c writes 0 to [this+8]; SetReadingOffset 0x180005a18 sets [this+8];
+        // GetReadingOffset (export 0x180007fda) returns *(uint32*)(this+8); ReadU64 0x180005db4
+        // passes (uint*)(this+8) to FUN_180005a26, which reads and increments it.
+        constexpr uintptr_t mintMessageReadingOffset = 0x08;
 
         using StringFromTextFn = EslString*(__thiscall*)(EslString* self, const wchar_t* text);
         using StringFreeFn = void(__thiscall*)(EslString* self);
@@ -1273,12 +1293,15 @@ namespace kanan {
             if (msg == nullptr || g_fns.msgReadU64 == nullptr) {
                 return 0;
             }
-            // TODO(x64): CMessage is opaque here on x64; the old x86 code saved/restored
-            // readingOffset@+4. The message is a hidden-pointer copy owned by the caller's frame;
-            // reading advances its offset (add ResetReadingOffset export if this matters).
+            // Save/restore CMessage's reading offset (+0x08 on x64, was +0x04 on x86) so the
+            // original hook re-reads the same field.
             uint64_t value = 0;
             __try {
+                auto readingOffset = reinterpret_cast<uint32_t*>(
+                    reinterpret_cast<uint8_t*>(msg) + mintMessageReadingOffset);
+                const uint32_t savedOffset = *readingOffset;
                 value = g_fns.msgReadU64(msg);
+                *readingOffset = savedOffset;
             }
             __except (EXCEPTION_EXECUTE_HANDLER) {
                 value = 0;

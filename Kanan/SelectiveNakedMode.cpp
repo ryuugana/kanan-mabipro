@@ -76,9 +76,26 @@ namespace kanan {
         constexpr uintptr_t kRenderEntryOwnerOffset = 8;
         constexpr uintptr_t kRenderEntryPartManagerOffset = 0x10;
 
-        // CCharacter::entityID (a pointer to the id), used to keep the refresh away from
-        // anything that is not a player character.
-        constexpr uintptr_t kEntityIdOffset = 0x4;
+        // pleione::CCharacter's 64-bit object id is exposed by mint::CObject::GetObjectId
+        // (?GetObjectId@CObject@mint@@QEBA_KXZ, Mint.dll 0x18000c606). The client calls that
+        // same export on CCharacter* itself (Pleione FUN_1801badce IsLocalCharacter:
+        // `mint::CObject::GetObjectId(character)`), and its body is
+        // `return **(uint64_t**)(this + 8)` — the old x86 code read entityID at CCharacter+0x04,
+        // which is now a pointer at +0x08. Resolve the export instead of hard-coding the offset;
+        // kObjectIdPointerOffset is only the SEH-guarded fallback if Mint.dll cannot be resolved.
+        using GetObjectIdFn = uint64_t(__fastcall*)(const void* self);
+        constexpr uintptr_t kObjectIdPointerOffset = 0x08;
+
+        GetObjectIdFn resolveGetObjectId() {
+            static GetObjectIdFn fn = []() -> GetObjectIdFn {
+                auto mint = GetModuleHandleA("Mint.dll");
+                return mint != nullptr
+                    ? (GetObjectIdFn)GetProcAddress(mint, "?GetObjectId@CObject@mint@@QEBA_KXZ")
+                    : nullptr;
+            }();
+            return fn;
+        }
+
         // Monsters can have issues reloading, but this also affects NPCs
         // constexpr uint64_t kMonsterMask     = 0x0010F00000000000;
         // Pets tend to turn out wrong regardless, even pets with pockets
@@ -95,21 +112,25 @@ namespace kanan {
         // or the body rebuild on them hands them part names and colours that are not
         // theirs, which leaves them white - and it sticks. So they are left alone.
         bool isPlayerCharacter(uintptr_t character) {
-            return true;
+            if (character == 0) {
+                return false;
+            }
+
+            uint64_t id = 0;
             __try {
-                auto entityId = *reinterpret_cast<uintptr_t*>(character + kEntityIdOffset);
-
-                if (entityId == 0) {
-                    return false;
+                auto getObjectId = resolveGetObjectId();
+                if (getObjectId != nullptr) {
+                    id = getObjectId(reinterpret_cast<const void*>(character));
                 }
-
-                auto id = *reinterpret_cast<uint64_t*>(entityId);
-
-                return /*(id & kMonsterMask) != kMonsterMask &&*/ (id & kPetMask) != kPetMask;
+                else {
+                    id = **reinterpret_cast<uint64_t* const*>(character + kObjectIdPointerOffset);
+                }
             }
             __except (EXCEPTION_EXECUTE_HANDLER) {
                 return false;
             }
+
+            return /*(id & kMonsterMask) != kMonsterMask &&*/ (id & kPetMask) != kPetMask;
         }
 
         // 700.2 x64 calling conventions (MS x64: rcx, rdx, r8, r9, then stack):
@@ -177,8 +198,8 @@ namespace kanan {
     {
         g_mod = this;
 
-        // TODO(x64): the shared CCharacter update hook is disabled in 700.2 (CharacterHook.cpp),
-        // so the refresh is driven from onFrame with ground::listCharacters instead.
+        // 700.2: the shared CCharacter update hook is disabled (CharacterHook.cpp), so the refresh
+        // is driven from onFrame with ground::listCharacters instead.
         log("[SelectiveNakedMode] Refresh runs from the frame update (character update hook unavailable in 700.2)");
     }
 

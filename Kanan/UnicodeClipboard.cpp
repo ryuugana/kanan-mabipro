@@ -173,12 +173,30 @@ namespace kanan {
         g_origSetClipboard = reinterpret_cast<SetClipboardFn>(m_setHook->getOriginal());
         g_origGetClipboard = reinterpret_cast<GetClipboardFn>(m_getHook->getOriginal());
 
-        // TODO(x64): the optional edit-box paste patch is not ported. Its x86 pattern
-        // ("8B 46 14 2B CA C1 E8 16 51 A8 01 74 ? 8B 4D 08 8D 45 ? 50 FF 15", inside
-        // functions\63c0ef2c of the 606.1 Pleione.dll) has no counterpart found in 700.2, so
-        // over-length pastes into single-line edit boxes can still be truncated. m_editTruncPatch
-        // stays at address 0, which apply() treats as "no patch".
-        log("[UnicodeClipboard] Couldn't find the edit box paste code; long pastes may be truncated");
+        // 700.2 (x64), Pleione.dll: the CEdit paste/insert helper is FUN_1806F676E (0x1806F676E,
+        // 533 bytes, 4 callers: CEdit::OnIMEControlKey FUN_1806F657E, CEdit::OnIMEComplete
+        // FUN_1806F6FBA and FUN_180455E5A / FUN_1804805A8) — the counterpart of the 606.1 x86
+        // FUN_63C0EF2C (509 bytes; old callers 63a97dfd / 63ab0eaa / 63c0f6cd / 63c0f820).
+        // It truncates an over-long paste to the edit box's max length (this+0x11C in 700.2; old
+        // param_1[0x35] = +0xD4):
+        //   cmp r14d, ecx ; jbe normal      ; if curLen+textLen <= maxLen, no truncation
+        //   test byte ptr [rsi+0x22], 0x40  ; bit 22 of the flags dword at +0x20 (old +0x14 >> 0x16 & 1)
+        //   jne wide_path                   ; truncate the UTF-16 string itself (CStringW::Left)
+        //   ; fall-through: truncate the ANSI code-page string and convert it back to UTF-16
+        // The 606.1 mod NOPed the 2-byte `je` that split those paths so the wide path was always
+        // taken and a truncated paste could not cut a multi-byte character. The 700.2 compiler
+        // emitted that branch inverted as a 6-byte `jne` (0F 85), so the same patch turns it into
+        // an unconditional `jmp` to the wide path (E9 rel32 + NOP; rel32 = 0x91 from the `jne` at
+        // 0x1806F6862 to 0x1806F68F8, the wide CStringW::Left path).
+        // Pattern verified 1 hit in Test\Pleione.dll at 0x1806F6844; the `jne` is at hit + 0x1E.
+        if (auto truncAddr = scan("Pleione.dll",
+            "8B 8E 1C 01 00 00 41 89 CF 45 29 F7 0F 86 ? ? ? ? 41 01 C6 41 39 CE 76 ? F6 46 22 40 0F 85 ? ? ? ?")) {
+            m_editTruncPatch.address = *truncAddr + 0x1E;
+            m_editTruncPatch.bytes = { 0xE9, 0x91, 0x00, 0x00, 0x00, 0x90 };
+        }
+        else {
+            log("[UnicodeClipboard] Couldn't find the edit box paste code; long pastes may be truncated");
+        }
 
         m_isAvailable = true;
         log("[UnicodeClipboard] Hooked SetClipboard at %p and GetClipboard at %p", (void*)*setAddr, (void*)*getAddr);

@@ -105,8 +105,8 @@ namespace kanan {
             log("[DisablePetPreview] Failed to find ICharacter::IsPet");
         }
 
-        // TODO(x64): pets are detected directly from each preview's character argument
-        // (ICharacter::IsPet); the shared character-update callback is unavailable in 700.2.
+        // 700.2: pets are detected directly from each preview's character argument
+        // (ICharacter::IsPet); the shared character-update callback is unavailable.
 
         if (auto add = scan("Pleione.dll", previewAdd)) {
             m_hook = make_unique<FunctionHook>(*add, (uintptr_t)&DisablePetPreview::addPreview);

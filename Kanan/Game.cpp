@@ -183,9 +183,26 @@ namespace kanan {
     }
 
     void Game::changeChannel(int channel) {
-        // TODO(x64): MabiPro's client has no channel-change function (the old official-client
-        // signature never matched 606.1 or 700.2 either - Client.exe is only a launcher, and no
-        // matching Pleione entry point was identified). The feature stays a no-op.
+        // 700.2 (verified in the corpus): MabiPro's client has no `ChangeChannel(int)` entry point.
+        // The old official-client signature matched nothing in 606.1 or 700.2 (Client.exe is a
+        // 130 KB launcher stub with no game/channel code at all).
+        // Where the client does channel switching (documented here so a future port can pick it up):
+        //  * In-game channel move is the CChannelMoveView dialog (Pleione.dll RTTI
+        //    .?AVCChannelMoveView@pleione@@, vtable 0x180907518; ctor 0x1804d8e7c; list built by
+        //    FUN_1804d92be from the account's live channel table at CAccount+0x70; window body
+        //    FUN_1804d9c92 sends request 0x503). Its OK/cancel click handler is vtable slot 43 =
+        //    FUN_1804d8f1e, which strips the " (...)" suffix from the selected channel name and
+        //    posts `mint::CMessage(0x659F, playerObjId); WriteString(channelName);
+        //    core::stdapi_SendMessageToServer(playerObjId, msg)` (cancel = 0x65A0). The server also
+        //    pushes channel moves: `channel_move_notify` is handled in FUN_180278076 and re-sends
+        //    0x659F/0x65A0 after the player confirms that popup.
+        //  * Login-screen channel select is FUN_18000d7a8: `CMessage(0x4E32); WriteString(channelName);
+        //    WriteU8(flag)` -> stdapi_SendMessageToServer (only while Pleione state == 8, i.e. the
+        //    login stage).
+        // Neither is a callable `changeChannel(number)`: 0x659F takes the channel *name* string as
+        // the server knows it, which only exists in the account channel table (ChannelInfo.xml only
+        // defines the channel groups), and the move path runs inside the CChannelMoveView instance
+        // that we do not hold. So the feature stays a no-op rather than guessing the wire format.
         static auto logged = false;
 
         if (!logged) {

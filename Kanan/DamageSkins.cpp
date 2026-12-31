@@ -110,22 +110,46 @@ namespace kanan {
             constexpr uintptr_t summonMaster = 0x1C0;       // core::ISummonMaster* (was 0x114)
         }
 
-        // 606.1 x86 CWindowMgr offsets. TODO(x64): these CWindowMgr layout offsets (firstWindow,
-        // nextWindow, rectX1.., color0/1, visible, baseImage) are NOT re-anchored for 700.2 yet, and
-        // 700.2 Pleione.dll does not export TSingleton<CWindowMgr>::GetInstance either, so
-        // g_apis.getWindowMgr is null and readUiOccludersSafe() returns 0 (the "Hide Behind Game UI
-        // Windows" occlusion is inactive) until this is re-done for the x64 CWindowMgr.
+        // pleione::CWindowMgr / pleione::CWindow layout offsets, re-anchored for 700.2 x64 (606.1 x86
+        // values are in the comments). Evidence (Pleione.dll corpus, 700.2):
+        //
+        // CWindow (polymorphic; RTTI COL 0x18088FC00 -> vtable 0x18088D528, ctor FUN_180127A6C):
+        //   - rect x1/y1/x2/y2: 0x70/0x72/0x74/0x76 (int16). CWindow::Render, vtable slot 6 =
+        //     FUN_180128084, tests `*(short*)(this+0x70) <= pickX <= *(short*)(this+0x74)` and
+        //     `*(short*)(this+0x72) <= pickY <= *(short*)(this+0x76)` (old: 0x44/0x46/0x48/0x4A);
+        //     FUN_180127D1A (SetRect) writes those four shorts; the ctor sets them to 0x4000.
+        //   - color0/color1: 0x7C/0x80 (0xAARRGGBB). FUN_1801282C8 (vtable slot 15) fills them from
+        //     the parent's gradient, FUN_180128730 blends 0x7C -> 0x80 by depth using FUN_180128774
+        //     (the 4-byte gradient mix), FUN_1801282B4 (slot 14) sets color0; the ctor zeroes
+        //     0x68..0x84 (old: 0x50/0x54).
+        //   - visible byte: 0xC5. FUN_180128084 tests `*(byte*)(this+0xC5) == 1` (old `this[0x99]`);
+        //     the ctor stores dword 0x00010100 at +0xC4 (so byte +0xC5 defaults to 1) (old: 0x99).
+        //   - baseImage: 0xC8, now an 8-byte pointer (old: 4-byte 0x9C). Ctor: `mov qword ptr
+        //     [rax+0xC8],0`; dtor FUN_180127D32 reads `*(qword*)(this+0xC8)`, frees it if non-null and
+        //     zeroes it (the base-panel image object).
+        //   - Other fields seen on the same walk, for reference: id at +0xC (old +8), x/y/w/h at
+        //     0x68/0x6A/0x6C/0x6E (old 0x3C..0x42), layer float at 0x78 (old 0x4C), flags dword at
+        //     +0x24 (old +0x18), +0x144 (old +0xE8).
+        //
+        // CWindowMgr (non-polymorphic; singleton pointer variable at Pleione+0xD300C8):
+        //   - firstWindow: 0x4E0 (old: 0x4B4). FUN_18010AFE2 (460 B) prepends a window:
+        //     `*(qword*)(wnd+0x120) = *(qword*)(mgr+0x4E0); *(qword*)(mgr+0x4E0) = wnd;`.
+        //   - nextWindow: 0x120 (old: 0xD4). The window-list walkers FUN_18010F660 (1032 B) and
+        //     FUN_18010FA68 (1388 B) — the 700.2 counterparts of the 606.1 x86 FUN_638a5AEF /
+        //     FUN_638A5D7E — loop `for (w = *(qword*)(mgr+0x4E0); w; w = *(qword*)(w+0x120))` and
+        //     read visible at +0xC5, rect at 0x68..0x6E, id at +0xC. FUN_180111322 (19 callers) and
+        //     FUN_180112B02 iterate the same list the same way.
         namespace windowOffsets {
-            constexpr uintptr_t firstWindow = 0x4B4;
-            constexpr uintptr_t nextWindow = 0xD4;
-            constexpr uintptr_t rectX1 = 0x44;
-            constexpr uintptr_t rectY1 = 0x46;
-            constexpr uintptr_t rectX2 = 0x48;
-            constexpr uintptr_t rectY2 = 0x4A;
-            constexpr uintptr_t color0 = 0x50;
-            constexpr uintptr_t color1 = 0x54;
-            constexpr uintptr_t visible = 0x99;
-            constexpr uintptr_t baseImage = 0x9C;
+            constexpr uintptr_t firstWindow = 0x4E0;
+            constexpr uintptr_t nextWindow = 0x120;
+            constexpr uintptr_t rectX1 = 0x70;
+            constexpr uintptr_t rectY1 = 0x72;
+            constexpr uintptr_t rectX2 = 0x74;
+            constexpr uintptr_t rectY2 = 0x76;
+            constexpr uintptr_t color0 = 0x7C;
+            constexpr uintptr_t color1 = 0x80;
+            constexpr uintptr_t visible = 0xC5;
+            constexpr uintptr_t baseImage = 0xC8;
         }
 
         static const char* const g_solidHudWindows[] = {
@@ -157,7 +181,6 @@ namespace kanan {
         using FileFreeFn = void(__thiscall*)(uintptr_t fs, const uint8_t* data);
         using IsMySlaveFn = bool(__thiscall*)(void* summonMaster, uint64_t id);
         using GetPetCharFn = uint64_t(__thiscall*)(void* summonMaster);
-        using GetWindowMgrFn = uintptr_t(__cdecl*)();
         // 700.2 x64: the hooked CCharacterSticker::ShowDamage stub takes CAppearance_Human* in rcx;
         // damage = edx, flags = r8d, xOffset = r9d, color = [rsp+28h], delayMs = [rsp+30h].
         using StickerShowDamageFn = void(__fastcall*)(void* appearance, int32_t damage, uint32_t flags,
@@ -175,7 +198,11 @@ namespace kanan {
             FileFreeFn fileFree{ nullptr };
             IsMySlaveFn isMySlave{ nullptr };
             GetPetCharFn getPetChar{ nullptr };
-            GetWindowMgrFn getWindowMgr{ nullptr };
+            // 700.2: esl::TSingleton<CWindowMgr>::GetInstance is no longer exported from Pleione.dll
+            // (only 48 symbols are). Its s_pInstanceBlock slot is still a CWindowMgr* pointer
+            // variable at Pleione+0xD300C8 (VA 0x180D300C8); read *windowMgrSlot to get the manager.
+            uintptr_t* windowMgrSlot{ nullptr };
+            uintptr_t pleioneBase{ 0 };
         };
 
         static GameApis g_apis{};
@@ -205,11 +232,21 @@ namespace kanan {
             }
 
             if (auto pleione = GetModuleHandleA("Pleione.dll")) {
-                // TODO(x64): 700.2 Pleione.dll exports only 48 symbols and none of them is
-                // TSingleton<CWindowMgr>::GetInstance, so this stays null here and the UI-occlusion
-                // ("Hide Behind Game UI Windows") path is inactive (see windowOffsets above).
-                g_apis.getWindowMgr = (GetWindowMgrFn)GetProcAddress(pleione,
-                    "?GetInstance@?$TSingleton@VCWindowMgr@pleione@@@esl@@SAAAVCWindowMgr@pleione@@XZ");
+                // 700.2: TSingleton<CWindowMgr>::GetInstance is no longer exported (Pleione.dll
+                // exports only 48 symbols; 606.1 had 346). The singleton pointer variable
+                // (TSingleton<CWindowMgr>::s_pInstanceBlock, a pleione::CWindowMgr*) is still in
+                // Pleione's .data at Pleione+0xD300C8 (RVA 0xD300C8, VA 0x180D300C8, between the
+                // exported CPleione slot 0x180D300A8 and CAccount slot 0x180D300C0; the
+                // TSingleton<CWindowMgr> RTTI name is at 0x180D1AC40). Pleione's own code loads it
+                // as `this` for CWindowMgr methods: the 12-byte thunks `mov rcx,[rip+d]; jmp ...`,
+                // the name-tag text path (FUN_18011009C MeasureString / FUN_180111E96 RenderString
+                // called from FUN_180111874 / FUN_180112110 with *(void**)0x180D300C8), and the
+                // CWindowMgr::GetBackBufferExtent/SetBackBufferExtent callers (FUN_18010F092 /
+                // FUN_180112332). The window-list walkers FUN_18010F660 / FUN_18010FA68 read the
+                // first CWindow from [mgr+0x4E0]. The variable (not the pointer it holds) is valid
+                // as soon as Pleione is loaded, so store its address and dereference on each use.
+                g_apis.pleioneBase = (uintptr_t)pleione;
+                g_apis.windowMgrSlot = (uintptr_t*)(g_apis.pleioneBase + 0xD300C8);
             }
         }
 
@@ -368,13 +405,25 @@ namespace kanan {
             return false;
         }
 
+        // 700.2 x64 RTTI layout (was x86-specific): the vtable is preceded by the 8-byte
+        // CompleteObjectLocator pointer; the COL holds 32-bit RVAs (signature, offset, cdOffset,
+        // pTypeDescriptor, pClassDescriptor, pSelf) so the type descriptor is at
+        // ImageBase + *(uint32_t*)(COL+12), and TypeDescriptor is { void* pVFTable; void* spare;
+        // char name[]; } so the class name is inline at TD+0x10.
+        // Verified in Test\Pleione.dll: CWindow COL 0x18088FC00 -> TD RVA 0xD13450 -> name at
+        // 0x180D13460 = ".?AVCWindow@pleione@@"; CMiniMapView COL 0x180926610 -> name at
+        // 0x180D13220 = ".?AVCMiniMapView@pleione@@" (the strings g_solidHudWindows compares).
         static void readClassNameSafe(uintptr_t window, char* out, int size) {
             out[0] = '\0';
+            if (g_apis.pleioneBase == 0) {
+                return;
+            }
+
             __try {
-                auto vtable = *(uintptr_t*)window;
-                auto locator = *(uintptr_t*)(vtable - 4);
-                auto type = *(uintptr_t*)(locator + 12);
-                auto name = (const char*)(type + 8);
+                auto vtable = *(const uintptr_t*)window;
+                auto locator = *(const uintptr_t*)(vtable - sizeof(uintptr_t));
+                auto typeRva = *(const uint32_t*)(locator + 12);
+                auto name = (const char*)(g_apis.pleioneBase + typeRva + 0x10);
                 int i = 0;
                 for (; i < size - 1 && name[i] != '\0'; ++i) {
                     out[i] = name[i];
@@ -388,12 +437,12 @@ namespace kanan {
 
         static int readUiOccludersSafe(float interfaceScale, UiOccluder* out, int maxOut) {
             int n = 0;
-            if (g_apis.getWindowMgr == nullptr) {
+            if (g_apis.windowMgrSlot == nullptr) {
                 return 0;
             }
 
             __try {
-                auto mgr = g_apis.getWindowMgr();
+                auto mgr = *g_apis.windowMgrSlot;
                 if (mgr == 0) {
                     return 0;
                 }
@@ -418,7 +467,9 @@ namespace kanan {
                     auto c0 = *(const uint32_t*)(current + windowOffsets::color0);
                     auto c1 = *(const uint32_t*)(current + windowOffsets::color1);
                     auto alpha = (c0 >> 24) > (c1 >> 24) ? (c0 >> 24) : (c1 >> 24);
-                    bool transparent = alpha < 0x20 && *(const uint32_t*)(current + windowOffsets::baseImage) == 0;
+                    // 700.2: baseImage is an 8-byte pointer (CWindow+0xC8; ctor stores a qword 0 and
+                    // the dtor frees it as a pointer), so test the full pointer, not a dword.
+                    bool transparent = alpha < 0x20 && *(const uintptr_t*)(current + windowOffsets::baseImage) == 0;
 
                     if (transparent) {
                         char className[64]{};

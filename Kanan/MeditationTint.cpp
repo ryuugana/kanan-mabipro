@@ -103,7 +103,7 @@ namespace kanan {
         });
 
         if (!hooked) {
-            // CharacterHook's Update hook isn't available yet (TODO(x64)); work per-frame instead so
+            // 700.2: CharacterHook's Update hook isn't available yet, so work per-frame instead so
             // the mod still works. Polling covers every character the game lists around us.
             ground::init();
             m_pollFallback = true;

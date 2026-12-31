@@ -220,6 +220,8 @@ namespace kanan {
     // GetCurrentStackCount(slot): the charges loaded there.
     using AlternativeTypeFn = uint32_t(*)(void* skillMgr, uint32_t skill);
     using StackCountFn = uint8_t(*)(void* skillMgr, uint32_t slot);
+    // core::ICharacter::GetAimingTarget / GetEngagingTarget (Standard.dll 700.2 exports).
+    using CharacterTargetFn = uint64_t(*)(void* character);
 
     // pleione::CUISkillMgr::UseSkill(u16 skill, u32, CMetaData*, bool): what the skill bar and
     // hotkeys call. 700.2: 0x1805A9CA8; x64: rcx = this, edx = skill, r8d = a2, r9 = meta,
@@ -255,6 +257,10 @@ namespace kanan {
     static GetProgressFn g_getProgress{ nullptr };
     static AlternativeTypeFn g_alternativeType{ nullptr };
     static StackCountFn g_stackCount{ nullptr };
+    // The game's own current-target accessors: ICharacter::GetAimingTarget (0x18018FFE0 reads
+    // +0x20) and GetEngagingTarget (0x180190312 reads +0x18); 606.1 read +0x18 / +0x10.
+    static CharacterTargetFn g_aimingTarget{ nullptr };
+    static CharacterTargetFn g_engagingTarget{ nullptr };
 
     // Pleione.dll's TSingleton<CInterfaceMgr>::s_pInstanceBlock: points at the interface manager.
     // 700.2: not exported any more; the .data global is at Pleione+0xD300B0 (RVA 0xD300B0) and
@@ -279,16 +285,22 @@ namespace kanan {
         }
     }
 
-    // CHARACTER's current target id (pleione::CCharacter::GetTargetId reads +0x220 in 606.1, u64), or 0.
-    // SEH-guarded.
-    // TODO(x64): the CCharacter target-id offset was NOT re-derived for 700.2 (the report's open
-    // question; CCharacter fields shifted - e.g. ISkillMgr went +0x90 -> +0xB8, CInterfaceMgr's id
-    // +0xC0 -> +0x120). +0x220 is the 606.1 offset and may be wrong now: if it is, findObject of
-    // the bogus id returns 0 and the "use on target" path simply does nothing (the mod falls back
-    // to loading the skill as usual). Re-derive before relying on it.
+    // CHARACTER's current target id: the game's own ICharacter::GetAimingTarget(), or else
+    // GetEngagingTarget() (Standard.dll 700.2 exports; same semantics as ground::targetOf), or 0.
+    // SEH-guarded. The old x86 source read CCharacter+0x220, which was not a CCharacter target
+    // field in 700.2 (and had no matching reader in 606.1); the exported getters are the
+    // verified target accessors (GetAimingTarget: ICharacter+0x20, GetEngagingTarget: +0x18).
     static uint64_t currentTarget(uintptr_t character) {
         __try {
-            return *(uint64_t*)(character + 0x220);
+            if (g_aimingTarget != nullptr) {
+                auto target = g_aimingTarget((void*)character);
+
+                if (target != 0) {
+                    return target;
+                }
+            }
+
+            return g_engagingTarget != nullptr ? g_engagingTarget((void*)character) : 0;
         }
         __except (EXCEPTION_EXECUTE_HANDLER) {
             return 0;
@@ -710,8 +722,9 @@ namespace kanan {
             }
         }
 
-        // TODO(x64): drive the pending target / hold-to-charge update from here for now, since the
-        // shared character update hook is unavailable in 700.2.
+        // 700.2: the shared CharacterHook update hook is disabled (CCharacter::Update is not
+        // located yet, see CharacterHook.cpp), so pending-target / hold-to-charge updates are
+        // driven from onFrame with the local character.
         if (m_isReady && (g_pending.skill != 0 || g_hold.skill != 0)) {
             if (auto local = ground::localCharacter(); local != nullptr) {
                 onCharacterUpdate((uintptr_t)local);
@@ -767,6 +780,8 @@ namespace kanan {
                 "?GetSkillAlternativeType@ISkillMgr@core@@QEBA?BW4ESkillAlternativeType@2@G@Z");                             // 0x1801AE34E
             g_stackCount = (StackCountFn)GetProcAddress(standard,
                 "?GetCurrentStackCount@ISkillMgr@core@@QEBAEW4ESkillAlternativeType@2@@Z");                                    // 0x1801ADFE0
+            g_aimingTarget = (CharacterTargetFn)GetProcAddress(standard, "?GetAimingTarget@ICharacter@core@@QEAA_KXZ");      // 0x18018FFE0
+            g_engagingTarget = (CharacterTargetFn)GetProcAddress(standard, "?GetEngagingTarget@ICharacter@core@@QEAA_KXZ");  // 0x180190312
         }
 
         // Hold to Charge needs the charge counts; without them it's unavailable.
@@ -801,11 +816,12 @@ namespace kanan {
         auto messages = g_ctor && g_ctorOp && g_writeU16 && g_writeU64 && g_dtor && g_send && g_instance;
         auto skillData = g_skillDescMgr && g_findSkillDesc && g_targetPreference && g_skillType &&
             g_useType && g_waitLock && g_processLock && g_isHidden && g_stringContent;
+        auto targets = g_aimingTarget && g_engagingTarget;
 
-        if (!messages || !skillData || !g_getProgress || !g_interfaceMgr || !useSkill || !g_commandProcessSkill) {
+        if (!messages || !skillData || !g_getProgress || !g_interfaceMgr || !useSkill || !g_commandProcessSkill || !targets) {
             log("[SkillHotkey] Failed to find everything needed (messages %d, skill data %d, progress %d, interface %d, "
-                "use skill %d, process skill %d)", messages, skillData, g_getProgress != nullptr, g_interfaceMgr != nullptr,
-                (bool)useSkill, g_commandProcessSkill != nullptr);
+                "use skill %d, process skill %d, targets %d)", messages, skillData, g_getProgress != nullptr,
+                g_interfaceMgr != nullptr, (bool)useSkill, g_commandProcessSkill != nullptr, targets);
             log("[SkillHotkey] Leaving constructor");
             return;
         }
@@ -825,9 +841,8 @@ namespace kanan {
         log("[SkillHotkey] Found UseSkill %p, find object %p", *useSkill, g_findObject);
 
         g_useSkillHook = make_unique<FunctionHook>(*useSkill, (uintptr_t)&hookedUseSkill);
-        // TODO(x64): the shared CCharacter update hook is disabled in 700.2 (CharacterHook.cpp),
-        // so the pending-target / hold-to-charge work is driven from onFrame with the local
-        // character instead of a per-update callback.
+        // 700.2: CharacterHook's shared CCharacter update hook is disabled (see CharacterHook.cpp),
+        // so onFrame drives the pending-target / hold-to-charge work with ground::localCharacter().
         m_isReady = g_useSkillHook->isValid();
 
         if (!m_isReady) {

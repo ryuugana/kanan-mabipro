@@ -30,9 +30,11 @@ namespace kanan {
     static mutex g_callbackRegisterMutex{};
     static bool g_triedHook{ false };
 
-    // TODO(x64): the hook is disabled until CCharacter::Update is located in 700.2 (see
-    // addCharacterUpdateCallback). Kept compiling as a 5-arg __fastcall (x64 drops the old `edx` filler).
-    static void __fastcall hookedUpdate(uintptr_t character, uint32_t a1, uint32_t a2, uint32_t a3, uint32_t a4) {
+    // pleione::CCharacter::Update, 700.2 x64: Pleione.dll 0x1801c0d18 (FUN_1801c0d18, 285 bytes;
+    // old 606.1 x86 FUN_63912b29, 226 bytes). Args: rcx = character, rdx/r8/r9 = a1..a3, a4 on the
+    // stack (the old x86 __fastcall `edx` filler is gone; keep uintptr_t so pointer args in
+    // rdx/r8/r9 are forwarded untruncated to the renderEntry update FUN_1803b3234).
+    static void __fastcall hookedUpdate(uintptr_t character, uintptr_t a1, uintptr_t a2, uintptr_t a3, uintptr_t a4) {
         auto orig = (decltype(hookedUpdate)*)g_updateHook->getOriginal();
 
         orig(character, a1, a2, a3, a4);
@@ -49,15 +51,29 @@ namespace kanan {
         if (!g_triedHook) {
             g_triedHook = true;
 
-            // TODO(x64): CCharacter::Update (old x86 606.1 Pleione 0x63912b29, 226 bytes) is not
-            // located in 700.2 yet. The old x86 prologue pattern no longer matches. Known hints:
-            // CCharacter vtable = 0x18089e538; the old Update called vtable +0x1d4 (out-param) and
-            // +0x1e4 (bool) which are x64 slots 0x3a8 = 0x1801bad5c and 0x3c8 = 0x1801badce; the
-            // new Update should be the function calling both (FF 90 A8 03 00 00 / FF 90 C8 03 00 00).
-            log("[CharacterHook] TODO(x64): character update function not located in 700.2; update callbacks disabled.");
+            // 700.2 x64 CCharacter::Update pattern — verified 1 hit in Pleione.dll at 0x1801c0d18.
+            // Matches the old x86 Update's shape: reads renderEntry at [rcx+0x2c8] (old 0x198) and
+            // calls the renderEntry update when non-null, calls vtable +0x3c8 (old +0x1e4, twice),
+            // checks CFeatureMatrix id 0x8c (old Ordinal_7725), [char+0x168] (old 0xe8),
+            // [char+0x2d0] (old 0x19c), [char+0x2a8] (old 0x188), calls vtable +0x3a8 (old +0x1d4)
+            // for the out-param and finishes with the world flag byte.
+            constexpr auto updatePattern =
+                "56 57 48 83 EC 48 48 89 CE 48 8B 05 ? ? ? ? 48 31 E0 48 89 44 24 ? 48 8B 89 C8 02 00 00 48 85 C9 74 ? "
+                "48 8B 84 24 80 00 00 00 48 89 44 24 ? E8 ? ? ? ? 48 8B 06 48 89 F1 FF 90 C8 03 00 00 84 C0 74 ?";
 
-            // auto update = scan("Pleione.dll", "55 8B EC 83 EC ? 56 8B F1 8B 8E ? 01 00 00 85 C9 74 ? FF 75 14 FF 75 10 FF 75 0C FF 75 08");
-            // if (update) { ... g_updateHook = make_unique<FunctionHook>(*update, (uintptr_t)&hookedUpdate); ... }
+            if (auto update = scan("Pleione.dll", updatePattern)) {
+                g_updateHook = make_unique<FunctionHook>(*update, (uintptr_t)&hookedUpdate);
+                if (g_updateHook->isValid()) {
+                    log("[CharacterHook] Hooked CCharacter::Update at %p", (void*)*update);
+                }
+                else {
+                    log("[CharacterHook] Failed to hook CCharacter::Update at %p", (void*)*update);
+                    g_updateHook.reset();
+                }
+            }
+            else {
+                log("[CharacterHook] TODO(x64): character update function not located in 700.2; update callbacks disabled.");
+            }
         }
 
         if (g_updateHook == nullptr || !g_updateHook->isValid()) {
@@ -84,18 +100,24 @@ namespace kanan {
             // 700.2 x64 CCharacter (vtable 0x18089e538): byte offset of the getConditionMgr vtable
             // slot is 0x120 (slot index 36; x86 was 0x90) -> 0x1801274f8 = mov rax,[rcx+0xe0].
             constexpr uintptr_t getConditionMgr = 0x120;
-            // TODO(x64): sticker / conditionBalloon offsets on renderEntry are 606.1 values (0x0C /
-            // 0x70); the 700.2 x64 equivalents were not verified.
-            constexpr uintptr_t sticker = 0x0C;
-            constexpr uintptr_t conditionBalloon = 0x70;
+            // 700.2 x64 CCharacter renderEntry (CAppearance_Human*) pointer at [CCharacter+0x2c8]
+            // (was 0x198): read in CCharacter::Update 0x1801c0d18 (mov rcx,[rcx+0x2c8]) and in
+            // FUN_18015a0ca (mov rbx,[rax+0x2c8]; old FUN_638d78d6 did [char+0x198]).
+            constexpr uintptr_t renderEntry = 0x2C8;
+            // 700.2 x64 renderEntry+0x18 = CCharacterSticker* (was renderEntry+0x0C): the
+            // ShowConditions thunk 0x1803b5d2c loads [rcx+0x18], and the renderEntry ctor
+            // FUN_1803b40da stores the CCharacterSticker (FUN_180045b10) at param_1[3] = +0x18.
+            constexpr uintptr_t sticker = 0x18;
+            // 700.2 x64 CCharacterSticker+0x90 = CConditionBalloon* (was 0x70): CCharacterSticker
+            // ctor FUN_180045b10 stores the CConditionBalloon (ctor FUN_1805b4c10) at [this+0x90]
+            // (local_30[0x12]); ShowConditions thunk 0x1803b5d2c loads [rax+0x90].
+            constexpr uintptr_t conditionBalloon = 0x90;
             // 700.2 x64 CConditionBalloon vtable 0x18092cec8: slot index 6 = byte offset 0x30 ->
             // FUN_1805b4cec (Render). (x86 was 0x18.)
             constexpr uintptr_t balloonRenderSlot = 0x30;
             // 700.2 x64 CConditionBalloon fields (verified in Render 0x1805b4cec / its decompile):
             constexpr uintptr_t balloonOwnerId = 0x120;    // uint64_t owner entity ID (was 0xD8)
             constexpr uintptr_t balloonConditions = 0x138; // vector<uint32_t> of condition ids (was 0xE8)
-            // TODO(x64): renderEntry pointer offset in CCharacter is still the 606.1 value 0x198.
-            constexpr uintptr_t renderEntry = 0x198;
         }
 
         constexpr uint64_t stoneConditionBit = 1ull << 5; // Stone (5) is the only vanilla condition Update shows on others
@@ -219,14 +241,15 @@ namespace kanan {
                 g_condApi.fileFree = (FileFreeFn)GetProcAddress(esl, "?FreeImmediate@CFileSystem@esl@@QEAAXPEBE@Z");
             }
 
-            // TODO(x64): ShowConditions wrapper (old x86 Pleione 0x63a3a205: renderEntry -> sticker
-            // -> balloon -> tail-jump to CConditionBalloon::Render) is not located on 700.2 yet.
-            // Known: CConditionBalloon vtable 0x18092cec8, slot 6 (byte 0x30) = Render
-            // FUN_1805b4cec (pattern: 55 41 57 41 56 41 55 41 54 56 57 53 48 81 EC F8 00 00 00 ...
-            // 48 C7 45 58 FE FF FF FF 48 89 CB). Sticker/balloon offsets on renderEntry are unverified,
-            // so ShowConditions stays unresolved (custom conditions disable themselves gracefully).
-            // auto showConditions = scan("Pleione.dll", "8B 41 ? 85 C0 74 ? 8B 48 ? E9 ? ? ? ? C2 04 00 55 8B EC");
-            // if (showConditions) { g_condApi.showConditions = (ShowConditionsFn)*showConditions; }
+            // 700.2 x64 ShowConditions wrapper (Pleione 0x1803b5d2c, 22 bytes; old x86 0x63a3a205):
+            // renderEntry (CAppearance_Human*, rcx) -> +0x18 CCharacterSticker -> +0x90
+            // CConditionBalloon, tail-jump to CConditionBalloon::ShowConditions 0x1805b5180 (rebuilds
+            // balloon+0x138 conditions from the flag vector, filtering by ownerId == localId like the
+            // old 0x63b61bf2). Called the same way by FUN_18015a0ca (old FUN_638d78d6).
+            // Pattern verified: 1 hit in Pleione.dll at 0x1803b5d2c.
+            if (auto showConditions = scan("Pleione.dll", "48 8B 41 18 48 85 C0 74 ? 48 8B 88 90 00 00 00 E9 ? ? ? ? C3")) {
+                g_condApi.showConditions = (ShowConditionsFn)*showConditions;
+            }
 
             if (g_condApi.conditionLoadXml != nullptr) {
                 g_condApi.loadXmlLimitByte = findLoadXmlLimitByte((uintptr_t)g_condApi.conditionLoadXml);

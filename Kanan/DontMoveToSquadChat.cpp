@@ -57,7 +57,7 @@ namespace kanan {
     void __fastcall DontMoveToSquadChat::setChatChannel(void* chatWindow, uint32_t channel) {
         auto original = (decltype(setChatChannel)*)g_mod->m_hook->getOriginal();
 
-        // TODO(x64): MabiPro 700.2 only has channels 0..6 (Default, Party, Whisper, Guild, Trade,
+        // 700.2: MabiPro only has channels 0..6 (Default, Party, Whisper, Guild, Trade,
         // System, ...; the EChatChannel name table in FUN_1804ba2ac stops at 6 and FUN_180456990
         // drops anything >= 7), so "squad" (channel 8 in the official client) never reaches this
         // setter and the old rule below can never fire. The port keeps the old behaviour (8 -> 0);

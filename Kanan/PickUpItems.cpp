@@ -39,13 +39,15 @@ namespace kanan {
         FindCharacterFn g_findCharacter{ nullptr };
         FindItemFn g_findItem{ nullptr };
 
-        // The local character id rides at CInterfaceMgr + 0xC0 (the interface manager singleton's
-        // instance block).
-        // TODO(x64): 700.2 Pleione.dll no longer exports
-        //   ?s_pInstanceBlock@?$TSingleton@VCInterfaceMgr@pleione@@@esl@@0PAE...
-        // (its export table only has 48 symbols: CPleione/CAccount/CGameOptionMgr/CUrlMgr/...).
-        // g_interfaceMgr stays null until the CInterfaceMgr singleton global has been re-found;
-        // localPosition() then logs "missing" and the hotkey does nothing.
+        // The local character id rides at CInterfaceMgr + 0x120 (700.2; 606.1 was +0xC0).
+        //
+        // 700.2 Pleione.dll no longer exports TSingleton<CInterfaceMgr>::s_pInstanceBlock (its
+        // export table only has 48 symbols: CPleione/CAccount/CGameOptionMgr/CUrlMgr/...), but the
+        // 8-byte pointer variable still lives at Pleione+0xD300B0 (RVA 0xD300B0): its TSingleton
+        // ctor FUN_18002e6c8 stores the allocated CInterfaceMgr there, and CUISkillMgr::UseSkill
+        // (0x1805A9CD6) reads [Pleione+0xD300B0] then [rcx+0x120] for the local character id.
+        constexpr uintptr_t interfaceMgrBlock = 0xD300B0;
+        constexpr uintptr_t interfaceMgrMyId = 0x120;
         uintptr_t* g_interfaceMgr{ nullptr };
 
         // mint::CMessage / CVirtualMachine: the pieces SkillHotkey uses to post a command to the
@@ -84,25 +86,24 @@ namespace kanan {
             uint64_t* cap;
         };
 
-        // CCharacter fields: +0x88 -> CParameter (core::IParameterBase2); the parameter holds the
-        // region and the X/Y position at 0xAC/0xB8/0xC4 (the values IParameterBase2's own
-        // GetPositionX/Y return, in the same units the item positions use).
-        // TODO(x64): these offsets (and the two vtable slots below) are the 606.1 x86 ones; they
-        // have not been re-verified against the 700.2 x64 CCharacter/CParameter layouts.
-        constexpr uintptr_t characterParameter = 0x88;
-        constexpr uintptr_t parameterRegion = 0xAC;
-        constexpr uintptr_t parameterX = 0xB8;
-        constexpr uintptr_t parameterY = 0xC4;
+        // CCharacter fields (700.2 x64): +0xA8 -> core::IParameter (CCharacter vtable slot 14
+        // reads [rcx+0xA8]; 606.1 was +0x88). IParameterBase2's own exported getters give the
+        // parameter fields: GetRegionId reads +0x120, GetPositionX +0x130, GetPositionY +0x140
+        // (Standard.dll 700.2: 0x18003EAF4 / 0x18003EA6E / 0x18003EA76; 606.1 +0xAC/+0xB8/+0xC4).
+        constexpr uintptr_t characterParameter = 0xA8;
+        constexpr uintptr_t parameterRegion = 0x120;
+        constexpr uintptr_t parameterX = 0x130;
+        constexpr uintptr_t parameterY = 0x140;
 
-        // The character's own position getter (CCharacter vtable slot 0x1FC/4 fills float[4]:
-        // x at 0, z at 2 — the call Follow uses) and region getter (slot 500/4).
-        // TODO(x64): vtable slot indices (127 and 125) are unverified for 700.2; entries are
-        // 8 bytes wide now, but the slot number is index-based so it is the same if the class's
-        // virtual order is unchanged.
-        using GetPositionFn = void(__thiscall*)(void* character, float* out);
-        using GetRegionFn = int(__thiscall*)(void* character);
-        constexpr size_t vtblGetPosition = 0x1FC / 4;
-        constexpr size_t vtblGetRegion = 500 / 4;
+        // The character's own position getter (CCharacter vtable slot 117, byte 0x3A8 =
+        // FUN_1801bad5c: fills float[4], x at 0, z at 2) and region getter (slot 115, byte 0x398
+        // = FUN_1801bad18). Verified against the 700.2 CCharacter vtable 0x18089e538; the old
+        // source's 0x1FC/4 and 500/4 constants point at 127/125, not at these slots (in 606.1
+        // GetPosition/GetRegion were also slots 117/115).
+        using GetPositionFn = void(__fastcall*)(void* character, float* out);
+        using GetRegionFn = int(__fastcall*)(void* character);
+        constexpr size_t vtblGetPosition = 0x3A8 / 8;
+        constexpr size_t vtblGetRegion = 0x398 / 8;
 
         // The pick-up command picks the item up in place at or under 100 units (the double at
         // 0x63E1FBB8) and walks to the item first past that. Item drops land in front of the
@@ -151,7 +152,7 @@ namespace kanan {
             __try {
                 const uintptr_t manager = *g_interfaceMgr;
 
-                ownID = manager != 0 ? *(const uint64_t*)(manager + 0xC0) : 0;
+                ownID = manager != 0 ? *(const uint64_t*)(manager + interfaceMgrMyId) : 0;
 
                 if (ownID == 0) {
                     log("[PickUpItems] no local character id (interface manager %p)", (void*)manager);
@@ -285,23 +286,20 @@ namespace kanan {
     {
         m_key.hotkey = VK_HOME;
 
-        // TODO(x64): Pleione.dll (700.2) no longer exports CInterfaceMgr's
+        // 700.2 Pleione.dll no longer exports CInterfaceMgr's
         // TSingleton<CInterfaceMgr>::s_pInstanceBlock (only CPleione's @0x180d300a8 and CAccount's
-        // @0x180d300c0 are still exported). The x64-mangled name below is the one it would have;
-        // it resolves to null, g_interfaceMgr stays null and the hotkey is a no-op until the new
-        // global is located.
+        // @0x180d300c0 are still exported). The 8-byte pointer variable is at Pleione+0xD300B0.
         if (auto pleione = GetModuleHandleA("Pleione.dll")) {
-            g_interfaceMgr = (uintptr_t*)GetProcAddress(pleione,
-                "?s_pInstanceBlock@?$TSingleton@VCInterfaceMgr@pleione@@@esl@@0PEAEEA");
+            g_interfaceMgr = reinterpret_cast<uintptr_t*>((uintptr_t)pleione + interfaceMgrBlock);
         }
 
-        // 700.2 Standard.dll exports the stdapi_* helpers by ORDINAL only (no names - the old
-        // name lookups never resolved, in 606.1 either):
+        // 700.2 Standard.dll exports the stdapi_* helpers by ORDINAL only (verified in the 700.2
+        // export table: no names for these, in 606.1 either):
         //   stdapi_FindCharacter    ord 10603 -> 0x18020ac81 (41 bytes)
         //   stdapi_FindItemInDist   ord 10620 -> 0x18020c229 (93 bytes)
         //   stdapi_FindItem         ord 10615 -> 0x18020b6bd (44 bytes)
         // (ord 10602 / 10619 / 10614 are the 3-byte ICommonAPI* thunks just past them.)
-        // TODO(x64): ordinals are per-build; if an update moves them, resolve by VA/pattern.
+        // The ordinals are per-build; the addresses above are the 700.2 verification anchors.
         if (auto standard = GetModuleHandleA("Standard.dll")) {
             g_findItemInDist = (FindItemInDistFn)GetProcAddress(standard, MAKEINTRESOURCEA(10620));
             g_findCharacter = (FindCharacterFn)GetProcAddress(standard, MAKEINTRESOURCEA(10603));

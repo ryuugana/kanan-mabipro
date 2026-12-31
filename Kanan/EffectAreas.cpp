@@ -277,8 +277,18 @@ namespace kanan {
 
         g_iceSpearFreeze = (uintptr_t)GetProcAddress(skillDll,
             "?GetFreezeDuration@CSkillIceSpear@core@@AEBAKAEAUSSkillContext@2@@Z");
-        // TODO(x64): ?GetAttackWidth@CSkillIceSpear is no longer exported in 700.2 (it was optional;
-        // the width comes from iceSpearWidthOffset above).
+        // 700.2 has no GetAttackWidth for CSkillIceSpear at all: it is not an export, not a vtable
+        // slot (CSkillIceSpear vtable 0x180173668 has 122 slots; the only CSkillIceSpear methods
+        // outside it are GetExplosionRadius 18009B8E0 and GetFreezeDuration 18009B910) and the
+        // 606.1 x86 Skill.dll (functions.tsv) had already lost the method in 604.0, so there is
+        // nothing to resolve by pattern and no VA to guess. What the old method returned is still
+        // in the rank's skill data: the only surviving 700.2 attack-width readers are
+        // CSkillClaimhsolasDashAttack::_GetAttackWidth (180052020, reads SSkillLevelDesc+0x124)
+        // and CPythonstoneHeadAttack::_GetAttackWidth (18005CB00, reads SSkillLevelDesc+0x12C =
+        // +300), plus CSkillDragonDashAttack::_GetAttackWidth (180069000, reads the race XML).
+        // Those are the 606.1 offsets (+0xE0 at 10042D10 / +0xE8 at 1004BEC0) shifted by +0x44 —
+        // the same shift that puts Ice Spear's width at iceSpearWidthOffset (0x130, old 0xEC). So
+        // the iceSpearWidthOffset fallback below is the intended path on 700.2.
         g_iceSpearWidth = 0;
         g_hailstormSplash = (uintptr_t)GetProcAddress(skillDll,
             "?_GetSplashRadius@CSkillBlizzardStrike@core@@AEBAKAEAUSSkillContext@2@@Z");

@@ -112,7 +112,7 @@ namespace kanan {
         });
 
         if (!hooked) {
-            // CharacterHook's Update hook isn't available yet (TODO(x64)); poll per frame instead.
+            // 700.2: CharacterHook's Update hook isn't available yet; poll per frame instead.
             ground::init();
             m_pollFallback = true;
             log("[ChainCylinderTint] Character update callback unavailable; polling characters each frame");

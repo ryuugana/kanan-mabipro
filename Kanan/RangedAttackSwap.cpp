@@ -80,13 +80,18 @@ namespace kanan {
             m_patch.bytes = { 0xFB, 0x55 };
             break;
         case 6: //Spider Shot
-            // TODO(x64): 0x5214 has no `mov dx,imm16` entry in the 700.2 mapping table
-            // (FUN_1800a0958) - neither does Urgent Shot (0x5216). Patching ranged_attack to it
-            // probably maps the basic ranged attack to an unknown skill; verify before enabling.
+            // TODO(x64): 0x5214 has no action-name entry in the 700.2 mapping table
+            // (FUN_1800a0958: ranged_attack/magnum_shot/arrow_revolver/mirage_missile/
+            // support_shot/crash_shot only) and no "spider_shot" string exists in any 700.2
+            // binary; patching ranged_attack to 0x5214 still writes the id, but whether the
+            // client knows skill 0x5214 cannot be confirmed from the binaries (skillinfo is
+            // runtime data) - verify in-game before enabling.
             m_patch.bytes = { 0x14, 0x52 };
             break;
         case 7: //Urgent Shot
-            // TODO(x64): see case 6 (0x5216 missing from the 700.2 table).
+            // TODO(x64): see case 6 - 0x5216 is also absent from the 700.2 action table
+            // (FUN_1800a0958) and from every 700.2 string table; runtime skill existence
+            // unconfirmed.
             m_patch.bytes = { 0x16, 0x52 };
             break;
         default: //Disable on default
