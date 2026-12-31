@@ -11,11 +11,14 @@ namespace kanan {
     //
     // Item description builder (Pleione.dll, ECX = core::IItem):
     //
-    //   +000  PUSH EBP / SUB ESP, 64h / PUSH 20h         <- JMP itemTooltipEntry (remembers the item ID)
+    //   +000  PUSH EBP / SUB ESP, 5Ch / PUSH 2Ch         <- JMP itemTooltipEntry (remembers the item ID)
     //   ...
-    //   +520  MOV ECX, [EBP+70h]
+    //   +4B9  MOV ECX, [EBP+68h]
     //         PUSH L"<color=1>"                          <- JMP itemTooltipText (pushes "\nItem ID: n<color=1>")
     //         CALL CStringT::operator+=
+    //
+    // (606.1 shrank the frame from 64h to 5Ch, which moved the stack arguments down by 8; the
+    // prologue itemTooltipEntry replays is read from the match, not hard-coded.)
     //
     // The item ID is the value core::IItem::GetDBClassId returns ([item+0Ch]).
     //
@@ -25,6 +28,9 @@ namespace kanan {
 
     static uintptr_t g_entryReturn{ 0 };
     static uintptr_t g_textReturn{ 0 };
+
+    static uint32_t g_entryFrameSize{ 0 };
+    static uint32_t g_entrySehState{ 0 };
 
     static void __stdcall formatItemId() {
         swprintf_s(g_itemText, L"\nItem ID: %u%s", g_itemId, g_originalText);
@@ -36,8 +42,8 @@ namespace kanan {
             mov     g_itemId, eax
 
             push    ebp                         // the instructions we replaced
-            sub     esp, 64h
-            push    20h
+            sub     esp, dword ptr [g_entryFrameSize]
+            push    dword ptr [g_entrySehState]
             jmp     g_entryReturn
         }
     }
@@ -69,14 +75,15 @@ namespace kanan {
         m_entryPatch{},
         m_textPatch{}
     {
-        // PUSH EBP / SUB ESP, 64h / PUSH 20h / MOV EAX, ... / CALL ... /
-        // MOV ESI, ECX / MOV [EBP+64h], ESI / AND [EBP+58h], 0 / PUSH [EBP+78h]
-        // (No anchor on the previous function's RET 0Ch: that belongs to whatever function
+        // PUSH EBP / SUB ESP, <frame> / PUSH <seh state> / MOV EAX, ... / CALL ... /
+        // MOV ESI, ECX / MOV [EBP+disp], ESI / AND [EBP+disp], 0 / PUSH [EBP+disp]
+        // (The frame size and SEH state are wildcards as of 606.1: 64h/20h became 5Ch/2Ch.
+        // No anchor on the previous function's RET 0Ch: that belongs to whatever function
         // is laid out before this one, so it moves whenever the code is reordered.)
-        auto entry = scan("Pleione.dll", "55 83 EC 64 6A 20 B8 ? ? ? ? E8 ? ? ? ? 8B F1 89 75 ? 83 65 ? 00 FF 75 ?");
+        auto entry = scan("Pleione.dll", "55 83 EC ? 6A ? B8 ? ? ? ? E8 ? ? ? ? 8B F1 89 75 ? 83 65 ? 00 FF 75 ?");
 
-        // CALL ESI / MOV ECX, [EBP+70h] / PUSH L"<color=1>" / CALL [CStringT::operator+=] / PUSH [EBP+70h]
-        auto text = scan("Pleione.dll", "FF D6 8B 4D 70 68 ? ? ? ? FF 15 ? ? ? ? FF 75 ?");
+        // CALL ESI / MOV ECX, [EBP+68h] / PUSH L"<color=1>" / CALL [CStringT::operator+=] / PUSH [EBP+68h]
+        auto text = scan("Pleione.dll", "FF D6 8B 4D ? 68 ? ? ? ? FF 15 ? ? ? ? FF 75 ?");
 
         if (!entry || !text) {
             log("[ShowItemID] Failed to find the item description code (%p %p).", entry.value_or(0), text.value_or(0));
@@ -98,6 +105,10 @@ namespace kanan {
 
         g_entryReturn = entryAddress + 6;
         g_textReturn = textAddress + 5;
+
+        // The prologue we replace: push ebp / sub esp, imm8 / push imm8.
+        g_entryFrameSize = *(const uint8_t*)(entryAddress + 3);
+        g_entrySehState = *(const uint8_t*)(entryAddress + 5);
 
         // JMP itemTooltipEntry / NOP
         m_entryPatch.address = entryAddress;

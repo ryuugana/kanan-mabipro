@@ -200,7 +200,7 @@ namespace kanan {
 
         // pleione::CInterfaceMgr's resize handler: stores the interface screen size in
         // CWindowMgr (+0x4EC/+0x4EE) and moves anchored windows by the change.
-        auto resize = scan("Pleione.dll", "55 8B EC 51 51 53 56 57 8D 45 F8 50 8D 45 FC 8B F1 8B 0D ? ? ? ? 50 E8 ? ? ? ? 8B 7D 0C 8B 5D 08");
+        auto resize = scan("Pleione.dll", "55 8B EC 51 51 53 56 57 8D 45 ? 50 8D 45 ? 8B F1 8B 0D ? ? ? ? 50 E8 ? ? ? ? 8B 7D 0C 8B 5D 08");
         auto screenToClient = GetProcAddress(GetModuleHandleA("user32.dll"), "ScreenToClient");
 
         if (!resize || screenToClient == nullptr) {

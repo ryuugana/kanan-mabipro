@@ -24,7 +24,7 @@ namespace kanan {
     // is held. Leaving the tag without text means the client draws nothing for it
     // (CCatchBox::Render returns early when its compiled text is null).
     constexpr auto setNamePattern =
-        "6A 04 B8 ? ? ? ? E8 ? ? ? ? 8B F1 8B 7D 08 85 FF 0F 84 ? ? ? ? 8B 96 ? ? ? ? C7 46 ? 00 00 00 FF";
+        "6A ? B8 ? ? ? ? E8 ? ? ? ? 8B F1 8B 7D 08 85 FF 0F 84 ? ? ? ? 8B 96 ? ? ? ? C7 46 ? 00 00 00 FF";
 
     // core::ICharacter::IsNPC / IsNamedNPC (Standard.dll).
     using IsCharacterType = bool(__thiscall*)(void* character);

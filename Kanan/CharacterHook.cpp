@@ -47,7 +47,7 @@ namespace kanan {
         if (!g_triedHook) {
             g_triedHook = true;
 
-            auto update = scan("Pleione.dll", "55 8B EC 83 EC 10 56 8B F1 8B 8E ? 01 00 00 85 C9 74 ? FF 75 14 FF 75 10 FF 75 0C FF 75 08");
+            auto update = scan("Pleione.dll", "55 8B EC 83 EC ? 56 8B F1 8B 8E ? 01 00 00 85 C9 74 ? FF 75 14 FF 75 10 FF 75 0C FF 75 08");
 
             if (update) {
                 log("[CharacterHook] Found character update %p", *update);
@@ -214,7 +214,7 @@ namespace kanan {
                 g_condApi.fileFree = (FileFreeFn)GetProcAddress(esl, "?FreeImmediate@CFileSystem@esl@@QAEXPBE@Z");
             }
 
-            if (auto showConditions = scan("Pleione.dll", "8B 41 ? 85 C0 74 ? 8B 48 70")) {
+            if (auto showConditions = scan("Pleione.dll", "8B 41 ? 85 C0 74 ? 8B 48 ? E9 ? ? ? ? C2 04 00 55 8B EC")) {
                 g_condApi.showConditions = (ShowConditionsFn)*showConditions;
             }
 

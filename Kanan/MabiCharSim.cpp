@@ -108,37 +108,38 @@ namespace kanan {
 
             auto opt = [](std::optional<uintptr_t> v) -> uintptr_t { return v ? *v : 0; };
 
-            g_pleioneFns.rebuildActor           = opt(scan("Pleione.dll", "6A 38 B8 ? ? ? ? E8 ? ? ? ? 8B F1 83 BE 98 01 00 00 00"));
-            g_pleioneFns.getMotionPath          = opt(scan("Pleione.dll", "55 8B EC 51 FF 75 18 8B 4D 0C FF 75 14 83 65 FC 00 FF 75 10 E8 ? ? ? ? 8B 4D 0C 48 F7 D8 1A C0 FE C0"));
+            g_pleioneFns.rebuildActor           = opt(scan("Pleione.dll", "6A ? B8 ? ? ? ? E8 ? ? ? ? 8B F1 83 BE ? ? ? ? 00 0F 84 ? ? ? ? 8B 8E ? ? ? ?"));
+            g_pleioneFns.getMotionPath          = opt(scan("Pleione.dll", "55 8B EC 51 FF 75 18 8B 4D 0C FF 75 14 83 65 ? 00 FF 75 10 E8 ? ? ? ? 8B 4D 0C 48 F7 D8 1A C0 FE C0"));
             if (!g_pleioneFns.getMotionPath)
                 g_pleioneFns.getMotionPath      = opt(scan("Pleione.dll", "55 8B EC 51 8B 4D 0C 83 65 FC 00 E8"));
-            g_pleioneFns.getStandingMotion      = opt(scan("Pleione.dll", "6A ? B8 ? ? ? ? E8 ? ? ? ? 8B F9 33 DB 8D 4D E8 89 5D EC FF 15 ? ? ? ? 8B 47 40 8B 88 88 00 00 00"));
+            g_pleioneFns.getStandingMotion      = opt(scan("Pleione.dll", "6A ? B8 ? ? ? ? E8 ? ? ? ? 8B F9 33 DB 8D 4D ? 89 5D ? FF 15 ? ? ? ? 8B 47 ? 8B 88 ? ? ? ?"));
             if (!g_pleioneFns.getStandingMotion)
                 g_pleioneFns.getStandingMotion  = opt(scan("Pleione.dll", "6A 10 B8 ? ? ? ? E8 ? ? ? ? 8B F1 33 FF 89 7D EC 8B 4E 40 FF 15"));
-            g_pleioneFns.prepareDefaultMotion   = opt(scan("Pleione.dll", "6A ? B8 ? ? ? ? E8 ? ? ? ? 8B F1 E8 ? ? ? ? 84 C0 0F 84 ? ? ? ? 8B 06 8B CE FF 90 94 00 00 00 83 F8 15"));
-            g_pleioneFns.getItemMeshName        = opt(scan("Pleione.dll", "6A 1C B8 ? ? ? ? E8 ? ? ? ? 83 65 F0 00 8B 35"));
+            // The vtable slot after FF 90 moved between builds (0x94 in 605.0, 0x80 in 606.1): wildcarded.
+            g_pleioneFns.prepareDefaultMotion   = opt(scan("Pleione.dll", "6A ? B8 ? ? ? ? E8 ? ? ? ? 8B F1 E8 ? ? ? ? 84 C0 0F 84 ? ? ? ? 8B 06 8B CE FF 90 ? ? ? ? 83 F8 15"));
+            g_pleioneFns.getItemMeshName        = opt(scan("Pleione.dll", "6A ? B8 ? ? ? ? E8 ? ? ? ? 83 65 ? 00 8B 35 ? ? ? ? 8D 4D ? FF D6 FF 75 ? 8B 0D ? ? ? ?"));
             g_pleioneFns.detachAllPockets       = opt(scan("Pleione.dll", "56 57 8B F9 33 F6 56 8B CF E8 ? ? ? ? 46 83 FE 11 72 F2"));
-            g_pleioneFns.updateWeaponSlots      = opt(scan("Pleione.dll", "6A ? B8 ? ? ? ? E8 ? ? ? ? 8B F1 89 75 E4 8B 46 04"));
+            g_pleioneFns.updateWeaponSlots      = opt(scan("Pleione.dll", "6A ? B8 ? ? ? ? E8 ? ? ? ? 8B F1 89 75 ? 8B 46 04"));
             if (!g_pleioneFns.updateWeaponSlots)
                 g_pleioneFns.updateWeaponSlots  = opt(scan("Pleione.dll", "6A 2C B8 ? ? ? ? E8 ? ? ? ? 8B F1 89 75 E8 8B 46 04"));
             g_pleioneFns.rebuildPockets         = opt(scan("Pleione.dll", "6A ? B8 ? ? ? ? E8 ? ? ? ? 8B D9 8B 35 ? ? ? ? 33 FF 51 8B"));
-            g_pleioneFns.setWeaponSet           = opt(scan("Pleione.dll", "6A ? B8 ? ? ? ? E8 ? ? ? ? 8B F1 0F B6 45 08 39 86 E0 05 00 00"));
+            g_pleioneFns.setWeaponSet           = opt(scan("Pleione.dll", "6A ? B8 ? ? ? ? E8 ? ? ? ? 8B F1 0F B6 45 08 39 86 ? ? ? ?"));
             g_pleioneFns.updateEmblems          = opt(scan("Pleione.dll", "6A ? B8 ? ? ? ? E8 ? ? ? ? 8B F1 68 8C 00 00 00"));
             if (!g_pleioneFns.updateEmblems)
                 g_pleioneFns.updateEmblems      = opt(scan("Pleione.dll", "6A 1C B8 ? ? ? ? E8 ? ? ? ? 8B F1 68 8C 00 00 00"));
             g_pleioneFns.setEyeMouth            = opt(scan("Pleione.dll", "8A 44 24 04 88 41 36 8A 44 24 08 6A 00 88 41 37"));
-            g_pleioneFns.getDefaultBodyMesh     = opt(scan("Pleione.dll", "6A ? B8 ? ? ? ? E8 ? ? ? ? 8B F9 8B 47 04 8B 88 88 00 00 00 83"));
-            g_pleioneFns.getRightHandItemDBDesc = opt(scan("Pleione.dll", "56 8B F1 8B 8E A4 00 00 00 6A 53 FF 15 ? ? ? ? 84 C0 74 04 33 C0 5E C3 57 68 BA"));
-            g_pleioneFns.getLeftHandItemDBDesc  = opt(scan("Pleione.dll", "56 8B F1 8B 8E A4 00 00 00 6A 53 FF 15 ? ? ? ? 84 C0 74 04 33 C0 5E C3 68 BA 00"));
+            g_pleioneFns.getDefaultBodyMesh     = opt(scan("Pleione.dll", "6A ? B8 ? ? ? ? E8 ? ? ? ? 8B F9 8B 47 04 8B 88 ? ? ? ? 83"));
+            g_pleioneFns.getRightHandItemDBDesc = opt(scan("Pleione.dll", "56 8B F1 8B 8E ? ? ? ? 6A 53 FF 15 ? ? ? ? 84 C0 74 04 33 C0 5E C3 57 68 BA"));
+            g_pleioneFns.getLeftHandItemDBDesc  = opt(scan("Pleione.dll", "56 8B F1 8B 8E ? ? ? ? 6A 53 FF 15 ? ? ? ? 84 C0 74 04 33 C0 5E C3 68 BA 00"));
             if (auto tail = scan("Pleione.dll", "8D 4D 08 FF 15 ? ? ? ? 88 5E 34 E8 ? ? ? ? C2 04 00")) {
                 g_pleioneFns.setEyeColor = findColorSetterPrologue(*tail);
             }
             if (auto tail = scan("Pleione.dll", "8D 4D 08 FF 15 ? ? ? ? 88 5E 35 E8 ? ? ? ? C2 04 00")) {
                 g_pleioneFns.setSkinColor = findColorSetterPrologue(*tail);
             }
-            g_pleioneFns.setScale               = opt(scan("Pleione.dll", "6A ? B8 ? ? ? ? E8 ? ? ? ? 8B D9 89 5D D0 E8"));
-            g_pleioneFns.moveRun                = opt(scan("Pleione.dll", "6A 48 B8 ? ? ? ? E8 ? ? ? ? 8B F1 E8"));
-            g_pleioneFns.moveWalk               = opt(scan("Pleione.dll", "6A 34 B8 ? ? ? ? E8 ? ? ? ? 8B F1 33 FF 89 7D"));
+            g_pleioneFns.setScale               = opt(scan("Pleione.dll", "6A ? B8 ? ? ? ? E8 ? ? ? ? 8B D9 89 5D ? E8 ? ? ? ? 8B C8 E8 ? ? ? ?"));
+            g_pleioneFns.moveRun                = opt(scan("Pleione.dll", "6A ? B8 ? ? ? ? E8 ? ? ? ? 8B F1 E8 ? ? ? ? 84 C0 0F 84 ? ? ? ? 8D 4D ? FF 15 ? ? ? ? 8B 3D ? ? ? ?"));
+            g_pleioneFns.moveWalk               = opt(scan("Pleione.dll", "6A ? B8 ? ? ? ? E8 ? ? ? ? 8B F1 33 FF 89 7D ? E8 ? ? ? ? 84 C0"));
         }
 
         // Verified Pleione.dll CEquipment layout (FUN_638eb050, FUN_638eb35f, FUN_638e59ae, FUN_638ea705):

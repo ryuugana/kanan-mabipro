@@ -157,7 +157,7 @@ namespace kanan {
 
 			push    ebp
 			mov     ebp, esp
-			sub     esp, 28
+			sub     esp, 32
 			jmp     ReadFromNetworkBufferHookContinueAddress
 		}
 	}
@@ -176,9 +176,9 @@ namespace kanan {
 			call    WriteToNetworkBufferHookHandler
 			POPAD
 
-			pop     edi
+			// The hook sits on the shared epilogue tail: pop esi; leave; ret 8.
+			// pop edi; pop ebx run before the hook point.
 			pop     esi
-			pop     ebx
 			leave
 			ret     0x8
 		}
@@ -295,7 +295,7 @@ namespace kanan {
 			fnAddr = reinterpret_cast<uintptr_t>(GetProcAddress(hMint, "?ReadFromNetworkBuffer@CMessage@mint@@QAE_NPBXK@Z"));
 		}
 		if (fnAddr == 0) {
-			if (auto found = kanan::scan("Mint.dll", "55 8B EC 83 EC 1C 53 8B D9")) {
+			if (auto found = kanan::scan("Mint.dll", "55 8B EC 83 EC 20 53 8B D9")) {
 				fnAddr = *found;
 			}
 		}
@@ -304,7 +304,7 @@ namespace kanan {
 			return FALSE;
 		}
 		const auto* p = reinterpret_cast<const uint8_t*>(fnAddr);
-		if (p[0] != 0x55 || p[1] != 0x8B || p[2] != 0xEC || p[3] != 0x83 || p[4] != 0xEC || p[5] != 0x1C) {
+		if (p[0] != 0x55 || p[1] != 0x8B || p[2] != 0xEC || p[3] != 0x83 || p[4] != 0xEC || p[5] != 0x20) {
 			log("[MabiMessageHook] Unexpected ReadFromNetworkBuffer prologue at %p.", (void*)fnAddr);
 			return FALSE;
 		}
@@ -321,13 +321,16 @@ namespace kanan {
 			log("[MabiMessageHook] Failed to find WriteToNetworkBuffer.");
 			return FALSE;
 		}
-		auto epilogue = kanan::scan(fnAddr, 0x300, "5F 5E 5B C9 C2 08 00");
+		// Full pop sequence (pop edi; pop ebx; pop esi; leave; ret 8) is unique in Mint.dll.
+		// The last few instructions of the function jump straight to the shared tail (pop esi),
+		// so hook the tail itself, 2 bytes in, rather than the pop edi entry.
+		auto epilogue = kanan::scan(fnAddr, 0x300, "5F 5B 5E C9 C2 08 00");
 		if (!epilogue) {
 			log("[MabiMessageHook] Failed to find WriteToNetworkBuffer epilogue at %p.", (void*)fnAddr);
 			return FALSE;
 		}
 		// Returning at end of function; no continue address needed.
-		return Hookjmp(reinterpret_cast<void*>(*epilogue), WriteToNetworkBufferHookTrap, 7);
+		return Hookjmp(reinterpret_cast<void*>(*epilogue + 2), WriteToNetworkBufferHookTrap, 5);
 	}
 
 	BOOL MabiMessageHook::PatchRun() {
@@ -369,7 +372,7 @@ namespace kanan {
 		}
 
 		if (auto sendAddr = kanan::scan("Pleione.dll",
-			"6A 04 B8 ? ? ? ? E8 ? ? ? ? 83 65 FC 00 83 EC 0C 8D 45 08 8B CC 89 65 F0 50 FF 15 ? ? ? ? B9 ? ? ? ? E8"))
+			"6A ? B8 ? ? ? ? E8 ? ? ? ? 83 65 ? 00 83 EC ? 8D 45 08 8B CC 89 65 ? 50 FF 15 ? ? ? ? B9 ? ? ? ? E8"))
 		{
 			pleioneSend = reinterpret_cast<pleioneSendSignature>(*sendAddr);
 		}

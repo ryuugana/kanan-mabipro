@@ -368,10 +368,10 @@ namespace kanan {
 		// The entry pattern only matches while the prologue is untouched: another mod's hook on
 		// this function covers the first bytes with a jmp at runtime. Fall back to the body
 		// (0x0C past the push-frame / seh-prolog entry) and step back to the entry.
-		auto chatLine = scan("Pleione.dll", "6A 0C B8 ? ? ? ? E8 ? ? ? ? 8B F9 33 DB 38 5F 48 0F 85 ? ? ? ? A1 ? ? ? ? 38 98 ? ? 00 00");
+		auto chatLine = scan("Pleione.dll", "6A ? B8 ? ? ? ? E8 ? ? ? ? 8B F9 33 DB 38 5F ? 0F 85 ? ? ? ? A1 ? ? ? ? 38 98 ? ? 00 00");
 
 		if (!chatLine) {
-			if (auto body = scan("Pleione.dll", "8B F9 33 DB 38 5F 48 0F 85 ? ? ? ? A1 ? ? ? ? 38 98 ? ? 00 00")) {
+			if (auto body = scan("Pleione.dll", "8B F9 33 DB 38 5F ? 0F 85 ? ? ? ? A1 ? ? ? ? 38 98 ? ? 00 00")) {
 				chatLine = *body - 0x0C;
 			}
 		}
@@ -405,8 +405,7 @@ namespace kanan {
 	// The chat log window's add-line (CChatLogView) and the chat's history add-line (CMainChatView).
 	void ChatLog::hookLogWindow() {
 		auto logLine = scan("Pleione.dll", "55 8B EC 56 57 8B 7D ? 57 8B F1 E8 ? ? ? ? 59 84 C0 74 ? FF 75 1C 8B 8C BE ? ? ? ?");
-		auto historyLine = scan("Pleione.dll", "6A 10 B8 ? ? ? ? E8 ? ? ? ? 8B F9 8D 4D ? E8 ? ? ? ? FF 75 08 8B 35 ? ? ? ? "
-			"83 65 FC 00 8D 4D ? FF D6 FF 75 0C 8D 4D ? FF D6 FF 75 10 8D 4D ? FF D6 8B 45 14 89 45 F0 8B 45 18 8D B4 C7 ? ? 00 00");
+		auto historyLine = scan("Pleione.dll", "6A ? B8 ? ? ? ? E8 ? ? ? ? 8B F9 8D 4D ? E8 ? ? ? ? FF 75 08 8B 35 ? ? ? ? 83 65 ? 00 8D 4D ? FF D6 FF 75 0C 8D 4D ? FF D6 FF 75 10 8D 4D ? FF D6 8B 45 14 89 45 ? 8B 45 18 8D B4 C7 ? ? 00 00");
 
 		if (!logLine || !historyLine || g_stringCtor == nullptr || g_stringDtor == nullptr) {
 			log("[ChatLog] Couldn't find the chat log window's lines; it won't show the time");

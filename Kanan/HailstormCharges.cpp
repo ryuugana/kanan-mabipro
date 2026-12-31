@@ -223,14 +223,7 @@ namespace kanan {
         // vtable slot (FF 50 60) is wildcarded and read back from the match for our own call; the
         // struct offsets (+0xEC ready, +0xE0 owner) stay fixed because the code below reads them.
         auto match = scan("Pleione.dll",
-            "80 BE EC 00 00 00 00 "
-            "0F 84 ? ? ? ? "
-            "8B 8E E0 00 00 00 "
-            "3B CF "
-            "0F 84 ? ? ? ? "
-            "8B 01 57 FF 50 ? 8B C8 "
-            "? ? ? ? ? ? "
-            "88 45 DF 3C 01 0F 86 ? ? ? ?");
+            "80 BE ? ? ? ? 00 0F 84 ? ? ? ? 8B 8E ? ? ? ? 3B CF 0F 84 ? ? ? ? 8B 01 57 FF 50 ? 8B C8 ? ? ? ? ? ? 88 45 ? 3C 01 0F 86 ? ? ? ?");
 
         if (!match) {
             log("[HailstormCharges] Failed to find CSkillBalloon::Render stack counter pattern in Pleione.dll.");

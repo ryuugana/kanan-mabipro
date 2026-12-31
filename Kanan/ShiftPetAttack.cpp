@@ -22,7 +22,7 @@ namespace kanan {
     // - clicking a character (this, target low, target high, flag);
     // - the cursor for what's under the mouse (this, pick), which returns the cursor type;
     // - attacking a target (this, target), whose Shift check sends the pet when one is out.
-    constexpr auto useSkillOnPattern = "6A ? B8 ? ? ? ? E8 ? ? ? ? 8B F9 89 7D ? E8 ? ? ? ? 8B F0 85 F6 0F 84 ? ? ? ? 8B 06 6A FF 8B CE FF 50 60";
+    constexpr auto useSkillOnPattern = "6A ? B8 ? ? ? ? E8 ? ? ? ? 8B F9 89 7D ? E8 ? ? ? ? 8B F0 85 F6 0F 84 ? ? ? ? 8B 06 6A FF 8B CE FF 50 ?";
     constexpr auto clickCharacterPattern = "6A ? B8 ? ? ? ? E8 ? ? ? ? 8B F9 E8 ? ? ? ? 8B F0 85 F6 0F 84 ? ? ? ? 8B CF E8";
     constexpr auto cursorForPattern = "6A ? B8 ? ? ? ? E8 ? ? ? ? 8B D9 89 5D ? E8 ? ? ? ? 8B F0 85 F6 0F 84";
     constexpr auto attackTargetPattern =

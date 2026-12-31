@@ -321,10 +321,10 @@ namespace kanan {
     static uintptr_t g_filterHandler{ 0 };
     static uintptr_t g_filterReturn{ 0 };
 
-    // bool SendFilter(esl::CStringT message, x, y, z): drops messages sent too quickly and repeats of
-    // the last message ("skip repeated messages for network stability"), then sends the rest on to
-    // the chat input function. Commands are answered here, before those checks, the same way as in
-    // hookChatInput: destroy the message and return true.
+    // bool SendFilter(esl::CStringT message, x, y, z): the chat send filter that runs before the
+    // chat input function. 606.1 removed the repeated-message/timing code from this function; it
+    // still converts and destroys the message. Commands are answered here, before the rest of the
+    // chat path sees them, the same way as in hookChatInput: destroy the message and return true.
     static __declspec(naked) void hookChatFilter() {
         __asm {
             lea     eax, [esp + 4]
@@ -385,12 +385,12 @@ namespace kanan {
         // CInterfaceMgr's chat line function:
         //   push 0Ch / mov eax, <handler> / call <prolog> / mov edi, ecx / xor ebx, ebx /
         //   cmp [edi+48h], bl / jne ... / mov eax, [CWindowMgr instance] / cmp [eax+489h], bl
-        auto showChatLine = scan("Pleione.dll", "6A 0C B8 ? ? ? ? E8 ? ? ? ? 8B F9 33 DB 38 5F 48 0F 85 ? ? ? ? A1 ? ? ? ? 38 98 ? ? 00 00");
+        auto showChatLine = scan("Pleione.dll", "6A ? B8 ? ? ? ? E8 ? ? ? ? 8B F9 33 DB 38 5F ? 0F 85 ? ? ? ? A1 ? ? ? ? 38 98 ? ? 00 00");
 
         // The entry pattern stops matching once another mod has hooked the function (the hook
         // overwrites the prologue with a jmp), so fall back to the body 0x0C in and step back.
         if (!showChatLine) {
-            if (auto body = scan("Pleione.dll", "8B F9 33 DB 38 5F 48 0F 85 ? ? ? ? A1 ? ? ? ? 38 98 ? ? 00 00")) {
+            if (auto body = scan("Pleione.dll", "8B F9 33 DB 38 5F ? 0F 85 ? ? ? ? A1 ? ? ? ? 38 98 ? ? 00 00")) {
                 showChatLine = *body - 0x0C;
             }
         }
@@ -400,7 +400,7 @@ namespace kanan {
         //   push 0Ch / mov eax, <handler> / call <prolog> / and [ebp-4], 0 / push 0 /
         //   lea ecx, [ebp+8] / call [CStringT::GetAt] / cmp ax, '/' / je ... /
         //   or [ebp-4], -1 / lea ecx,[ebp+8] / call [CStringT::~CStringT] <-- +0x28
-        auto chatInput = scan("Pleione.dll", "6A 0C B8 ? ? ? ? E8 ? ? ? ? 83 65 ? 00 6A ? 8D 4D ? FF 15 ? ? ? ? 66 83 F8 2F 74");
+        auto chatInput = scan("Pleione.dll", "6A ? B8 ? ? ? ? E8 ? ? ? ? 83 65 ? 00 6A ? 8D 4D ? FF 15 ? ? ? ? 66 83 F8 2F 74");
 
         if (g_stringCtor == nullptr || g_stringDefaultCtor == nullptr || g_stringDtor == nullptr ||
             g_stringContent == nullptr || g_interfaceMgr == nullptr || !showChatLine || !chatInput) {
@@ -430,13 +430,16 @@ namespace kanan {
 
         // The chat send filter, which passes messages on to the chat input function. Commands are
         // caught here before anything else sees them; without it chatInput still handles them.
-        //   push 04h / mov eax, <handler> / call <prolog> / mov esi, ecx / xor edi, edi /
-        //   mov [ebp-4], edi / call [GetCodePageId] / push eax / lea eax, [ebp+8] / push eax /
-        //   lea ecx, [ebp-10h] / call / mov byte ptr [ebp-4], 1
-        auto chatFilter = scan("Pleione.dll", "6A 04 B8 ? ? ? ? E8 ? ? ? ? 8B F1 33 FF 89 7D ? FF 15 ? ? ? ? 50 8D 45 ? 50 8D 4D ? E8 ? ? ? ? C6 45 ? 01");
+        // 606.1 (the rate-limit/GetCodePageId preamble is gone; the frame size is now 0):
+        //   push <frameSize> / mov eax, <handler> / call <prolog> / and [ebp-4], 0 /
+        //   cmp byte ptr [ebp+10h], 0 / je ... / cmp dword ptr [ebp+14h], 1 / lea eax, [ebp+8] /
+        //   jne ... / push eax / call / jmp ... / push [ebp+0Ch] / push eax / call / pop ecx / pop ecx /
+        //   or [ebp-4], -1 / lea ecx, [ebp+8] / call [~CStringT] / mov al, 1 / ret 10h
+        auto chatFilter = scan("Pleione.dll", "6A ? B8 ? ? ? ? E8 ? ? ? ? 83 65 ? 00 80 7D ? 00 74 ? 83 7D ? 01 8D 45 ? 75 ? 50 E8 ? ? ? ? EB ? FF 75 ? 50 E8 ? ? ? ? 59 59 83 4D ? FF 8D 4D ? FF 15 ? ? ? ? B0 01 E8 ? ? ? ? C2 10 00");
 
-        // It must also destroy its message with the CStringT destructor: call [~CStringT] at +90h.
-        if (chatFilter && *(uint16_t*)(*chatFilter + 0x90) == 0x15FF && **(uintptr_t**)(*chatFilter + 0x92) == (uintptr_t)g_stringDtor) {
+        // It must also destroy its message with the CStringT destructor: call [~CStringT] at +39h
+        // (606.1; the call was at +90h in 605.0 and the matched pattern ends at it).
+        if (chatFilter && *(uint16_t*)(*chatFilter + 0x39) == 0x15FF && **(uintptr_t**)(*chatFilter + 0x3B) == (uintptr_t)g_stringDtor) {
             g_filterFrameSize = *(uint8_t*)(*chatFilter + 1);
             g_filterHandler = *(uintptr_t*)(*chatFilter + 3);
             g_filterReturn = *chatFilter + 7;
