@@ -75,6 +75,20 @@ extern "C" BOOL WINAPI versionProxy_VerQueryValueW(LPCVOID block, LPCWSTR subBlo
 #pragma comment(linker, "/export:VerQueryValueW=versionProxy_VerQueryValueW")
 #endif
 
+#ifdef _WIN64
+// The proxy DLL sits in the game folder, so every process there that imports VERSION.dll loads
+// it - MabiProLauncher.exe does too (same three functions). Only the game client should get
+// Kanan's hooks; any other host just gets the forwarded version exports.
+static bool isGameClientProcess() {
+    wchar_t path[MAX_PATH]{};
+    if (GetModuleFileNameW(nullptr, path, MAX_PATH) == 0) {
+        return false;
+    }
+    auto name = wcsrchr(path, L'\\');
+    return _wcsicmp(name != nullptr ? name + 1 : path, L"Client.exe") == 0;
+}
+#endif
+
 // Only initialize when the file has the expected name so renamed backups in the game folder
 // are skipped.
 static bool isExpectedDllName(HMODULE hModule) {
@@ -154,6 +168,12 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul_reason_for_call, LPVOID lpReserv
 #ifdef _WIN64
         // Resolve the real system version.dll exports our wrapper exports call through.
         loadSystemVersionDll();
+        // Only the game client gets Kanan; other hosts in the game folder that import VERSION.dll
+        // (MabiProLauncher.exe) just use the forwarded version exports.
+        if (!isGameClientProcess()) {
+            DisableThreadLibraryCalls(hModule);
+            return TRUE;
+        }
 #endif
         // Loaded by Crash Diagnostics' watcher (rundll32), only for WatchGame: Kanan doesn't start.
         if (CrashDiagnostics::isWatcherProcess()) {
