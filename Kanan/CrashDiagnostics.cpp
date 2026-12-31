@@ -347,6 +347,12 @@ namespace kanan {
     // and aligned, each above the one before, and the last one ntdll's final handler. When it won't,
     // no handler runs and the game is ended on the spot. SEH-guarded.
     static bool isChainValid() {
+#ifdef _WIN64
+        // x64 has table-based (pdata) exception unwinding: no fs:[0] handler chain exists and
+        // TEB.ExceptionList is 0, so the SEHOP chain check doesn't apply. Treat the chain as
+        // valid so faults go to the normal "survived fault" log instead of "will end the game".
+        return true;
+#endif
         auto tib = (const NT_TIB*)NtCurrentTeb();
         auto low = (uintptr_t)tib->StackLimit;
         auto high = (uintptr_t)tib->StackBase;
