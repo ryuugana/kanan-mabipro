@@ -4,6 +4,10 @@
 #include <imgui_freetype.h>
 #include <imgui_impl_dx9.h>
 #include <imgui_impl_win32.h>
+#ifdef _WIN64
+#include <SDL3/SDL_gpu.h>
+#include <imgui_impl_sdlgpu3.h>
+#endif
 
 #include <Scan.hpp>
 #include <Config.hpp>
@@ -19,6 +23,7 @@
 #include "GoldFormat.hpp"
 #include "Log.hpp"
 #include "Kanan.hpp"
+
 #include "MenuLocalization.hpp"
 #include "MabiMessageHook.hpp"
 #include "MabiTrackers.hpp"
@@ -53,6 +58,10 @@ namespace kanan {
         m_updateExecPath{ m_path + "/Update.exe" },
         m_updateZipPath{ m_path + "/KananUpdater.zip" },
         m_d3d9Hook{ nullptr },
+        m_sdl3Hook{ nullptr },
+        m_sdlCommandBuffer{ nullptr },
+        m_sdlSwapchain{ nullptr },
+        m_isImGuiRendererReady{ false },
         m_dinputHook{ nullptr },
         m_mesHook{ nullptr },
         m_wmHook{ nullptr },
@@ -118,6 +127,63 @@ namespace kanan {
         if (!m_d3d9Hook->isValid()) {
             error("Failed to hook D3D9.");
         }
+
+#ifdef _WIN64
+        //
+        // 701.1: the client renders through SDL3's GPU API (D3D12 under the hood); hook that for
+        // the frame callback - the D3D9 Present callback above no longer fires.
+        //
+        m_sdl3Hook = make_unique<SDL3GPUHook>();
+
+        if (m_sdl3Hook->isValid()) {
+            m_sdl3Hook->onFrame = [this](SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* swapchain, uint32_t, uint32_t) {
+                m_sdlCommandBuffer = cmd;
+                m_sdlSwapchain = swapchain;
+                onFrame();
+                m_sdlCommandBuffer = nullptr;
+                m_sdlSwapchain = nullptr;
+            };
+
+            // The game renders the frame into its own scene texture and then blits it into the
+            // swapchain texture. Kanan draws its ImGui into the scene texture right before that
+            // blit (a render pass of our own on the swapchain texture itself made D3D12's Present
+            // fail), so the blit carries the overlay to the screen.
+            m_sdl3Hook->onPresentBlit = [this](SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* source, SDL_GPUTexture* swapchain, uint32_t, uint32_t) {
+                m_sdlCommandBuffer = cmd;
+                m_sdlSwapchain = swapchain;
+                onFrame();
+
+                if (!m_isInitialized || !m_isImGuiRendererReady) {
+                    m_sdlCommandBuffer = nullptr;
+                    m_sdlSwapchain = nullptr;
+                    return;
+                }
+
+                auto drawData = ImGui::GetDrawData();
+
+                if (drawData != nullptr && drawData->TotalVtxCount > 0 && source != nullptr) {
+                    SDL_GPUColorTargetInfo colorTarget{};
+                    colorTarget.texture = source;
+                    colorTarget.load_op = SDL_GPU_LOADOP_LOAD;
+                    colorTarget.store_op = SDL_GPU_STOREOP_STORE;
+
+                    SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, &colorTarget, 1, nullptr);
+
+                    if (pass != nullptr) {
+                        ImGui_ImplSDLGPU3_RenderDrawData(drawData, cmd, pass, nullptr);
+                        SDL_EndGPURenderPass(pass);
+                    }
+                }
+
+                m_sdlCommandBuffer = nullptr;
+                m_sdlSwapchain = nullptr;
+            };
+        }
+
+        if (m_sdl3Hook->isValid()) {
+            m_d3d9Hook->onPresent = nullptr;
+        }
+#endif
 
         //
         // We initialize mods now because this constructor is still being executed
@@ -476,6 +542,16 @@ namespace kanan {
 
         log("Beginning intialization... ");
 
+#ifdef _WIN64
+        // 701.1: there is no D3D9 device any more; the game window is the SDL3 window's HWND.
+        log("Getting the game window...");
+
+        m_wnd = (HWND)(m_sdl3Hook != nullptr ? m_sdl3Hook->getHWND() : nullptr);
+
+        if (m_wnd == nullptr) {
+            log("[Kanan] The game window is not known yet.");
+        }
+#else
         // Grab the HWND from the device's creation parameters.
         log("Getting window from D3D9 device...");
 
@@ -485,6 +561,7 @@ namespace kanan {
         device->GetCreationParameters(&creationParams);
 
         m_wnd = creationParams.hFocusWindow;
+#endif
 
         //
         // ImGui.
@@ -508,9 +585,11 @@ namespace kanan {
             error("Failed to initialize ImGui.");
         }
 
+#ifndef _WIN64
         if (!ImGui_ImplDX9_Init(device)) {
             error("Failed to initialize ImGui.");
         }
+#endif
 
         applyTheme(true);
 
@@ -596,7 +675,60 @@ namespace kanan {
             onInitialize();
         }
 
+#ifdef _WIN64
+        {
+            // The game creates the SDL3 GPU device more than once (the first device is replaced
+            // before the world loads). All of the ImGui SDL_GPU backend's objects belong to the
+            // device they were created on, so whenever the device pointer changes, initialise the
+            // backend again for the new device and force the textures to be recreated on it.
+            static SDL_GPUDevice* s_imguiDevice = nullptr;
+            static bool s_imguiNeedsPrealloc = true;
+
+            SDL_GPUDevice* dev = m_sdl3Hook != nullptr ? m_sdl3Hook->getDevice() : nullptr;
+            uint32_t fmt = m_sdl3Hook != nullptr ? m_sdl3Hook->getSwapchainFormat() : 0;
+
+            if (dev != nullptr && fmt != 0 && dev != s_imguiDevice) {
+                log("[Kanan] SDLGPU3 device change %p -> %p (fmt %u)", (void*)s_imguiDevice, (void*)dev, fmt);
+                ImGui_ImplSDLGPU3_InitInfo info{};
+                info.Device = dev;
+                info.ColorTargetFormat = (SDL_GPUTextureFormat)fmt;
+                info.MSAASamples = SDL_GPU_SAMPLECOUNT_1;
+
+                // ImGui_ImplSDLGPU3_Init asserts there is no renderer backend yet: drop the old
+                // device's backend data (leaked on purpose - its GPU objects died with the device).
+                ImGui::GetIO().BackendRendererUserData = nullptr;
+                m_isImGuiRendererReady = ImGui_ImplSDLGPU3_Init(&info);
+                s_imguiDevice = m_isImGuiRendererReady ? dev : nullptr;
+                s_imguiNeedsPrealloc = m_isImGuiRendererReady != 0;
+                log("[Kanan] ImGui SDLGPU3 init for device %p -> %d", (void*)dev, m_isImGuiRendererReady ? 1 : 0);
+
+                if (m_isImGuiRendererReady) {
+                    for (ImTextureData* tex : ImGui::GetPlatformIO().Textures) {
+                        tex->TexID = ImTextureID_Invalid;
+                        tex->BackendUserData = nullptr;
+                        tex->Status = ImTextureStatus_WantCreate;
+                    }
+                }
+            }
+
+            if (!m_isImGuiRendererReady || m_sdlCommandBuffer == nullptr) {
+                return;
+            }
+
+            ImGui_ImplSDLGPU3_NewFrame();
+
+            if (s_imguiNeedsPrealloc) {
+                // Create the ImGui vertex/index buffers once (large) so PrepareDrawData never has
+                // to resize them later mid-frame. Must happen after the first NewFrame of a device:
+                // that call re-creates the device objects and releases any buffers created earlier.
+                s_imguiNeedsPrealloc = false;
+                auto pre = ImGui_ImplSDLGPU3_PreallocateBuffers(65536, 131072);
+                log("[Kanan] ImGui GPU buffers preallocated -> %d", pre ? 1 : 0);
+            }
+        }
+#else
         ImGui_ImplDX9_NewFrame();
+#endif
         ImGui_ImplWin32_NewFrame();
         ImGui::NewFrame();
 
@@ -632,6 +764,7 @@ namespace kanan {
 
             if (wasHotkeyPressed(m_key.hotkey)) {
                 m_isUIOpen = !m_isUIOpen;
+                log("[Kanan] UI toggled to %d", m_isUIOpen ? 1 : 0);
 				
                 // Save the config whenever the menu closes.
                 if (!m_isUIOpen) {
@@ -713,6 +846,14 @@ namespace kanan {
 
         auto drawData = ImGui::GetDrawData();
         if (drawData != nullptr && drawData->TotalVtxCount > 0) {
+#ifdef _WIN64
+            if (m_sdlCommandBuffer != nullptr && m_sdlSwapchain != nullptr) {
+                // Only the upload part of the ImGui draw data is recorded here (its own copy
+                // pass). The drawing itself happens in the onPresentBlit callback, into the
+                // game's scene texture, right before it is blitted into the swapchain.
+                ImGui_ImplSDLGPU3_PrepareDrawData(drawData, m_sdlCommandBuffer);
+            }
+#else
             // This fixes mabi's Film Style Post Shader making ImGui render as a black box.
             auto device = m_d3d9Hook->getDevice();
 
@@ -720,6 +861,7 @@ namespace kanan {
             device->SetTextureStageState(1, D3DTSS_ALPHAOP, D3DTOP_DISABLE);
 
             ImGui_ImplDX9_RenderDrawData(drawData);
+#endif
         }
 
         if (m_areModsReady) {
@@ -748,7 +890,26 @@ namespace kanan {
         auto pressed = m_dedicatedKeyPressed[key];
         m_dedicatedKeyPressed[key] = false;
 
-        return pressed;
+        if (pressed) {
+            return true;
+        }
+
+        // 701.1: the game reads its DirectInput keyboard by polling (GetDeviceState) rather than
+        // through the buffered GetDeviceData DInputHook sees, so the dedicated key flags stay
+        // empty. Fall back to the async key state while the game window is in front.
+        static bool s_down[256]{};
+        const bool isDown = (GetAsyncKeyState(key) & 0x8000) != 0;
+
+        if (isDown && !s_down[key] && GetForegroundWindow() == m_wnd) {
+            s_down[key] = true;
+            return true;
+        }
+
+        if (!isDown) {
+            s_down[key] = false;
+        }
+
+        return false;
     }
 
     bool Kanan::onMessage(HWND wnd, UINT message, WPARAM wParam, LPARAM lParam) {

@@ -10,6 +10,7 @@
 #include <Windows.h>
 
 #include "D3D9Hook.hpp"
+#include "SDL3GPUHook.hpp"
 #include "DInputHook.hpp"
 #include "MabiMessageHook.hpp"
 #include "WindowsMessageHook.hpp"
@@ -59,6 +60,10 @@ namespace kanan {
         std::string m_updateExecPath;
         std::string m_updateZipPath;
         std::unique_ptr<D3D9Hook> m_d3d9Hook;
+        std::unique_ptr<SDL3GPUHook> m_sdl3Hook;
+        SDL_GPUCommandBuffer* m_sdlCommandBuffer;
+        SDL_GPUTexture* m_sdlSwapchain;
+        bool m_isImGuiRendererReady;
         std::unique_ptr<DInputHook> m_dinputHook;
         std::unique_ptr<WindowsMessageHook> m_wmHook;
         std::unique_ptr<MabiMessageHook> m_mesHook;
