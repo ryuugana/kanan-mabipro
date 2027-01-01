@@ -1177,13 +1177,13 @@ namespace kanan {
             // 700.2 x64: the Pleione export
             //   ?s_pInstanceBlock@?$TSingleton@VCInterfaceMgr@pleione@@@esl@@0PAEA
             // no longer exists (Pleione exports only 48 symbols: only CAccount/CPleione remain).
-            // The interface-manager singleton pointer is now the module global at RVA 0xD300B0
+            // The interface-manager singleton pointer is now the module global at RVA 0xD40178
             // (VA 0x180d300b0): the TSingleton<CInterfaceMgr> allocator (Pleione 0x18002e6c8)
             // operator_new's 0x1b8 bytes and stores the object pointer there; 700.2 code loads
             // its value (e.g. CMessengerClientImpl::OnMessage 0x180144a51 `mov rsi,[0x180d300b0]`,
             // then passes rsi as showChatLine's first arg — showChatLine reads [rcx+0x48] /
             // [rcx+0x60]). Keep the address of the pointer global; printLocalChat dereferences it.
-            g_interfaceMgr = reinterpret_cast<void**>(reinterpret_cast<uintptr_t>(hPleione) + 0xD300B0);
+            g_interfaceMgr = reinterpret_cast<void**>(reinterpret_cast<uintptr_t>(hPleione) + 0xD40178);
 
             // The add-chat-line function (shown lines / command echo): 700.2 x64 Pleione 0x18049c16a
             // (FUN_18049c16a, 307 bytes). Entry pattern; ChatLog hooks the same entry, so if its

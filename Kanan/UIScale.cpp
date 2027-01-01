@@ -133,8 +133,8 @@ namespace kanan {
     // 700.2 Pleione.dll: TSingleton<CInterfaceMgr>::s_pInstanceBlock is no longer exported (the
     // GetInstance@?$TSingleton@VCInterfaceMgr@pleione@@@esl@@ export is gone; 606.1 was 0x6380194e).
     // The .data global holds the instance pointer: CInterfaceMgr::SetBackBufferExtent's caller
-    // loads it as `this`, and CUISkillMgr::UseSkill does `mov rcx, [Pleione+0xD300B0]`.
-    constexpr uintptr_t kInterfaceMgrSingletonRva = 0xD300B0;
+    // loads it as `this`, and CUISkillMgr::UseSkill does `mov rcx, [Pleione+0xD40178]`.
+    constexpr uintptr_t kInterfaceMgrSingletonRva = 0xD40178;
 
     // The 2D projection the client sets before drawing its interface: an orthographic mapping of
     // pixels onto the screen (x' = 2x/w - 1, y' = 1 - 2y/h), with identity view and world.
@@ -204,7 +204,7 @@ namespace kanan {
 
         // 700.2 (x64): pleione::CInterfaceMgr's resize handler (606.1: 0x63aabb1f, exported then as
         // SetBackBufferExtent). It asks CWindowMgr (TSingleton<CWindowMgr>, 700.2 global
-        // Pleione+0xD300C8) for the current size, stores the new one (CWindowMgr +0x548/+0x54A;
+        // Pleione+0xD40190) for the current size, stores the new one (CWindowMgr +0x548/+0x54A;
         // 606.1: +0x4EC/+0x4EE) and moves anchored windows by the change; its own +0x118/+0x11C
         // (606.1: +0xB8/+0xBC) are shifted too. 700.2: 0x1804763CC
         // (functions\1804763cc_FUN_1804763cc.c, 170 bytes), 1 caller. x64: rcx = this, edx = width,
@@ -289,7 +289,7 @@ namespace kanan {
             return;
         }
 
-        // TSingleton<CInterfaceMgr>::s_pInstanceBlock (700.2: Pleione+0xD300B0): the instance the
+        // TSingleton<CInterfaceMgr>::s_pInstanceBlock (700.2: Pleione+0xD40178): the instance the
         // interface manager was created as. GetInstance() is no longer exported, so the global is
         // read directly.
         auto instance = *(uintptr_t*)((uintptr_t)pleione + kInterfaceMgrSingletonRva);

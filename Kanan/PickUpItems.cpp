@@ -43,10 +43,10 @@ namespace kanan {
         //
         // 700.2 Pleione.dll no longer exports TSingleton<CInterfaceMgr>::s_pInstanceBlock (its
         // export table only has 48 symbols: CPleione/CAccount/CGameOptionMgr/CUrlMgr/...), but the
-        // 8-byte pointer variable still lives at Pleione+0xD300B0 (RVA 0xD300B0): its TSingleton
+        // 8-byte pointer variable still lives at Pleione+0xD40178 (RVA 0xD40178): its TSingleton
         // ctor FUN_18002e6c8 stores the allocated CInterfaceMgr there, and CUISkillMgr::UseSkill
-        // (0x1805A9CD6) reads [Pleione+0xD300B0] then [rcx+0x120] for the local character id.
-        constexpr uintptr_t interfaceMgrBlock = 0xD300B0;
+        // (0x1805A9CD6) reads [Pleione+0xD40178] then [rcx+0x120] for the local character id.
+        constexpr uintptr_t interfaceMgrBlock = 0xD40178;
         constexpr uintptr_t interfaceMgrMyId = 0x120;
         uintptr_t* g_interfaceMgr{ nullptr };
 
@@ -288,7 +288,7 @@ namespace kanan {
 
         // 700.2 Pleione.dll no longer exports CInterfaceMgr's
         // TSingleton<CInterfaceMgr>::s_pInstanceBlock (only CPleione's @0x180d300a8 and CAccount's
-        // @0x180d300c0 are still exported). The 8-byte pointer variable is at Pleione+0xD300B0.
+        // @0x180d300c0 are still exported). The 8-byte pointer variable is at Pleione+0xD40178.
         if (auto pleione = GetModuleHandleA("Pleione.dll")) {
             g_interfaceMgr = reinterpret_cast<uintptr_t*>((uintptr_t)pleione + interfaceMgrBlock);
         }

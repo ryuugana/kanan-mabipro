@@ -60,6 +60,9 @@
     <ClCompile Include="D3D9Hook.cpp">
       <Filter>Source Files\Hooks</Filter>
     </ClCompile>
+    <ClCompile Include="SDL3GPUHook.cpp">
+      <Filter>Source Files\Hooks</Filter>
+    </ClCompile>
     <ClCompile Include="Kanan.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -453,6 +456,9 @@
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="D3D9Hook.hpp">
+      <Filter>Header Files\Hooks</Filter>
+    </ClInclude>
+    <ClInclude Include="SDL3GPUHook.hpp">
       <Filter>Header Files\Hooks</Filter>
     </ClInclude>
     <ClInclude Include="Kanan.hpp">

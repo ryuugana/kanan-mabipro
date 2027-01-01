@@ -263,15 +263,15 @@ namespace kanan {
     static CharacterTargetFn g_engagingTarget{ nullptr };
 
     // Pleione.dll's TSingleton<CInterfaceMgr>::s_pInstanceBlock: points at the interface manager.
-    // 700.2: not exported any more; the .data global is at Pleione+0xD300B0 (RVA 0xD300B0) and
+    // 700.2: not exported any more; the .data global is at Pleione+0xD40178 (RVA 0xD40178) and
     // holds the instance pointer (CUISkillMgr::UseSkill reads it with `mov rcx,[rip+disp]`).
     static uintptr_t* g_interfaceMgr{ nullptr };
-    constexpr uintptr_t kInterfaceMgrSingletonRva = 0xD300B0;
+    constexpr uintptr_t kInterfaceMgrSingletonRva = 0xD40178;
 
     static unique_ptr<FunctionHook> g_useSkillHook{};
 
     // The game's object lookup by id (through TSingleton<CFactory>), as CUISkillMgr::UseSkill finds
-    // your character: 700.2: 0x18002DE52 (`mov rcx,[Pleione+0xD300F0]; jmp 0x1801B64E4`, a map
+    // your character: 700.2: 0x18002DE52 (`mov rcx,[Pleione+0xD401B8]; jmp 0x1801B64E4`, a map
     // lookup). It reloads rcx itself and reads the id from RDX, so the id goes in the 2nd slot.
     using FindObjectFn = uintptr_t(*)(void* unused, uint64_t id);
     static FindObjectFn g_findObject{ nullptr };
@@ -743,7 +743,7 @@ namespace kanan {
 
         if (pleione != nullptr) {
             // 700.2: TSingleton<CInterfaceMgr>::s_pInstanceBlock is no longer exported (Pleione.dll
-            // exports only 48 symbols now; 606.1 had 346). The .data global sits at Pleione+0xD300B0
+            // exports only 48 symbols now; 606.1 had 346). The .data global sits at Pleione+0xD40178
             // and holds the instance pointer.
             g_interfaceMgr = (uintptr_t*)((uintptr_t)pleione + kInterfaceMgrSingletonRva);
         }
@@ -799,7 +799,7 @@ namespace kanan {
         // CUISkillMgr::UseSkill: 700.2 0x1805A9CA8 (functions\1805a9ca8_FUN_1805a9ca8.c, 467 bytes, 11
         // callers). x64: saves r15/r14/r12/rsi/rdi/rbp/rbx, sub rsp,70h, /GS cookie, test dx,dx / je,
         // r14 = r9 (meta), esi = r8d (a2), edi = edx (skill), then
-        //   mov rcx, [Pleione+0xD300B0] / mov rdx, [rcx+120h] (your id) / call the object lookup.
+        //   mov rcx, [Pleione+0xD40178] / mov rdx, [rcx+120h] (your id) / call the object lookup.
         auto useSkill = scan("Pleione.dll", "41 57 41 56 41 54 56 57 55 53 48 83 EC 70 48 8B 05 ? ? ? ? "
             "48 31 E0 48 89 44 24 68 66 85 D2 0F 84 ? ? ? ? 4D 89 CE 44 89 C6 89 D7 48 8B 0D ? ? ? ? 48 8B 91 20 01 00 00 E8");
 

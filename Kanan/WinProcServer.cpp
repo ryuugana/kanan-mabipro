@@ -1,5 +1,8 @@
 #include "WinProcServer.hpp"
 
+#include <future>
+#include <memory>
+
 #include "MessageMod.hpp"
 #include "Log.hpp"
 
@@ -90,25 +93,44 @@ namespace kanan {
         bool WinProcServer::Initialize(HINSTANCE hInstance) {
             if (m_isInitialized) return m_isInitialized;
 
-            WCHAR* className = L"mod_Alissa";
-            WNDCLASSEX wc = { 0 };
-            wc.cbSize = sizeof(WNDCLASSEX);
-            wc.lpfnWndProc = WinProcServer::WindowProc;
-            wc.hInstance = hInstance;
-            wc.lpszClassName = className;
+            // A window belongs to the thread that created it, and a message another thread sends
+            // to it (SendMessage, GetWindowTextA on an enumerated window, ...) is only handled
+            // when that thread pumps its message queue. Kanan's onConfigLoad runs on the game's
+            // render thread now (701.1, SDL3 GPU frame hook), which never pumps - creating this
+            // window there deadlocked the game the moment it enumerated windows (Standard.dll
+            // calls GetWindowTextA on every top-level window). Create the window on its own
+            // thread and run the message loop there.
+            auto ready = std::make_shared<std::promise<bool>>();
+            auto done = ready->get_future();
 
-            if (!RegisterClassEx(&wc)) {
-                return false;
-            }
+            msgThread = std::thread([this, hInstance, ready]() {
+                WCHAR* className = L"mod_Alissa";
+                WNDCLASSEX wc = { 0 };
+                wc.cbSize = sizeof(WNDCLASSEX);
+                wc.lpfnWndProc = WinProcServer::WindowProc;
+                wc.hInstance = hInstance;
+                wc.lpszClassName = className;
 
-            m_hWnd = CreateWindowEx(
-                0, className, className,
-                WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT,
-                CW_USEDEFAULT, CW_USEDEFAULT, nullptr, nullptr, hInstance, this
-            );
+                if (!RegisterClassEx(&wc) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) {
+                    ready->set_value(false);
+                    return;
+                }
 
-            m_isInitialized = (m_hWnd != nullptr);
+                m_hWnd = CreateWindowEx(
+                    0, className, className,
+                    WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT,
+                    CW_USEDEFAULT, CW_USEDEFAULT, nullptr, nullptr, hInstance, this
+                );
 
+                m_isInitialized = (m_hWnd != nullptr);
+                ready->set_value(m_isInitialized);
+
+                if (m_isInitialized) {
+                    msgLoop();
+                }
+            });
+
+            m_isInitialized = done.get();
             return m_isInitialized;
         }
 

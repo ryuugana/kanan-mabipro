@@ -131,7 +131,7 @@ namespace kanan {
         //     0x68/0x6A/0x6C/0x6E (old 0x3C..0x42), layer float at 0x78 (old 0x4C), flags dword at
         //     +0x24 (old +0x18), +0x144 (old +0xE8).
         //
-        // CWindowMgr (non-polymorphic; singleton pointer variable at Pleione+0xD300C8):
+        // CWindowMgr (non-polymorphic; singleton pointer variable at Pleione+0xD40190):
         //   - firstWindow: 0x4E0 (old: 0x4B4). FUN_18010AFE2 (460 B) prepends a window:
         //     `*(qword*)(wnd+0x120) = *(qword*)(mgr+0x4E0); *(qword*)(mgr+0x4E0) = wnd;`.
         //   - nextWindow: 0x120 (old: 0xD4). The window-list walkers FUN_18010F660 (1032 B) and
@@ -200,7 +200,7 @@ namespace kanan {
             GetPetCharFn getPetChar{ nullptr };
             // 700.2: esl::TSingleton<CWindowMgr>::GetInstance is no longer exported from Pleione.dll
             // (only 48 symbols are). Its s_pInstanceBlock slot is still a CWindowMgr* pointer
-            // variable at Pleione+0xD300C8 (VA 0x180D300C8); read *windowMgrSlot to get the manager.
+            // variable at Pleione+0xD40190 (VA 0x180D300C8); read *windowMgrSlot to get the manager.
             uintptr_t* windowMgrSlot{ nullptr };
             uintptr_t pleioneBase{ 0 };
         };
@@ -235,7 +235,7 @@ namespace kanan {
                 // 700.2: TSingleton<CWindowMgr>::GetInstance is no longer exported (Pleione.dll
                 // exports only 48 symbols; 606.1 had 346). The singleton pointer variable
                 // (TSingleton<CWindowMgr>::s_pInstanceBlock, a pleione::CWindowMgr*) is still in
-                // Pleione's .data at Pleione+0xD300C8 (RVA 0xD300C8, VA 0x180D300C8, between the
+                // Pleione's .data at Pleione+0xD40190 (RVA 0xD40190, VA 0x180D300C8, between the
                 // exported CPleione slot 0x180D300A8 and CAccount slot 0x180D300C0; the
                 // TSingleton<CWindowMgr> RTTI name is at 0x180D1AC40). Pleione's own code loads it
                 // as `this` for CWindowMgr methods: the 12-byte thunks `mov rcx,[rip+d]; jmp ...`,
@@ -246,7 +246,7 @@ namespace kanan {
                 // first CWindow from [mgr+0x4E0]. The variable (not the pointer it holds) is valid
                 // as soon as Pleione is loaded, so store its address and dereference on each use.
                 g_apis.pleioneBase = (uintptr_t)pleione;
-                g_apis.windowMgrSlot = (uintptr_t*)(g_apis.pleioneBase + 0xD300C8);
+                g_apis.windowMgrSlot = (uintptr_t*)(g_apis.pleioneBase + 0xD40190);
             }
         }
 
