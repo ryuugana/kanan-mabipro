@@ -19,6 +19,14 @@
 // - Compiling with NDEBUG will usually strip out assert() to nothing, which is NOT recommended because we use asserts to notify of programmer mistakes.
 //#define IM_ASSERT(_EXPR)  MyAssert(_EXPR)
 //#define IM_ASSERT(_EXPR)  ((void)(_EXPR))     // Disable asserts
+//
+// Kanan: the default assert() pops the Microsoft Visual C++ Runtime Library "Assertion failed!"
+// dialog and aborts the game with no hint of the caller (e.g. imgui.h "i >= 0 && i < Size").
+// kanan_im_assert_log (imgui.cpp) reports the expression, file:line and a module-relative stack
+// trace through the sink Kanan installs at startup (so it lands in kananLog.txt; with no sink it
+// falls back to kananImGuiAssert.txt next to VERSION.dll), then lets the code carry on.
+extern "C" void kanan_im_assert_log(const char* expr, const char* file, int line);
+#define IM_ASSERT(_EXPR) do { if (!(_EXPR)) kanan_im_assert_log(#_EXPR, __FILE__, __LINE__); } while (0)
 
 //---- Define attributes of all API symbols declarations, e.g. for DLL under Windows
 // Using Dear ImGui via a shared library is not recommended, because of function call overhead and because we don't guarantee backward nor forward ABI compatibility.

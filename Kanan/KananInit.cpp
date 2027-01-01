@@ -12,6 +12,15 @@
 using namespace std;
 using namespace kanan;
 
+extern "C" void kanan_im_assert_sink_set(void (*fn)(const char*));
+
+namespace {
+    // ImGui's IM_ASSERT override (imconfig.h) sends its report here, into the game's kananLog.txt.
+    void imGuiAssertSink(const char* line) {
+        kanan::log("%s", line);
+    }
+}
+
 HINSTANCE mHinstDLL = 0;
 
 namespace kanan {
@@ -298,6 +307,7 @@ DWORD WINAPI kananInit(LPVOID params) {
 
     // First and most important thing is opening the log file.
     startLog(path + "/kananLog.txt");
+    kanan_im_assert_sink_set(&imGuiAssertSink);
 
     log("Welcome to Kanan for Mabinogi.");
 

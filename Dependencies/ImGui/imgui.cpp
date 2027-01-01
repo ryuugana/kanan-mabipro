@@ -18100,3 +18100,83 @@ void ImGui::ShowFontSelector(const char* label)
 //-----------------------------------------------------------------------------
 
 #endif // #ifndef IMGUI_DISABLE
+
+//-----------------------------------------------------------------------------
+// [Kanan] Assert diagnostics -- see imconfig.h IM_ASSERT.
+//-----------------------------------------------------------------------------
+#ifdef _WIN32
+#include <windows.h>
+#include <stdio.h>
+
+extern "C" NTSYSAPI WORD NTAPI RtlCaptureStackBackTrace(DWORD FramesToSkip, DWORD FramesToCapture, PVOID* BackTrace, PDWORD BackTraceHash);
+
+// Kanan installs this at startup (kanan_im_assert_sink_set) so assertions go into the game's
+// kananLog.txt through its logger (with its mutex). Left null (e.g. another host of this lib),
+// the report is appended to kananImGuiAssert.txt next to this module instead.
+static void (*g_kanan_im_assert_sink)(const char*) = NULL;
+
+extern "C" void kanan_im_assert_sink_set(void (*fn)(const char*))
+{
+    g_kanan_im_assert_sink = fn;
+}
+
+extern "C" void kanan_im_assert_log(const char* expr, const char* file, int line)
+{
+    static int s_logged = 0;
+    if (s_logged >= 50)
+        return;
+    ++s_logged;
+
+    FILE* f = NULL;
+    if (g_kanan_im_assert_sink == NULL) {
+        char log_path[MAX_PATH * 2]{};
+        char mod_path[MAX_PATH]{};
+        HMODULE self = NULL;
+        if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCSTR)&kanan_im_assert_log, &self) && self != NULL)
+            GetModuleFileNameA(self, mod_path, MAX_PATH);
+        char* slash = strrchr(mod_path, '\\');
+        if (slash == NULL)
+            return;
+        slash[1] = '\0';
+        snprintf(log_path, sizeof(log_path), "%skananImGuiAssert.txt", mod_path);
+        if (fopen_s(&f, log_path, "a") != 0 || f == NULL)
+            return;
+    }
+
+    char out[1024];
+    SYSTEMTIME st{};
+    GetLocalTime(&st);
+    snprintf(out, sizeof(out), "%04u-%02u-%02u %02u:%02u:%02u [ImGuiAssert] '%s' at %s:%d%s",
+        st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond, expr, file, line,
+        s_logged == 50 ? " (logging further asserts off)" : "");
+    if (g_kanan_im_assert_sink != NULL)
+        g_kanan_im_assert_sink(out);
+    else
+        fprintf(f, "%s\n", out);
+
+    void* frames[48]{};
+    USHORT count = RtlCaptureStackBackTrace(1, 48, frames, NULL); // skip this function itself
+    for (USHORT i = 0; i < count; ++i) {
+        char frame[512];
+        HMODULE mod = NULL;
+        char name[MAX_PATH]{};
+        if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCSTR)frames[i], &mod) && mod != NULL) {
+            GetModuleFileNameA(mod, name, MAX_PATH);
+            char* base = strrchr(name, '\\');
+            base = (base != NULL) ? base + 1 : name;
+            snprintf(frame, sizeof(frame), "[ImGuiAssert]   #%02u %s+0x%llX", (unsigned)i, base, (unsigned long long)((uintptr_t)frames[i] - (uintptr_t)mod));
+        } else {
+            snprintf(frame, sizeof(frame), "[ImGuiAssert]   #%02u 0x%p", (unsigned)i, frames[i]);
+        }
+        if (g_kanan_im_assert_sink != NULL)
+            g_kanan_im_assert_sink(frame);
+        else
+            fprintf(f, "%s\n", frame);
+    }
+
+    if (f != NULL) {
+        fflush(f);
+        fclose(f);
+    }
+}
+#endif // _WIN32
