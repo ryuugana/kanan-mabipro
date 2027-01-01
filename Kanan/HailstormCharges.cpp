@@ -261,8 +261,8 @@ namespace kanan {
         g_getProgress = (GetProgressFn)GetProcAddress(standard, "?GetProgress@ISkillMgr@core@@QEBA?AW4ESkillProgress@2@G@Z");
         g_findHandler = (FindHandlerFn)GetProcAddress(standard, "?FindHandler@ISkillMgr@core@@QEBAPEBVISkillHandler@2@G@Z");
         g_findSkill = (FindSkillFn)GetProcAddress(standard, "?FindSkill@ISkillMgr@core@@QEBAPEBUSSkillState@2@G@Z");
-        g_getPrepareTime = (GetPrepareTimeFn)GetProcAddress(skill, "?_GetPrepareTime@CSkillBlizzardStrike@core@@AEBA_KAEAUSkillContext@2@@Z");
-        g_getCurrentPhase = (GetCurrentPhaseFn)GetProcAddress(skill, "?_GetCurrentPhase@CSkillBlizzardStrike@core@@AEBAEAEAUSkillContext@2@@Z");
+        g_getPrepareTime = (GetPrepareTimeFn)GetProcAddress(skill, "?_GetPrepareTime@CSkillBlizzardStrike@core@@AEBA_KAEAUSSkillContext@2@@Z");
+        g_getCurrentPhase = (GetCurrentPhaseFn)GetProcAddress(skill, "?_GetCurrentPhase@CSkillBlizzardStrike@core@@AEBAEAEAUSSkillContext@2@@Z");
 
         if (g_getProgress == nullptr || g_findHandler == nullptr || g_findSkill == nullptr ||
             g_getPrepareTime == nullptr || g_getCurrentPhase == nullptr) {

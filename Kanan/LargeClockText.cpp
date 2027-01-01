@@ -1,4 +1,5 @@
 #include <cwchar>
+#include <cstring>
 #include <limits>
 
 #include <imgui.h>
@@ -7,6 +8,12 @@
 
 #include "Log.hpp"
 #include "LargeClockText.hpp"
+
+namespace kanan {
+    // Reserved at startup next to the low-loaded game modules (see KananInit.cpp).
+    void* allocateNearPermanent(size_t size);
+}
+
 
 using namespace std;
 
@@ -36,6 +43,47 @@ namespace kanan {
     }
 
     static const wchar_t g_largeClockFormat[] = L"<large>{1}:{2} {0} </large>";
+
+    // The format string has to be reachable with a 32-bit RIP-relative displacement from the
+    // clock code. Kanan's own module (version.dll) is loaded at 0x7FFE..., far out of reach of
+    // the low-loaded game modules, so keep a copy next to the game code instead.
+    static wchar_t* allocateNearWideString(const wchar_t* s, uintptr_t target) {
+        // 701.1: the low address space is full by now - use the pool reserved at startup.
+        if (auto mem = kanan::allocateNearPermanent((wcslen(s) + 1) * sizeof(wchar_t))) {
+            memcpy(mem, s, (wcslen(s) + 1) * sizeof(wchar_t));
+            return (wchar_t*)mem;
+        }
+
+        SYSTEM_INFO si{};
+        GetSystemInfo(&si);
+
+        const uintptr_t granularity = si.dwAllocationGranularity ? si.dwAllocationGranularity : 0x10000;
+        const uintptr_t reach = 0x7FFF0000;
+        const uintptr_t lowLimit = target > reach ? target - reach : 0x10000;
+        const uintptr_t highLimit = target + reach;
+        const uintptr_t base = target & ~(granularity - 1);
+        const size_t bytes = (wcslen(s) + 1) * sizeof(wchar_t);
+
+        for (uintptr_t addr = base; addr >= lowLimit; addr -= granularity) {
+            if (auto mem = VirtualAlloc((LPVOID)addr, 0x1000, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE)) {
+                memcpy(mem, s, bytes);
+                return (wchar_t*)mem;
+            }
+
+            if (addr < granularity) {
+                break;
+            }
+        }
+
+        for (uintptr_t addr = base + granularity; addr < highLimit; addr += granularity) {
+            if (auto mem = VirtualAlloc((LPVOID)addr, 0x1000, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE)) {
+                memcpy(mem, s, bytes);
+                return (wchar_t*)mem;
+            }
+        }
+
+        return nullptr;
+    }
 
     // Kept free of C++ objects so the SEH guard can protect it.
     static bool isOriginalFormat(const wchar_t* format) {
@@ -75,7 +123,14 @@ namespace kanan {
         }
 
         // The new string must be reachable with a 32-bit RIP-relative displacement.
-        auto newFormat = (uintptr_t)&g_largeClockFormat[0];
+        auto newFormat = (uintptr_t)allocateNearWideString(g_largeClockFormat, leaEnd);
+
+        if (newFormat == 0) {
+            log("[LargeClockText] Failed to allocate the clock text near Pleione.dll");
+            log("[LargeClockText] Leaving constructor");
+            return;
+        }
+
         auto delta = (int64_t)newFormat - (int64_t)leaEnd;
 
         if (delta < std::numeric_limits<int32_t>::min() || delta > std::numeric_limits<int32_t>::max()) {

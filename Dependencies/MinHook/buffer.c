@@ -33,7 +33,7 @@
 #define MEMORY_BLOCK_SIZE 0x1000
 
 // Max range for seeking a memory block. (= 1024MB)
-#define MAX_MEMORY_RANGE 0x70000000
+#define MAX_MEMORY_RANGE 0x7FFF0000
 
 // Memory protection flags to check the executable address.
 #define PAGE_EXECUTE_FLAGS \
@@ -309,4 +309,20 @@ BOOL IsExecutableAddress(LPVOID pAddress)
     VirtualQuery(pAddress, &mi, sizeof(mi));
 
     return (mi.State == MEM_COMMIT && (mi.Protect & PAGE_EXECUTE_FLAGS));
+}
+
+//-------------------------------------------------------------------------
+// Kanan: reserve one 64 KB trampoline block near pOrigin, without taking a slot from it.
+// 701.1 loads the game modules at low addresses (0x01...-0x02...) and its renderer then reserves
+// nearly the whole low 2 GB, so later there is no room for trampolines near them and
+// MH_CreateHook fails (MH_ERROR_MEMORY_ALLOC) for most hooks. Reserving a block early - while
+// the space is still free - keeps memory available: GetMemoryBlock() reuses any registered
+// block that is within range of the hook target.
+//-------------------------------------------------------------------------
+VOID WINAPI MH_ReserveBlock(LPVOID pOrigin)
+{
+    if (pOrigin != NULL)
+    {
+        GetMemoryBlock(pOrigin);
+    }
 }

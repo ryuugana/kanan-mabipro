@@ -23,6 +23,12 @@ namespace kanan {
         static void setDeferEnabling(bool isDeferring);
         static void enableDeferred();
 
+        // Kanan: reserve one of MinHook's 64 KB trampoline blocks near hint, without hooking
+        // anything. 701.1's game modules load low and its renderer then reserves nearly all of
+        // the low 2 GB, so there is no room left for trampolines near them (most hooks then fail
+        // with MH_ERROR_MEMORY_ALLOC); reserving a block early keeps that memory available.
+        static void reserveBlockNear(uintptr_t hint);
+
         auto getTarget() const {
             return m_target;
         }
