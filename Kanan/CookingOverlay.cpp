@@ -1,4 +1,5 @@
 #include "CookingOverlay.hpp"
+#include "ImGuiTexture.hpp"
 #include "Kanan.hpp"
 #include "Log.hpp"
 #include "resource.h"
@@ -92,7 +93,7 @@ void CookingOverlay::drawWindow() {
     }
 
     if (m_texture) {
-        ImGui::Image((ImTextureID)m_texture, ImVec2{ scaledW, scaledH });
+        ImGui::Image(m_texture->GetTexRef(), ImVec2{ scaledW, scaledH });
     }
     else {
         ImGui::Text("Loading cooking overlay...");
@@ -103,20 +104,9 @@ void CookingOverlay::drawWindow() {
 }
 
 bool CookingOverlay::ensureTexture() {
-    // If texture already exists and device is valid, nothing to do
+    // If texture already exists, nothing to do
     if (m_texture) {
         return true;
-    }
-
-    // Get the D3D device from Kanan's D3D9Hook
-    auto d3dHook = g_kanan->getD3D9Hook();
-    if (!d3dHook) {
-        return false;
-    }
-
-    auto device = d3dHook->getDevice();
-    if (device == nullptr) {
-        return false;
     }
 
     // Create texture from bitmap resource
@@ -189,36 +179,10 @@ void CookingOverlay::createTextureFromResource() {
     // we can delete the HBITMAP now
     DeleteObject(hBmp);
 
-    // Create D3D texture
-    auto d3dHook = g_kanan->getD3D9Hook();
-    if (!d3dHook) {
-        return;
-    }
-    auto device = d3dHook->getDevice();
-    if (!device) {
-        return;
-    }
-
-    // Create texture with the same dimensions and A8R8G8B8 format
-    IDirect3DTexture9* tex = nullptr;
-    HRESULT hr = device->CreateTexture(width, height, 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_MANAGED, &tex, nullptr);
-    if (FAILED(hr) || tex == nullptr) {
-        log("[CookingOverlay] CreateTexture failed (hr=%08x)", hr);
-        return;
-    }
-
-    // Lock the texture and copy pixels, converting BGRA -> A8R8G8B8 (0xAARRGGBB)
-    D3DLOCKED_RECT rect{};
-    // D3DLOCK_DISCARD is invalid for MANAGED pool; use 0 flags here.
-    if (FAILED(tex->LockRect(0, &rect, nullptr, 0))) {
-        log("[CookingOverlay] LockRect failed");
-        tex->Release();
-        return;
-    }
-
-    // Source is BGRA (pixels vector). Destination expects A8R8G8B8 (0xAARRGGBB)
-    auto dst = reinterpret_cast<uint8_t*>(rect.pBits);
-    const int dstPitch = rect.Pitch;
+    // Convert BGRA source pixels to RGBA32 for ImGui's texture data
+    std::vector<uint8_t> rgba;
+    rgba.resize(static_cast<size_t>(width) * height * 4);
+    auto dst = rgba.data();
     const uint8_t* src = pixels.data();
     const bool srcHad32 = (bm.bmBitsPixel == 32);
     const bool premultiplyAlpha = false; // set true if your pipeline expects premultiplied alpha
@@ -230,8 +194,8 @@ void CookingOverlay::createTextureFromResource() {
     uint8_t repA = static_cast<uint8_t>(std::clamp(m_replaceColor.w, 0.0f, 1.0f) * 255.0f);
 
     for (int y = 0; y < height; ++y) {
-        uint8_t* dstRow = dst + (y * dstPitch);
-        const uint8_t* srcRow = src + (y * width * 4);
+        uint8_t* dstRow = dst + (static_cast<size_t>(y) * width * 4);
+        const uint8_t* srcRow = src + (static_cast<size_t>(y) * width * 4);
         for (int x = 0; x < width; ++x) {
             uint8_t b = srcRow[x * 4 + 0];
             uint8_t g = srcRow[x * 4 + 1];
@@ -269,20 +233,23 @@ void CookingOverlay::createTextureFromResource() {
                 outB = static_cast<uint8_t>(outB * alphaF);
             }
 
-            uint32_t pixel = (uint32_t(a) << 24) | (uint32_t(outR) << 16) | (uint32_t(outG) << 8) | uint32_t(outB);
-            reinterpret_cast<uint32_t*>(dstRow)[x] = pixel;
+            dstRow[x * 4 + 0] = outR;
+            dstRow[x * 4 + 1] = outG;
+            dstRow[x * 4 + 2] = outB;
+            dstRow[x * 4 + 3] = a;
         }
     }
 
-    tex->UnlockRect(0);
-
     // Save member texture (release old if any)
     if (m_texture) {
-        m_texture->Release();
-        m_texture = nullptr;
+        releaseTexture();
     }
 
-    m_texture = tex;
+    m_texture = createImGuiTextureRGBA(rgba.data(), width, height);
+    if (!m_texture) {
+        log("[CookingOverlay] Failed to create ImGui texture");
+        return;
+    }
     m_w = width;
     m_h = height;
 
@@ -290,10 +257,7 @@ void CookingOverlay::createTextureFromResource() {
 }
 
 void CookingOverlay::releaseTexture() {
-    if (m_texture) {
-        m_texture->Release();
-        m_texture = nullptr;
-    }
+    destroyImGuiTexture(m_texture);
     m_w = m_h = 0;
 }
 

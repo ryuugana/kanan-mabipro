@@ -199,6 +199,14 @@ namespace kanan {
     }
 
     void OverlayDetection::check() {
+#ifdef _WIN64
+        // 701.1 renders through SDL3's GPU API, so the D3D9 device Kanan has is its own dummy
+        // one (made to read the vtable) and the game never calls its Present/Reset: what is
+        // hooked there says nothing about the game's frame. The findings were bogus ("Present is
+        // also hooked by code outside any module").
+        return;
+#endif
+
         auto d3d9 = g_kanan->getD3D9Hook();
 
         if (d3d9 == nullptr || !d3d9->isValid()) {
