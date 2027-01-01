@@ -2,6 +2,7 @@
 #include <chrono>
 
 #include "Log.hpp"
+#include "Kanan.hpp"
 #include "MaxFrameRate.hpp"
 
 namespace kanan {
@@ -73,7 +74,16 @@ namespace kanan {
 
 		int maxFPS = 0;
 
-		if (GetActiveWindow() != GetForegroundWindow() && m_maxBackgroundFPS > 0)
+		// GetActiveWindow() only knows the windows of the calling thread; with 701.1 this runs on
+		// the render thread, which has none, so it never matched the foreground window and the
+		// background rate was used even while the game was focused. Compare the game's window
+		// with the foreground window instead.
+		auto gameWindow = g_kanan != nullptr ? g_kanan->getWindow() : nullptr;
+		const bool isFocused = gameWindow != nullptr
+			? GetForegroundWindow() == gameWindow
+			: GetActiveWindow() == GetForegroundWindow();
+
+		if (!isFocused && m_maxBackgroundFPS > 0)
 		{
 			maxFPS = m_maxBackgroundFPS;
 		}
