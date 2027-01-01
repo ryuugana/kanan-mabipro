@@ -147,6 +147,7 @@ namespace kanan {
             void drawShape(float dx, float dz, Depth depth, AddQuads&& addQuads);
 
             IDirect3DDevice9* m_device{ nullptr };
+            bool m_isImGui{ false };
             IDirect3DStateBlock9* m_saved{ nullptr };
             D3DVIEWPORT9 m_viewport{};
             float m_matrix[16]{};
@@ -173,6 +174,10 @@ namespace kanan {
 
         // Counts frames (call from a mod's onFrame), so the ground is drawn once a frame.
         void onFrame();
+
+        // 701.1: the shapes are collected while the game draws its scene and painted here, onto
+        // ImGui's background draw list. Call once per ImGui frame after ImGui::NewFrame().
+        void drawToImGui();
 
         // Converts a colour (r, g, b, a from 0 to 1, alpha times fill) for drawing.
         DWORD color(const float (&rgba)[4], float alphaScale = 1.0f);
