@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Downloads the MSVC v143 compiler (x86 target) and Windows SDK 10.0.26100
+# Downloads the MSVC v143 compiler (x64 target) and Windows SDK 10.0.26100
 # headers/libraries used by Scripts/linux/build.py.
 #
 # Everything is installed under ${KANAN_TOOLS_DIR:-${XDG_DATA_HOME:-~/.local/share}/kanan-linux-build}
@@ -51,29 +51,30 @@ if [ ! -x "$xwin" ]; then
 fi
 
 echo "== Checking Windows SDK headers/libraries"
-if [ ! -d "$winsdk_dir/crt/include" ] || [ ! -d "$winsdk_dir/sdk/include/um" ]; then
-    echo "== Downloading Windows SDK (x86) into $winsdk_dir"
+if [ ! -d "$winsdk_dir/crt/include" ] || [ ! -d "$winsdk_dir/sdk/include/um" ] \
+    || [ ! -d "$winsdk_dir/crt/lib/x86_64" ] || [ ! -d "$winsdk_dir/sdk/lib/um/x86_64" ]; then
+    echo "== Downloading Windows SDK (x64) into $winsdk_dir"
     mkdir -p "$winsdk_dir"
-    XWIN_ACCEPT_LICENSE=1 "$xwin" --accept-license --arch x86 \
+    XWIN_ACCEPT_LICENSE=1 "$xwin" --accept-license --arch x86_64 \
         --cache-dir "$cache_dir/xwin" splat --output "$winsdk_dir"
     rm -rf "$cache_dir/xwin"
 fi
 
-echo "== Checking MSVC x86 compiler"
-cl_found="$(find "$msvc_dir" -path '*/bin/Hostx64/x86/cl.exe' 2>/dev/null | head -n 1 || true)"
+echo "== Checking MSVC x64 compiler"
+cl_found="$(find "$msvc_dir" -path '*/bin/Hostx64/x64/cl.exe' 2>/dev/null | head -n 1 || true)"
 if [ -z "$cl_found" ]; then
     need python3 "Python 3"
     need msiextract "msitools (msiextract)"
     need curl "curl"
     mkdir -p "$tools_dir/msvc-wine" "$msvc_dir"
     vsdownload="$tools_dir/msvc-wine/vsdownload.py"
-    echo "== Downloading MSVC Build Tools 17 (x86 target) into $msvc_dir"
+    echo "== Downloading MSVC Build Tools 17 (x64 target) into $msvc_dir"
     curl -fsSL \
         "https://raw.githubusercontent.com/mstorsjo/msvc-wine/master/vsdownload.py" \
         -o "$vsdownload"
     python3 "$vsdownload" --accept-license --major 17 \
         --dest "$msvc_dir" \
-        --architecture x86 --host-arch x64 \
+        --architecture x64 --host-arch x64 \
         --with-msvc yes --with-sdk no --with-atl no --with-mfc no --with-dia no \
         --with-msbuild no --with-devcmd no --with-asan no --with-workload no \
         --with-default no \

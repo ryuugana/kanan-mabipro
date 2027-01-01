@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Linux Win32 build of kanan-mabipro.
+"""Linux x64 build of kanan-mabipro.
 
-Builds the Release or Test configuration with MSVC's v143 cl.exe running
-under Wine, using the Windows SDK headers/libraries fetched by xwin, and
-links with lld-link. Project settings and source lists are read from the
-.vcxproj files; outputs go to Release/ or Test/ in the repository root and
-intermediates to build/linux/.
+Builds the Release or Test configuration with MSVC's v143 cl.exe (x64)
+running under Wine, using the Windows SDK headers/libraries fetched by
+xwin, and links with lld-link. Project settings and source lists are read
+from the .vcxproj files; outputs go to x64/Release or x64/Test (version.dll
+with its version.map, Update.exe and Patches.json) and intermediates to
+build/linux/.
 
 Run Scripts/linux/setup.sh once to install the compiler and SDK into
 ${XDG_DATA_HOME:-~/.local/share}/kanan-linux-build (override with
@@ -92,7 +93,7 @@ def find_wine():
 
 def find_cl_exe():
     for base in (MSVC_ROOT / "VC", MSVC_ROOT / "vc"):
-        candidates = sorted(base.glob("Tools/MSVC/*/bin/Hostx64/x86/cl.exe"))
+        candidates = sorted(base.glob("Tools/MSVC/*/bin/Hostx64/x64/cl.exe"))
         if candidates:
             return candidates[-1]
     return None
@@ -131,10 +132,11 @@ def require_tools():
         SYSROOT / "sdk/include/um",
         SYSROOT / "sdk/include/winrt",
     ]
+    # xwin splat names the directories after the LLVM architecture (x86_64), not the MS one (x64).
     lib_dirs = [
-        SYSROOT / "crt/lib/x86",
-        SYSROOT / "sdk/lib/um/x86",
-        SYSROOT / "sdk/lib/ucrt/x86",
+        SYSROOT / "crt/lib/x86_64",
+        SYSROOT / "sdk/lib/um/x86_64",
+        SYSROOT / "sdk/lib/ucrt/x86_64",
     ]
     if not all(d.is_dir() for d in include_dirs + lib_dirs):
         missing.append(f"Windows SDK headers/libraries under {SYSROOT} (run Scripts/linux/setup.sh)")
@@ -158,7 +160,7 @@ def vcx_sources(vcxproj):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Build kanan-mabipro for Win32 on Linux.")
+    parser = argparse.ArgumentParser(description="Build kanan-mabipro for x64 on Linux.")
     parser.add_argument(
         "configuration", nargs="?", default="release", type=str.lower,
         choices=("release", "test"), help="build configuration (default: release)",
@@ -169,7 +171,7 @@ def main():
     wine, llvm_rc, llvm_lib, lld_link, cl_exe, include_dirs, lib_dirs = require_tools()
     msvc_bin = cl_exe.parent
 
-    out_dir = REPO_ROOT / ("Release" if config == "release" else "Test")
+    out_dir = REPO_ROOT / "x64" / ("Release" if config == "release" else "Test")
     obj_dir = BUILD_DIR / f"obj-{config}"
     lib_dir = BUILD_DIR / f"lib-{config}"
     rc_dir = BUILD_DIR / "rc"
@@ -235,7 +237,7 @@ def main():
 
     def make_lib(name, objs):
         lib = lib_dir / f"{name}.lib"
-        run([llvm_lib, "/nologo", f"/out:{lib}", "/machine:x86"]
+        run([llvm_lib, "/nologo", f"/out:{lib}", "/machine:x64"]
             + [str(o) for o in objs])
         return lib
 
@@ -251,7 +253,7 @@ def main():
         run(cmd, cwd=REPO_ROOT / "Kanan", use_env=native_env)
 
     def link(out_file, objs, libs, extra=()):
-        cmd = [lld_link, "/nologo", "/machine:x86", f"/out:{out_file}", *extra]
+        cmd = [lld_link, "/nologo", "/machine:x64", f"/out:{out_file}", *extra]
         for d in (out_dir, lib_dir, lib_alias_dir, *lib_dirs):
             cmd.append(f"/libpath:{d}")
         cmd += [str(o) for o in objs] + list(libs)
@@ -272,10 +274,10 @@ def main():
 
     print("== miniz")
     if config == "test":
-        miniz_defines = ["WIN32", "_DEBUG", "_LIB", "UNICODE", "_UNICODE"]
+        miniz_defines = ["_DEBUG", "_LIB", "UNICODE", "_UNICODE"]
         miniz_opt = "/Od"
     else:
-        miniz_defines = ["WIN32", "NDEBUG", "_LIB", "UNICODE", "_UNICODE"]
+        miniz_defines = ["NDEBUG", "_LIB", "UNICODE", "_UNICODE"]
         miniz_opt = "/O2"
     objs = compile_project(
         "miniz",
@@ -290,7 +292,7 @@ def main():
     objs = compile_project(
         "ImGui",
         [rpath(f"Dependencies/ImGui/{s}") for s in vcx_sources(rpath("Dependencies/ImGui/ImGui.vcxproj"))],
-        [rpath("Dependencies/ImGui"), rpath("Dependencies/FreeType")],
+        [rpath("Dependencies/ImGui"), rpath("Dependencies/FreeType"), rpath("Dependencies/SDL3/include")],
         defines=["UNICODE", "_UNICODE"],
     )
     make_lib("ImGui", objs)
@@ -319,36 +321,43 @@ def main():
             rpath("Kanan"), rpath("Core"), rpath("Dependencies/ImGui"),
             rpath("Dependencies/Json"), rpath("Dependencies/stb"),
             rpath("Dependencies/FreeType"), rpath("Dependencies/miniz"),
+            rpath("Dependencies/SDL3/include"),
         ],
         defines=kanan_defines,
     )
 
-    # lld-link is case-sensitive on Linux; the repo ships freetype.lib (lowercase)
-    # while the project asks for FreeType.lib.
+    # lld-link is case-sensitive on Linux; the repo ships freetype.lib / freetype64.lib
+    # (lowercase) while some projects ask for FreeType.lib.
     ft_alias = lib_alias_dir / "FreeType.lib"
     if not ft_alias.exists():
         ft_alias.symlink_to(rpath("Dependencies/FreeType/freetype.lib"))
+    ft64_alias = lib_alias_dir / "freetype64.lib"
+    if not ft64_alias.exists():
+        ft64_alias.symlink_to(rpath("Dependencies/FreeType/freetype64.lib"))
+    sdl_alias = lib_alias_dir / "SDL3.lib"
+    if not sdl_alias.exists():
+        sdl_alias.symlink_to(rpath("Dependencies/SDL3/SDL3.lib"))
 
     print("== Resources")
     rc_compile(REPO_ROOT / "Kanan/Kanan.rc", rc_dir / "Kanan.res", [REPO_ROOT / "Kanan", rc_dir])
     rc_compile(REPO_ROOT / "Kanan/MabiTrackers.rc", rc_dir / "MabiTrackers.res", [REPO_ROOT / "Kanan", rc_dir])
 
-    print("== Link Kanan.asi")
-    link(out_dir / "Kanan.asi", objs + [rc_dir / "Kanan.res", rc_dir / "MabiTrackers.res"],
+    print("== Link version.dll")
+    link(out_dir / "version.dll", objs + [rc_dir / "Kanan.res", rc_dir / "MabiTrackers.res"],
          ["ws2_32.lib", "shlwapi.lib", "miniz.lib", "MinHook.lib", "ImGui.lib",
-          "FreeType.lib", "Core.lib",
+          "freetype64.lib", "SDL3.lib", "Core.lib",
           # The default MSVC AdditionalDependencies (%(AdditionalDependencies)).
           "kernel32.lib", "user32.lib", "gdi32.lib", "winspool.lib", "comdlg32.lib",
           "advapi32.lib", "shell32.lib", "ole32.lib", "oleaut32.lib", "uuid.lib",
           "odbc32.lib", "odbccp32.lib"],
-         extra=["/dll"])
+         extra=["/dll", f"/map:{out_dir / 'version.map'}"])
 
     print("== Update")
     objs = compile_project(
         "Update",
         [rpath(f"Update/{s}") for s in vcx_sources(rpath("Update/Update.vcxproj"))],
         [rpath("Update"), rpath("Core"), rpath("Dependencies/Json")],
-        defines=["WIN32", "NDEBUG", "_CONSOLE"],
+        defines=["NDEBUG", "_CONSOLE"],
         optimization="/Od" if config == "test" else "/O2",
     )
     print("== Link Update.exe")
