@@ -7,7 +7,6 @@
 #include <Windows.h>
 #include <commdlg.h>
 #include <shellapi.h>
-#include <d3d9.h>
 
 #include <algorithm>
 #include <array>
@@ -28,6 +27,8 @@
 #include <vector>
 
 #pragma comment(lib, "ws2_32.lib")
+
+#include "ImGuiTexture.hpp"
 
 #include <miniz.h>
 
@@ -1506,20 +1507,17 @@ namespace kanan {
             DecoSpec backDeco;
             DecoSpec behindDeco;
 
-            IDirect3DTexture9* texture{ nullptr };
+            ImTextureData* texture{ nullptr };
             int atlasWidth{ 0 };
             int atlasHeight{ 0 };
             string loadNote;
 
             void releaseTexture() {
-                if (texture != nullptr) {
-                    texture->Release();
-                    texture = nullptr;
-                }
+                kanan::destroyImGuiTexture(texture);
             }
         };
 
-        // ---- Simple Shelf Atlas Packer (RGBA8 -> D3DPOOL_MANAGED texture) ----
+        // ---- Simple Shelf Atlas Packer (RGBA8 -> ImGui texture) ----
 
         class AtlasPacker {
         public:
@@ -1619,40 +1617,16 @@ namespace kanan {
                 out.offsetY = offY;
             }
 
-            IDirect3DTexture9* upload(IDirect3DDevice9* device, int& outW, int& outH) const {
+            ImTextureData* upload(int& outW, int& outH) const {
                 outW = m_width;
                 outH = m_height;
-                if (device == nullptr || m_width <= 0 || m_height <= 0) {
+                if (m_width <= 0 || m_height <= 0) {
                     return nullptr;
                 }
 
-                IDirect3DTexture9* tex = nullptr;
-                if (FAILED(device->CreateTexture((UINT)m_width, (UINT)m_height, 1, 0,
-                    D3DFMT_A8R8G8B8, D3DPOOL_MANAGED, &tex, nullptr)) || tex == nullptr)
-                {
-                    return nullptr;
-                }
-
-                D3DLOCKED_RECT locked{};
-                if (FAILED(tex->LockRect(0, &locked, nullptr, 0))) {
-                    tex->Release();
-                    return nullptr;
-                }
-
-                for (int y = 0; y < m_height; ++y) {
-                    auto* dst = (uint32_t*)((uint8_t*)locked.pBits + y * locked.Pitch);
-                    const uint8_t* src = &m_pixels[(size_t)y * m_width * 4u];
-                    for (int x = 0; x < m_width; ++x) {
-                        uint32_t r = src[x * 4 + 0];
-                        uint32_t g = src[x * 4 + 1];
-                        uint32_t b = src[x * 4 + 2];
-                        uint32_t a = src[x * 4 + 3];
-                        dst[x] = (a << 24) | (r << 16) | (g << 8) | b;
-                    }
-                }
-
-                tex->UnlockRect(0);
-                return tex;
+                // m_pixels is already RGBA32 (R, G, B, A); the ImGui backend creates and uploads
+                // the GPU texture from the ImTextureData on the next frame.
+                return kanan::createImGuiTextureRGBA(m_pixels.data(), m_width, m_height);
             }
 
             int width() const { return m_width; }
@@ -2577,16 +2551,9 @@ namespace kanan {
             return true;
         }
 
-        // ---- Additive blend callback for crit burst FX ----
-
-        static void setAdditiveBlendCallback(const ImDrawList*, const ImDrawCmd* cmd) {
-            auto* device = (IDirect3DDevice9*)cmd->UserCallbackData;
-            if (device != nullptr) {
-                device->SetRenderState(D3DRS_ALPHABLENDENABLE, TRUE);
-                device->SetRenderState(D3DRS_SRCBLEND, D3DBLEND_SRCALPHA);
-                device->SetRenderState(D3DRS_DESTBLEND, D3DBLEND_ONE);
-            }
-        }
+        // NOTE: The old additive-blend ImDraw callback poked D3D9 render states through
+        // IDirect3DDevice9::SetRenderState. On the SDL_GPU backend (701.1) there is no D3D9
+        // device to touch, so the callbacks were removed; the reset-state callbacks are kept.
 
         // ---- Custom multi-stop gradient rotated quad primitive (1 draw call on shared SkinAtlas) ----
 
@@ -2596,7 +2563,7 @@ namespace kanan {
             return ImVec2{ center.x + dx * c - dy * s, center.y + dx * s + dy * c };
         }
 
-        static void drawQuad2Color(ImDrawList* dl, IDirect3DTexture9* tex,
+        static void drawQuad2Color(ImDrawList* dl, ImTextureData* tex,
             ImVec2 p0, ImVec2 p1, ImVec2 p2, ImVec2 p3,
             ImVec2 uv0, ImVec2 uv1, ImVec2 uv2, ImVec2 uv3,
             ImU32 colTop, ImU32 colBot)
@@ -2605,7 +2572,7 @@ namespace kanan {
                 return;
             }
 
-            dl->PushTexture(ImTextureRef((ImTextureID)tex));
+            dl->PushTexture(tex->GetTexRef());
             dl->PrimReserve(6, 4);
             const ImDrawIdx idx = (ImDrawIdx)dl->_VtxCurrentIdx;
             dl->PrimWriteIdx(idx + 0);
@@ -2621,7 +2588,7 @@ namespace kanan {
             dl->PopTexture();
         }
 
-        static void drawSpriteGradient3(ImDrawList* dl, IDirect3DTexture9* tex, const AtlasSprite& sp,
+        static void drawSpriteGradient3(ImDrawList* dl, ImTextureData* tex, const AtlasSprite& sp,
             float x, float y, float w, float h, ImVec2 pivot, float cosR, float sinR,
             ImU32 colTop, ImU32 colMid, ImU32 colBot, bool useGradient)
         {
@@ -2891,9 +2858,8 @@ namespace kanan {
         unique_ptr<FunctionHook> stickerShowDamageHook;
         bool hooksReady{ false };
 
-        // FreeType & D3D9 atlas state
+        // FreeType & ImGui atlas state
         FT_Library ftLib{ nullptr };
-        IDirect3DDevice9* device{ nullptr };
         vector<SkinMetadata> catalog;
         CompiledSkin activeSkin;
         bool catalogScanned{ false };
@@ -3598,10 +3564,7 @@ namespace kanan {
             return catalog.empty() ? nullptr : &catalog[0];
         }
 
-        void rebuildAtlas(IDirect3DDevice9* dev) {
-            if (dev == nullptr) {
-                return;
-            }
+        void rebuildAtlas() {
             if (!catalogScanned) {
                 scanCatalog();
             }
@@ -3687,9 +3650,9 @@ namespace kanan {
                 }
             }
 
-            next.texture = packer.upload(dev, next.atlasWidth, next.atlasHeight);
+            next.texture = packer.upload(next.atlasWidth, next.atlasHeight);
             if (next.texture == nullptr) {
-                log("[DamageSkins] Failed to upload D3D9 atlas texture (%dx%d).", next.atlasWidth, next.atlasHeight);
+                log("[DamageSkins] Failed to create ImGui atlas texture (%dx%d).", next.atlasWidth, next.atlasHeight);
                 return;
             }
 
@@ -3699,7 +3662,6 @@ namespace kanan {
                 scoped_lock<mutex> lk(bridgeMutex);
                 bridgeActiveSkinName = activeSkin.name;
             }
-            device = dev;
             pendingAtlasRebuild = false;
 
             if (!activeSkin.loadNote.empty()) {
@@ -4421,7 +4383,7 @@ namespace kanan {
             }
         }
 
-        void renderSinglePopup(ImDrawList* dl, IDirect3DDevice9* dev, const ActivePopup& p,
+        void renderSinglePopup(ImDrawList* dl, const ActivePopup& p,
             float baseX, float baseY, float uiScale, double now) const
         {
             if (activeSkin.texture == nullptr || activeSkin.glyphSets.empty()) {
@@ -4633,17 +4595,13 @@ namespace kanan {
                     const uint8_t ba = (uint8_t)clamp((int)lroundf(burstAlpha * alpha * 255.0f), 0, 255);
                     const ImU32 bcol = IM_COL32(255, 255, 255, ba);
 
-                    if (activeSkin.useAdditiveCritBurst && dev != nullptr) {
-                        dl->AddCallback(setAdditiveBlendCallback, (void*)dev, 0);
-                    }
-
                     const float bCos = cosf(burstAngle);
                     const float bSin = sinf(burstAngle);
                     drawSpriteGradient3(dl, activeSkin.texture, *burstSp,
                         bx - bw * 0.5f, by - bh * 0.5f, bw, bh,
                         ImVec2{ bx, by }, bCos, bSin, bcol, bcol, bcol, false);
 
-                    if (activeSkin.useAdditiveCritBurst && dev != nullptr) {
+                    if (activeSkin.useAdditiveCritBurst) {
                         dl->AddCallback(ImDrawCallback_ResetRenderState, nullptr);
                     }
                 }
@@ -4679,13 +4637,10 @@ namespace kanan {
                         dyPos = digitTopY + deco.offsetY * decoScale;
                     }
 
-                    if (deco.additive && dev != nullptr) {
-                        dl->AddCallback(setAdditiveBlendCallback, (void*)dev, 0);
-                    }
                     drawSpriteGradient3(dl, activeSkin.texture, deco.sprite,
                         dxPos, dyPos, dw, dh,
                         pivot, cosR, sinR, decoCol, decoCol, decoCol, false);
-                    if (deco.additive && dev != nullptr) {
+                    if (deco.additive) {
                         dl->AddCallback(ImDrawCallback_ResetRenderState, nullptr);
                     }
                 };
@@ -4745,10 +4700,6 @@ namespace kanan {
             const ImU32 colBot = makeImCol(pal.botRgb, aByte);
             const bool useGrad = !gs.precolored || pal.tintable;
 
-            if (activeSkin.digitsAdditive && dev != nullptr) {
-                dl->AddCallback(setAdditiveBlendCallback, (void*)dev, 0);
-            }
-
             for (int i = 0; i < count; ++i) {
                 const auto& lc = layout[i];
                 const AtlasSprite& sp = lc.ge->fill;
@@ -4760,7 +4711,7 @@ namespace kanan {
                     pivot, cosR, sinR, colTop, colMid, colBot, useGrad);
             }
 
-            if (activeSkin.digitsAdditive && dev != nullptr) {
+            if (activeSkin.digitsAdditive) {
                 dl->AddCallback(ImDrawCallback_ResetRenderState, nullptr);
             }
 
@@ -4876,31 +4827,21 @@ namespace kanan {
         // ---- Per-frame live overlay rendering ----
 
         void onFrame() {
-            auto d3d9 = g_kanan != nullptr ? g_kanan->getD3D9Hook() : nullptr;
-            IDirect3DDevice9* dev = d3d9 != nullptr ? d3d9->getDevice() : nullptr;
-            if (dev == nullptr) {
-                return;
+            // ImGui 1.92 owns the atlas texture (ImTextureData); no D3D9 device is needed.
+            if (pendingCatalogRescan) {
+                pendingCatalogRescan = false;
+                scanCatalog();
+                pendingAtlasRebuild = true;
             }
 
-            if (dev != device) {
-                activeSkin.releaseTexture();
-                device = dev;
-                if (isEnabled || uiOpened) {
-                    pendingAtlasRebuild = true;
-                }
-            }
-
-            // Defer ESL pack reads and D3D9 atlas allocation while Damage Skins is disabled.
+            // Defer ESL pack reads and atlas allocation while Damage Skins is disabled.
             if (!isEnabled) {
                 return;
             }
 
-            // Rebuild atlas if it hasn't been built yet (safe here BEFORE emitting any draw cmds)
-            if (activeSkin.texture == nullptr) {
-                if (!catalogScanned) {
-                    scanCatalog();
-                }
-                rebuildAtlas(dev);
+            // Rebuild atlas if it hasn't been built yet or a refresh was requested (safe here BEFORE emitting any draw cmds)
+            if (activeSkin.texture == nullptr || pendingAtlasRebuild) {
+                rebuildAtlas();
             }
 
             // If user selected Classic Native before ESL pack filesystem finished mounting, retry once
@@ -5023,11 +4964,11 @@ namespace kanan {
                     }
                 }
 
-                renderSinglePopup(dl, dev, p, sx, sy, effectiveUiScale, now);
+                renderSinglePopup(dl, p, sx, sy, effectiveUiScale, now);
             }
         }
 
-        // Safe point AFTER ImGui_ImplDX9_RenderDrawData() to swap/rebuild D3D9 textures!
+        // Safe point AFTER RenderDrawData() to swap/rebuild ImGui textures!
         void onFrameDrawn() {
             if (hasPendingBridgeImport.exchange(false)) {
                 PendingBridgeImport req{};
@@ -5065,17 +5006,13 @@ namespace kanan {
             }
 
             if (pendingAtlasRebuild) {
-                auto d3d9 = g_kanan != nullptr ? g_kanan->getD3D9Hook() : nullptr;
-                IDirect3DDevice9* dev = d3d9 != nullptr ? d3d9->getDevice() : nullptr;
-                if (dev != nullptr) {
-                    rebuildAtlas(dev);
-                }
+                rebuildAtlas();
             }
         }
 
         // ---- UI & Live Animated Mini-Preview ----
 
-        void drawPreviewBox(IDirect3DDevice9* dev) {
+        void drawPreviewBox() {
             const float availW = max(240.0f, ImGui::GetContentRegionAvail().x);
             const float boxH = 128.0f;
             const ImVec2 p0 = ImGui::GetCursorScreenPos();
@@ -5133,7 +5070,7 @@ namespace kanan {
                 const auto& p = *vis[i];
                 float bx = p0.x + availW * p.screenX;
                 float by = p0.y + boxH * p.screenY;
-                renderSinglePopup(dl, dev, p, bx, by, previewScale, now);
+                renderSinglePopup(dl, p, bx, by, previewScale, now);
             }
             dl->PopClipRect();
 
@@ -5395,9 +5332,7 @@ namespace kanan {
             }
 
             // Live animated preview + interactive test buttons
-            auto d3d9 = g_kanan != nullptr ? g_kanan->getD3D9Hook() : nullptr;
-            IDirect3DDevice9* dev = d3d9 != nullptr ? d3d9->getDevice() : nullptr;
-            drawPreviewBox(dev);
+            drawPreviewBox();
 
             if (ImGui::Button("Test Hit")) {
                 spawnPreviewPopup(12480, 0, StyleSlot::Normal, 0.0, 0.50f);

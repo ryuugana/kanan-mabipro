@@ -16,6 +16,7 @@
 #include "ChainCylinderTint.hpp"
 #include "CharacterHook.hpp"
 #include "GroundDrawing.hpp"
+#include "ImGuiTexture.hpp"
 #include "Kanan.hpp"
 #include "Log.hpp"
 #include "MeditationTint.hpp"
@@ -2416,7 +2417,7 @@ namespace kanan {
             }
         }
 
-        // ---- DDS decoding into a managed D3D9 texture (A1R5G5B5, A8R8G8B8, and DXT1) ----
+        // ---- DDS decoding into an ImGui-managed texture (A1R5G5B5, A8R8G8B8, and DXT1) ----
 
         struct DecodedDdsInfo {
             uint32_t width{ 0 };
@@ -2434,12 +2435,12 @@ namespace kanan {
             b = (c & 31) * 255 / 31;
         }
 
-        static IDirect3DTexture9* createTextureFromDds(IDirect3DDevice9* device, const uint8_t* bytes, uint32_t size,
+        static ImTextureData* createTextureFromDds(const uint8_t* bytes, uint32_t size,
             DecodedDdsInfo& out)
         {
             constexpr uint32_t headerSize = 128;
 
-            if (device == nullptr || bytes == nullptr || size < headerSize || memcmp(bytes, "DDS ", 4) != 0) {
+            if (bytes == nullptr || size < headerSize || memcmp(bytes, "DDS ", 4) != 0) {
                 return nullptr;
             }
 
@@ -2481,20 +2482,8 @@ namespace kanan {
                 }
             }
 
-            IDirect3DTexture9* tex = nullptr;
-
-            if (FAILED(device->CreateTexture(width, height, 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_MANAGED, &tex, nullptr)) ||
-                tex == nullptr)
-            {
-                return nullptr;
-            }
-
-            D3DLOCKED_RECT locked{};
-
-            if (FAILED(tex->LockRect(0, &locked, nullptr, 0))) {
-                tex->Release();
-                return nullptr;
-            }
+            // Decode into RGBA32 bytes (4 bytes a pixel: R, G, B, A) for ImGui's backend to upload.
+            std::vector<unsigned char> rgba((size_t)width * height * 4, 0);
 
             uint32_t minX = width, minY = height, maxX = 0, maxY = 0;
             bool anyOpaque = false;
@@ -2513,6 +2502,11 @@ namespace kanan {
                         if (y > maxY) maxY = y;
                     }
                 }
+            };
+
+            auto storePixel = [&](uint32_t x, uint32_t y, uint32_t argb) {
+                d3dColorBytesToRgba(argb, rgba.data() + ((size_t)y * width + x) * 4);
+                recordPixel(x, y, argb);
             };
 
             const uint8_t* src = bytes + headerSize;
@@ -2550,13 +2544,11 @@ namespace kanan {
                         for (uint32_t py = 0; py < 4; ++py) {
                             uint32_t y = by * 4 + py;
                             if (y >= height) continue;
-                            auto dst = (uint32_t*)((uint8_t*)locked.pBits + y * locked.Pitch);
                             for (uint32_t px = 0; px < 4; ++px) {
                                 uint32_t x = bx * 4 + px;
                                 uint32_t code = (bits >> ((py * 4 + px) * 2)) & 3u;
                                 if (x < width) {
-                                    dst[x] = pal[code];
-                                    recordPixel(x, y, pal[code]);
+                                    storePixel(x, y, pal[code]);
                                 }
                             }
                         }
@@ -2565,8 +2557,6 @@ namespace kanan {
             }
             else {
                 for (uint32_t y = 0; y < height; ++y) {
-                    auto dst = (uint32_t*)((uint8_t*)locked.pBits + y * locked.Pitch);
-
                     if (isA1R5G5B5) {
                         auto row = (const uint16_t*)(src + y * width * 2);
 
@@ -2577,8 +2567,7 @@ namespace kanan {
                             uint32_t g = ((p >> 5) & 31) * 255 / 31;
                             uint32_t b = (p & 31) * 255 / 31;
                             uint32_t argb = (a << 24) | (r << 16) | (g << 8) | b;
-                            dst[x] = argb;
-                            recordPixel(x, y, argb);
+                            storePixel(x, y, argb);
                         }
                     }
                     else {
@@ -2589,14 +2578,12 @@ namespace kanan {
                             if (am == 0) {
                                 p |= 0xFF000000u;
                             }
-                            dst[x] = p;
-                            recordPixel(x, y, p);
+                            storePixel(x, y, p);
                         }
                     }
                 }
             }
 
-            tex->UnlockRect(0);
             out.width = width;
             out.height = height;
             out.minX = minX;
@@ -2604,7 +2591,7 @@ namespace kanan {
             out.maxX = maxX;
             out.maxY = maxY;
             out.hasBounds = anyOpaque;
-            return tex;
+            return createImGuiTextureRGBA(rgba.data(), (int)width, (int)height);
         }
 
         // ---- Discrete slot-grid bar sizing math ----
@@ -4369,30 +4356,15 @@ namespace kanan {
 
     void BuffIndicators::releaseTextures() {
         for (auto& [path, sheet] : m_sheets) {
-            if (sheet.texture != nullptr) {
-                sheet.texture->Release();
-                sheet.texture = nullptr;
-            }
+            destroyImGuiTexture(sheet.texture);
         }
 
         m_sheets.clear();
-        m_device = nullptr;
     }
 
     BuffIndicators::IconSheet* BuffIndicators::getIconSheet(const string& path) {
-        if (path.empty() || g_kanan == nullptr || g_kanan->getD3D9Hook() == nullptr) {
+        if (path.empty()) {
             return nullptr;
-        }
-
-        auto device = g_kanan->getD3D9Hook()->getDevice();
-
-        if (device == nullptr) {
-            return nullptr;
-        }
-
-        if (device != m_device) {
-            releaseTextures();
-            m_device = device;
         }
 
         auto norm = normalizeGamePath(path);
@@ -4413,7 +4385,7 @@ namespace kanan {
         }
 
         DecodedDdsInfo info{};
-        sheet.texture = createTextureFromDds(device, raw, rawSize, info);
+        sheet.texture = createTextureFromDds(raw, rawSize, info);
         sheet.width = info.width;
         sheet.height = info.height;
         sheet.contentMinX = info.minX;
@@ -6247,7 +6219,7 @@ namespace kanan {
                 float ox = p0.x + (size - drawW) * 0.5f;
                 float oy = p0.y + (size - drawH) * 0.5f;
 
-                dl->AddImage((ImTextureID)sheet->texture, ImVec2{ ox, oy }, ImVec2{ ox + drawW, oy + drawH },
+                dl->AddImage(sheet->texture->GetTexRef(), ImVec2{ ox, oy }, ImVec2{ ox + drawW, oy + drawH },
                     ImVec2{ u0, v0 }, ImVec2{ u1, v1 }, tint);
             }
             else {
@@ -6256,7 +6228,7 @@ namespace kanan {
                 float u1 = (float)((activeRef->cellX + 1) * activeRef->cellSize) / (float)sheet->width;
                 float v1 = (float)((activeRef->cellY + 1) * activeRef->cellSize) / (float)sheet->height;
 
-                dl->AddImage((ImTextureID)sheet->texture, ImVec2{ p0.x + 1.0f, p0.y + 1.0f },
+                dl->AddImage(sheet->texture->GetTexRef(), ImVec2{ p0.x + 1.0f, p0.y + 1.0f },
                     ImVec2{ p1.x - 1.0f, p1.y - 1.0f }, ImVec2{ u0, v0 }, ImVec2{ u1, v1 }, tint);
             }
         }
@@ -7148,7 +7120,7 @@ namespace kanan {
                             float v0 = (float)(cellY * 32u) / (float)sheet->height;
                             float u1 = (float)((cellX + 1u) * 32u) / (float)sheet->width;
                             float v1 = (float)((cellY + 1u) * 32u) / (float)sheet->height;
-                            dl->AddImage((ImTextureID)sheet->texture, icoMin, icoMax, ImVec2(u0, v0), ImVec2(u1, v1),
+                            dl->AddImage(sheet->texture->GetTexRef(), icoMin, icoMax, ImVec2(u0, v0), ImVec2(u1, v1),
                                 value ? IM_COL32(255, 255, 255, 255) : IM_COL32(175, 180, 192, 200));
                             drewIcon = true;
                         }

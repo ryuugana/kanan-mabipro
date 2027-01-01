@@ -1,5 +1,4 @@
 #include "Mod.hpp"
-#include <d3d9.h>
 #include <imgui.h>
 
 namespace kanan {
@@ -24,7 +23,7 @@ namespace kanan {
         void releaseTexture();
 
         bool m_isEnabled;
-        IDirect3DTexture9* m_texture;
+        ImTextureData* m_texture;
         int m_w;
         int m_h;
 

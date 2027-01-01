@@ -13,6 +13,8 @@
 
 #include <d3d9.h>
 
+#include <imgui.h>
+
 #include <FunctionHook.hpp>
 
 #include "Mod.hpp"
@@ -65,7 +67,7 @@ namespace kanan {
         };
 
         struct IconSheet {
-            IDirect3DTexture9* texture{ nullptr };
+            ImTextureData* texture{ nullptr };
             uint32_t width{ 0 };
             uint32_t height{ 0 };
             // Non-transparent content bounds (used for aspect-fitted item/food icons).
@@ -434,8 +436,7 @@ namespace kanan {
         std::unique_ptr<FunctionHook> m_actionPlaySoundHook{};
         std::unique_ptr<FunctionHook> m_healingProcessHook{};
 
-        // Cached DDS icon sheets on the active D3D9 device.
-        IDirect3DDevice9* m_device{ nullptr };
+        // Cached DDS icon sheets as ImGui-managed textures.
         std::unordered_map<std::string, IconSheet> m_sheets{};
     };
 }
