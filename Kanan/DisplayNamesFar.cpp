@@ -85,8 +85,13 @@ namespace kanan {
         log("[DisplayNamesFar] 30000.0f constant at %p", (void*)farRange);
 
         // A range gate / fade clamp: the pattern starts at the instruction whose displacement is
-        // the float operand (offset 4, instruction ends at hit + 8). The disp32 is rewritten to
-        // point at Pleione's 30000.0f.
+        // the float operand (offset 4). The disp32 is relative to the END of the instruction:
+        // `movss xmm,[rip+disp32]` (F3 0F 10 05) ends at hit + 8, but the fade clamps are
+        // `cmpltss xmm,[rip+disp32],imm8` (F3 0F C2 3D ... 01) - the predicate byte after the
+        // displacement pushes the end to hit + 9. Using hit + 8 for those pointed the clamp one
+        // byte into 30000.0f (0x0046EA60 = 6.5e-39): `dist < 6.5e-39` was never true, the clamp
+        // never forced full alpha, and the guild name above a player's head kept fading with
+        // distance while the (JMP-patched) character name stayed.
         auto addRangeGate = [&](const char* pattern) {
             auto hit = scan("Pleione.dll", pattern);
 
@@ -96,7 +101,11 @@ namespace kanan {
                 return;
             }
 
-            auto disp = (int32_t)(farRange - (*hit + 8));
+            const auto opcode = (const uint8_t*)*hit;
+            const bool isCmpss = opcode[0] == 0xF3 && opcode[1] == 0x0F && opcode[2] == 0xC2;
+            const auto instructionEnd = *hit + (isCmpss ? 9 : 8);
+
+            auto disp = (int32_t)(farRange - instructionEnd);
 
             Patch patch{};
 
