@@ -310,7 +310,10 @@ namespace kanan {
         if (auto mint = GetModuleHandleA("Mint.dll")) {
             g_ctor = (CtorFn)GetProcAddress(mint, "??0CMessage@mint@@QEAA@K_K@Z");
             g_writeU64 = (WriteU64Fn)GetProcAddress(mint, "?WriteU64@CMessage@mint@@QEAAAEAV12@_K@Z");
-            g_copy = (CopyFn)GetProcAddress(mint, "??0CMessage@mint@@QEAA@AEBV01@Z");
+            // NB: the copy ctor's mangled name ends in `AEBV01@@Z` (two @) - without the second
+            // @ GetProcAddress returned null on 701.1 and sendPickupCommand() bailed at its
+            // null check, so the hotkey did nothing.
+            g_copy = (CopyFn)GetProcAddress(mint, "??0CMessage@mint@@QEAA@AEBV01@@Z");
             g_dtor = (DtorFn)GetProcAddress(mint, "??1CMessage@mint@@UEAA@XZ");
             g_send = (SendFn)GetProcAddress(mint, "?Send@CVirtualMachine@mint@@QEAA_N_KVCMessage@2@@Z");
             g_instance = (InstanceFn)GetProcAddress(mint,
