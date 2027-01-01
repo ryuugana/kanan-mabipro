@@ -1,4 +1,5 @@
 #include <cstdint>
+#include <cstring>
 
 #include <Windows.h>
 
@@ -18,7 +19,48 @@ namespace kanan {
         // patch, and the displacement stays correct wherever the module is loaded (both the patched
         // instruction and the constant move together). Do NOT patch the 3000/1500 constants
         // themselves, they are shared with non-name code.
-        constexpr uintptr_t kFarVisionRangeRva = 0x864278; // 30000.0f
+        //
+        // 700.2 had 30000.0f at Pleione RVA 0x864278. In 701.1 that RVA is not a float any more
+        // (0x00d16d7e = 1.9e-38): the gates patched to point there compared against garbage,
+        // `if (3000.0f <= distance) return;` became "always return" and every character, NPC and
+        // guild name was hidden. Find the constant instead of assuming its RVA: it is the
+        // 30000.0f dword in .rdata (0x86D2A8 in 701.1; another copy sits inside .text).
+        uintptr_t findFarRangeConstant(uintptr_t pleione) {
+            const auto dos = (const IMAGE_DOS_HEADER*)pleione;
+
+            if (dos->e_magic != IMAGE_DOS_SIGNATURE) {
+                return 0;
+            }
+
+            const auto nt = (const IMAGE_NT_HEADERS*)(pleione + dos->e_lfanew);
+
+            if (nt->Signature != IMAGE_NT_SIGNATURE) {
+                return 0;
+            }
+
+            constexpr uint32_t farRangeBits = 0x46EA6000; // 30000.0f
+
+            auto sections = IMAGE_FIRST_SECTION(nt);
+
+            for (WORD i = 0; i < nt->FileHeader.NumberOfSections; ++i) {
+                const auto& section = sections[i];
+
+                if (strncmp((const char*)section.Name, ".rdata", 8) != 0) {
+                    continue;
+                }
+
+                const auto begin = pleione + section.VirtualAddress;
+                const auto size = section.Misc.VirtualSize;
+
+                for (size_t off = 0; off + 4 <= size; ++off) {
+                    if (*(const uint32_t*)(begin + off) == farRangeBits) {
+                        return begin + off;
+                    }
+                }
+            }
+
+            return 0;
+        }
     }
 
     DisplayNamesFar::DisplayNamesFar()
@@ -32,7 +74,15 @@ namespace kanan {
             return;
         }
 
-        auto farRange = pleione + kFarVisionRangeRva;
+        auto farRange = findFarRangeConstant(pleione);
+
+        if (farRange == 0) {
+            log("[DisplayNamesFar] Could not find the 30000.0f constant in Pleione.dll");
+            m_hasFailingPatch = true;
+            return;
+        }
+
+        log("[DisplayNamesFar] 30000.0f constant at %p", (void*)farRange);
 
         // A range gate / fade clamp: the pattern starts at the instruction whose displacement is
         // the float operand (offset 4, instruction ends at hit + 8). The disp32 is rewritten to
