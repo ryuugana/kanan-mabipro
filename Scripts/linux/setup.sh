@@ -55,7 +55,7 @@ if [ ! -d "$winsdk_dir/crt/include" ] || [ ! -d "$winsdk_dir/sdk/include/um" ] \
     || [ ! -d "$winsdk_dir/crt/lib/x64" ] || [ ! -d "$winsdk_dir/sdk/lib/um/x64" ]; then
     echo "== Downloading Windows SDK (x64) into $winsdk_dir"
     mkdir -p "$winsdk_dir"
-    XWIN_ACCEPT_LICENSE=1 "$xwin" --accept-license --arch x64 \
+    XWIN_ACCEPT_LICENSE=1 "$xwin" --accept-license --arch x86_64 \
         --cache-dir "$cache_dir/xwin" splat --output "$winsdk_dir"
     rm -rf "$cache_dir/xwin"
 fi
