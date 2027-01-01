@@ -491,7 +491,7 @@
         "location": "Pleione.dll",
         "offset": 0,
         "pattern": "48 8D 55 ? C7 02 10 27 00 00 48 8B 0D ? ? ? ? FF 15 ? ? ? ? 3D AA 0C 00 00",
-        "patch": "48 8D 0D 26 2E 7B 00 EB 37"
+        "patch": "48 8D 0D 3E B5 7B 00 EB 37"
       },
       {
         "location": "Pleione.dll",
