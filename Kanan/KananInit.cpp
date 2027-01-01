@@ -23,6 +23,46 @@ namespace kanan {
     static size_t g_nearPoolUsed{ 0 };
     constexpr size_t kNearPoolSize = 0x10000;
 
+    // Reserves the pool next to Pleione.dll (within the 32-bit rel32 reach of the game modules).
+    // VirtualAlloc(NULL) is bottom-up, which only works while the game modules load low (Windows:
+    // Pleione at ~0x9000000); Wine/Proton loads them high (~0x100000000) and the pool then ended
+    // up at 0x24B0000 - out of reach, so the mods using it did nothing there.
+    static uint8_t* allocateNearPleione(size_t size) {
+        HMODULE pleione = GetModuleHandleW(L"Pleione.dll");
+
+        if (pleione == nullptr) {
+            return nullptr;
+        }
+
+        SYSTEM_INFO si{};
+        GetSystemInfo(&si);
+
+        const uintptr_t granularity = si.dwAllocationGranularity ? si.dwAllocationGranularity : 0x10000;
+        const uintptr_t reach = 0x7FFF0000;
+        const uintptr_t target = (uintptr_t)pleione;
+        const uintptr_t lowLimit = target > reach ? target - reach : 0x10000;
+        const uintptr_t highLimit = target + reach;
+        const uintptr_t base = target & ~(granularity - 1);
+
+        for (uintptr_t addr = base; addr >= lowLimit; addr -= granularity) {
+            if (auto mem = VirtualAlloc((LPVOID)addr, size, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE)) {
+                return (uint8_t*)mem;
+            }
+
+            if (addr < granularity) {
+                break;
+            }
+        }
+
+        for (uintptr_t addr = base + granularity; addr < highLimit; addr += granularity) {
+            if (auto mem = VirtualAlloc((LPVOID)addr, size, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE)) {
+                return (uint8_t*)mem;
+            }
+        }
+
+        return nullptr;
+    }
+
     void* allocateNearPermanent(size_t size) {
         if (g_nearPool == nullptr) {
             return nullptr;
@@ -269,9 +309,14 @@ DWORD WINAPI kananInit(LPVOID params) {
         FunctionHook::reserveBlockNear(pleione != nullptr ? (uintptr_t)pleione : (uintptr_t)0x10000);
     }
 
-    // Same for the mods' own near allocations (see allocateNearPermanent). VirtualAlloc(NULL)
-    // allocates bottom-up, i.e. at the lowest free address - next to the low-loaded game modules.
-    g_nearPool = (uint8_t*)VirtualAlloc(nullptr, kNearPoolSize, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+    // Same for the mods' own near allocations (see allocateNearPermanent): next to Pleione.dll,
+    // or bottom-up (VirtualAlloc(NULL), the lowest free address) if Pleione isn't loaded yet.
+    g_nearPool = allocateNearPleione(kNearPoolSize);
+
+    if (g_nearPool == nullptr) {
+        g_nearPool = (uint8_t*)VirtualAlloc(nullptr, kNearPoolSize, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+    }
+
     log("[Kanan] near pool %p (%u KB)", (void*)g_nearPool, (unsigned)(kNearPoolSize / 1024));
 
     wchar_t selfPath[MAX_PATH]{};
