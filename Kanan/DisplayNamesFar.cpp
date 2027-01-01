@@ -122,6 +122,8 @@ namespace kanan {
         addRangeGate("F3 0F 10 05 ? ? ? ? 0F 2E C7 0F 96 C2 08 C2 0F 85 ? ? ? ? 0F 57 C0 F3 0F 5A C7 F2 0F 10 0D ? ? ? ? F2 0F 5C C8 F2 0F 5E 0D ? ? ? ? 0F 57 C0 F2 0F 5A C1 F3 0F C2 3D ? ? ? ? 01 F3 0F 10 0D ? ? ? ? 0F 54 CF 0F 55 F8 0F 56 F9 44 8B 7E 18");
         //   item plate (FUN_180659f3a, CItemSticker::PreRender)  - 700.2: the old mod left this gate at 3000
         addRangeGate("F3 0F 10 05 ? ? ? ? 0F 2E C6 77 14 48 8B 05 ? ? ? ? 48 8B 48 38 E8");
+        //   prop plate (CPropSticker::PreRender, FUN_18024e144) - the ALT block (and the plates) sit inside this gate
+        addRangeGate("F3 0F 10 05 ? ? ? ? 0F 2E C6 0F 86 ? ? ? ? 48 8B 0D");
         //   player plate (FUN_1805b7244)                    - 700.2: the old mod left this gate at 3000
         addRangeGate("F3 0F 10 05 ? ? ? ? 0F 2E 86 54 01 00 00 0F 86 ? ? ? ? 48 8B 3D ? ? ? ? 48 8B 8E 30 01 00 00");
         //   name render, second path (FUN_1805b66f8, old FUN_63b627d8) - 700.2: left at 3000 by the old mod
@@ -148,8 +150,11 @@ namespace kanan {
         // Item name (CItemSticker::Render FUN_1806598f4)        jne at +0xD
         addPatch("Pleione.dll", "E8 ? ? ? ? 41 BD FF FF FF FF 84 C0 75 5D F3 0F 10 46 58 0F 57 C9 F3 0F 5A C8 F2 0F 10 15 ? ? ? ? F2 0F 5C D1", 0xD, { 0xEB });
 
-        // Item plate visibility (CItemSticker::PreRender FUN_180659f3a): JE -> JMP (old x86
-        // `74 ? A1 ? ? ? ? 8B 48 1C E8 ? ? ? ? 84`).
-        addPatch("Pleione.dll", "48 83 7E 68 00 74 7D 48 8B 0D ? ? ? ? B2 38 FF 15 ? ? ? ? 84 C0 74 6A 48 8B", 5, { 0xEB });
+        // NOTE: there used to be an "item plate visibility" JE -> JMP patch on `48 83 7E 68 00 74
+        // 7D ...` here. That je is not a range gate: it skips the ALT-key block of
+        // CItemSticker::PreRender (`mov dl, 0x38; call GetKeyState` = DIK_LMENU) and adds the item's
+        // CCatchBox (+0x68) to the ALT-name render list. Making it an unconditional jump turned
+        // every item name plate invisible while ALT was held. The real item range gate is the
+        // 3000.0f site already raised above (RVA 0x660080, `F3 0F 10 05 ... 0F 2E C6 77 14`).
     }
 }
