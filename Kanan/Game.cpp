@@ -270,6 +270,9 @@ namespace kanan {
             return {};
         }
 
-        return std::wstring((const wchar_t*)((const uint8_t*)account + 0x20));
+        auto text = (const wchar_t*)((const uint8_t*)account + 0x20);
+        auto length = wcsnlen(text, 64);
+
+        return std::wstring(text, length);
     }
 }

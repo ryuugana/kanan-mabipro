@@ -839,17 +839,18 @@ void ChatLog::deleteOldLogs(string path, string fileName, tm tstruct) {
 		FindClose(handle);
 	}
 
-	// The account's login name (CAccount + 0x10, wide), cleaned up for use as a folder name.
-	// Empty until the login form was submitted - the game fills it in at login.
+	// The account's login name (CAccount + 0x20 in the x64 layout, wide), cleaned up for use as a
+	// folder name. Empty until the login form was submitted - the game fills it in at login.
+	// This used to read the packed x86 CAccount struct's accountName (at +0x10), which on x64 is
+	// a pointer, so the folder name came out as garbage characters and the log never started.
 	std::string ChatLog::accountFolderName() {
 		auto game = g_kanan != nullptr ? g_kanan->getGame() : nullptr;
-		auto account = game != nullptr ? game->getAccount() : nullptr;
 
-		if (account == nullptr) {
+		if (game == nullptr) {
 			return {};
 		}
 
-		std::wstring name(account->accountName);
+		std::wstring name = game->getAccountName();
 
 		for (auto& c : name) {
 			if (c < 0x20 || wcschr(L"<>:\"/\\|?*", c) != nullptr) {
