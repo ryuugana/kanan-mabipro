@@ -87,6 +87,40 @@ namespace kanan {
         return false;
     }
 
+    // 701.1 on Wine/Proton: the game can create its SDL GPU device and claim the window before
+    // Kanan's SDL3 GPU hooks are installed, so the create/claim detours never run. Record the
+    // device / window from whichever hooked call still gets them (the game acquires its command
+    // buffers with SDL_AcquireGPUCommandBuffer and waits with SDL_WaitForGPUFences).
+    static void rememberDevice(SDL_GPUDevice* device) {
+        if (device == nullptr) {
+            return;
+        }
+
+        if (device != g_device) {
+            log("[SDL3GPUHook] device %p (seen by a later SDL3 GPU call)", (void*)device);
+            g_device = device;
+        }
+
+        if (g_window != nullptr) {
+            g_swapchainFormat = SDL_GetGPUSwapchainTextureFormat(g_device, g_window);
+        }
+    }
+
+    static void rememberWindow(SDL_Window* window) {
+        if (window == nullptr) {
+            return;
+        }
+
+        if (window != g_window) {
+            log("[SDL3GPUHook] window %p (seen by a later SDL3 GPU call)", (void*)window);
+            g_window = window;
+        }
+
+        if (g_device != nullptr) {
+            g_swapchainFormat = SDL_GetGPUSwapchainTextureFormat(g_device, g_window);
+        }
+    }
+
     static SDL_GPUDevice* SDLCALL detourCreateGPUDeviceWithProperties(SDL_PropertiesID props) {
         auto original = (CreateGPUDeviceWithPropertiesFn)g_createHook->getOriginal();
         auto device = original(props);
@@ -127,6 +161,10 @@ namespace kanan {
         SDL_GPUTexture** texture, Uint32* width, Uint32* height) {
         auto original = (WaitAndAcquireGPUSwapchainTextureFn)g_waitHook->getOriginal();
         auto ok = original(commandBuffer, window, texture, width, height);
+
+        if (ok) {
+            rememberWindow(window);
+        }
 
         if (ok && texture != nullptr && *texture != nullptr) {
             ++g_waitCount;
@@ -203,6 +241,7 @@ namespace kanan {
     static bool SDLCALL detourWaitForGPUFences(SDL_GPUDevice* device, bool waitAll, SDL_GPUFence* const* fences, Uint32 numFences) {
         auto original = (WaitForGPUFencesFn)g_waitFencesHook->getOriginal();
         auto ok = original(device, waitAll, fences, numFences);
+        rememberDevice(device);
         if (!ok) {
             static int dbgFails = 0;
             if (++dbgFails <= 10) log("[SDL3GPUHook] SDL_WaitForGPUFences FAILED: %s", SDL_GetError());
@@ -213,6 +252,9 @@ namespace kanan {
     static SDL_GPUCommandBuffer* SDLCALL detourAcquireGPUCommandBuffer(SDL_GPUDevice* device) {
         auto original = (AcquireGPUCommandBufferFn)g_acquireCmdHook->getOriginal();
         auto cmd = original(device);
+        if (cmd != nullptr) {
+            rememberDevice(device);
+        }
         if (cmd == nullptr) {
             static int dbgFails = 0;
             if (++dbgFails <= 10) log("[SDL3GPUHook] SDL_AcquireGPUCommandBuffer FAILED: %s", SDL_GetError());
@@ -311,11 +353,26 @@ namespace kanan {
     }
 
     void* SDL3GPUHook::getHWND() const {
-        if (g_window == nullptr) {
+        SDL_Window* window = g_window;
+
+        if (window == nullptr) {
+            // The claim hook may have missed the window (the device was made before Kanan's hooks
+            // were in, see rememberWindow). SDL knows its windows; the game's is the one there is.
+            int count = 0;
+            SDL_Window** windows = SDL_GetWindows(&count);
+
+            if (windows != nullptr && count > 0) {
+                window = windows[0];
+            }
+
+            SDL_free(windows);
+        }
+
+        if (window == nullptr) {
             return nullptr;
         }
 
-        auto props = SDL_GetWindowProperties(g_window);
+        auto props = SDL_GetWindowProperties(window);
 
         return SDL_GetPointerProperty(props, SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr);
     }
