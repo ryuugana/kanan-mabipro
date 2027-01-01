@@ -54,6 +54,13 @@ namespace kanan {
 	static LineAssignFn g_originalLineAssign{ nullptr };
 	static void** g_lineAssignSlot{ nullptr };
 	static uintptr_t g_lineAssignReturn{ 0 };
+	// General chat (no channel tag) doesn't append the name to a built prefix - it assigns it,
+	// through another operator=(const CString&) slot at another call in the same helper
+	// (701.1 Pleione 0x180459868). The hook above only sees the tagged branch's append call, so
+	// general chat lines never got the time until this one was hooked too.
+	static LineAssignFn g_originalLineAssignGeneral{ nullptr };
+	static void** g_lineAssignSlotGeneral{ nullptr };
+	static uintptr_t g_lineAssignReturnGeneral{ 0 };
 
 	// The line being added: its name as it came and its text, and that name with the time in
 	// front, for the chat log window and the chat's history (see hookedLogLine).
@@ -61,8 +68,39 @@ namespace kanan {
 	static std::wstring g_liveNameText{};
 	static std::wstring g_liveTimedName{};
 
+	// NB: each slot is shared by every CString call in the game (it is an import slot), so each
+	// hook must fall back to its own slot's original. A single hook that fell back to the wrong
+	// original turned every CString assignment in the client into an append (garbled, repeated
+	// text everywhere - login fields, button labels).
 	static void* __fastcall hookedLineAssign(void* str, const void* rhs) {
 		if ((uintptr_t)_ReturnAddress() == g_lineAssignReturn && g_chatLog != nullptr &&
+			g_stringAssign != nullptr && g_stringContent != nullptr) {
+			g_liveName = nullptr;
+
+			auto prefix = g_chatLog->timePrefix();
+			auto text = rhs != nullptr ? g_stringContent(rhs) : nullptr;
+
+			if (!prefix.empty() && text != nullptr) {
+				// The tagged path has already built the channel prefix (e.g. "[GLOBAL] ") in str and
+				// the original call appends the name to it. Keep what was built, add the time.
+				std::wstring timed = prefix + std::wstring{ g_stringContent(str) } + text;
+
+				g_stringAssign(str, timed.c_str());
+
+				g_liveName = rhs;
+				g_liveNameText = text;
+				g_liveTimedName = timed;
+				return str;
+			}
+		}
+
+		return g_originalLineAssign != nullptr ? g_originalLineAssign(str, rhs) : str;
+	}
+
+	// General chat (no channel tag): the helper just assigns the name there, through the game's
+	// operator=(const CString&) slot. Same job for the time, plain name only.
+	static void* __fastcall hookedLineAssignGeneral(void* str, const void* rhs) {
+		if ((uintptr_t)_ReturnAddress() == g_lineAssignReturnGeneral && g_chatLog != nullptr &&
 			g_stringAssign != nullptr && g_stringContent != nullptr) {
 			g_liveName = nullptr;
 
@@ -81,7 +119,7 @@ namespace kanan {
 			}
 		}
 
-		return g_originalLineAssign != nullptr ? g_originalLineAssign(str, rhs) : str;
+		return g_originalLineAssignGeneral != nullptr ? g_originalLineAssignGeneral(str, rhs) : str;
 	}
 
 	// After it builds the line for the chat at the bottom of the screen, the add-line function gives
@@ -342,6 +380,31 @@ namespace kanan {
 				log("[ChatLog] Hooked the chat window's line text at %p (assign slot %p)", (void*)callSite, (void*)slot);
 				m_linePatch.address = callSite;
 				g_lineTextPatched = true;
+
+				// General chat: `lea rcx,[rbp+0x50]; mov rdx,rbx; call qword ptr [operator=(const CString&)]`
+				// then jmp to the same colour lookup - the same shape in the branch above, for the
+				// plain (untagged) name, through its own slot.
+				auto generalLineText = scan("Pleione.dll", "48 8D 4D 50 48 89 DA FF 15 ? ? ? ? E9 ? ? ? ?");
+
+				if (generalLineText) {
+					const auto generalDisp = *(int32_t*)(*generalLineText + 9);
+					auto generalSlot = reinterpret_cast<void**>(*generalLineText + 13 + generalDisp);
+					DWORD generalProtect{};
+
+					if (VirtualProtect(generalSlot, sizeof(void*), PAGE_EXECUTE_READWRITE, &generalProtect)) {
+						g_originalLineAssignGeneral = reinterpret_cast<LineAssignFn>(*generalSlot);
+						g_lineAssignReturnGeneral = *generalLineText + 13;
+						g_lineAssignSlotGeneral = generalSlot;
+						*generalSlot = reinterpret_cast<void*>(&hookedLineAssignGeneral);
+						VirtualProtect(generalSlot, sizeof(void*), generalProtect, &generalProtect);
+
+						log("[ChatLog] Hooked the general chat line text at %p (assign slot %p)", (void*)(*generalLineText + 7), (void*)generalSlot);
+					}
+				}
+				else {
+					log("[ChatLog] Couldn't find the general chat line text code; general chat won't get the time");
+				}
+
 				hookLogWindow();
 			}
 			else {
@@ -390,6 +453,15 @@ namespace kanan {
 			}
 			g_lineAssignSlot = nullptr;
 			g_originalLineAssign = nullptr;
+		}
+		if (g_lineAssignSlotGeneral != nullptr && g_originalLineAssignGeneral != nullptr) {
+			DWORD oldProtect{};
+			if (VirtualProtect(g_lineAssignSlotGeneral, sizeof(void*), PAGE_EXECUTE_READWRITE, &oldProtect)) {
+				*g_lineAssignSlotGeneral = reinterpret_cast<void*>(g_originalLineAssignGeneral);
+				VirtualProtect(g_lineAssignSlotGeneral, sizeof(void*), oldProtect, &oldProtect);
+			}
+			g_lineAssignSlotGeneral = nullptr;
+			g_originalLineAssignGeneral = nullptr;
 		}
 		m_linePatch.address = 0;
 		g_lineTextPatched = false;
