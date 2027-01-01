@@ -69,12 +69,10 @@ namespace kanan {
     constexpr auto durabilityTextPattern =
         "55 56 57 48 83 EC 70 48 8D 6C 24 70 48 C7 45 F8 FE FF FF FF 48 89 D6 48 89 4D E0";
 
-    // The item type gate in front of the description builder (FUN_180170802), 700.2:
-    //   mov rcx, rsi / call [GetType] / cmp eax, 0x1B / ja -> other / mov ecx, 0x3878 /
-    //   bt ecx, eax / jae -> IsScroll... path
-    // Old x86: cmp eax,3 / jl ; ... ; cmp eax,1Bh / jne. Patched only for Show Item Color.
-    constexpr auto typeGatePattern =
-        "48 89 F1 FF 15 ? ? ? ? 83 F8 1B 0F 87 ? ? ? ? B9 78 38 00 00 0F A3 C1 0F 83";
+    // The "durability line only" type check at the end of FUN_180170802's type gate, 700.2:
+    //   cmp eax, 0x1B / jne other / lea rcx,[rbp-0x18] / mov rdx,rsi / call <durability line>
+    // (0x180170F82). Old x86: cmp eax,1Bh / jne, nopped by the mod for Show Item Color.
+    constexpr auto otherTypeGatePattern = "83 F8 1B 75 ? 48 8D 4D ? 48 89 F2 E8";
 
     static bool isProductionProp(void* item) {
         if (g_isProductionProp == nullptr || g_houseDynamicObjMgrBlock == nullptr || g_getDBClassId == nullptr) {
@@ -253,30 +251,31 @@ namespace kanan {
 
         m_isAvailable = true;
 
-        // 2. The item type check in front of the description (FUN_180170802): with the mask widened
-        //    to every type and the "other types" branch nopped, every item takes the description
-        //    path that includes the durability line, so its colour codes show too.
-        if (auto types = scan("Pleione.dll", typeGatePattern)) {
-            const auto ja = *types + 0x0C;     // 0F 87 rel32 (ja 0x180170fb0)
-            const auto mask = *types + 0x13;   // imm32 0x3878 of `mov ecx, 0x3878`
+        // 2. The item type gate in FUN_180170802 (the stat block in front of the description):
+        //      cmp eax,0x1B / ja other / mov ecx,0x3878 / bt ecx,eax ...   (armour-like types)
+        //      mov ecx,0x780 / bt ecx,eax ...                            (weapon types)
+        //      cmp eax,0x1B / jne other / <durability line>              (durability only)
+        //    Vanilla gives the durability-only line to type 0x1B alone; the old x86 mod made the
+        //    other types take the durability line too (it nopped `cmp eax,1Bh / jne` and made
+        //    `type < 3` jump to the line). Same here: nop that jne so the types that are neither a
+        //    weapon nor armour take the durability-only path. Do NOT widen the 0x3878 armour mask:
+        //    that sends weapons down the armour branch, hiding their attack stats (and the ego
+        //    <color=5> block) and showing Defense Rate/Protection instead.
+        if (auto gate = scan("Pleione.dll", otherTypeGatePattern)) {
+            const auto jne = *gate + 3;      // 75 rel8 (jne other)
 
-            if (*(uint8_t*)ja == 0x0F && *(uint8_t*)(ja + 1) == 0x87 && *(uint8_t*)(mask - 1) == 0xB9) {
-                Patch skipOtherTypes{};
-                skipOtherTypes.address = ja;
-                skipOtherTypes.bytes = { 0x90, 0x90, 0x90, 0x90, 0x90, 0x90 };
-                m_colorPatches.emplace_back(skipOtherTypes);
-
-                Patch widenMask{};
-                widenMask.address = mask;
-                widenMask.bytes = { 0xFF, 0xFF, 0xFF, 0xFF };
-                m_colorPatches.emplace_back(widenMask);
+            if (*(uint8_t*)jne == 0x75) {
+                Patch durabilityOnly{};
+                durabilityOnly.address = jne;
+                durabilityOnly.bytes = { 0x90, 0x90 };
+                m_colorPatches.emplace_back(durabilityOnly);
             }
             else {
-                log("[ShowTrueDurability] Item type check is not laid out as expected at %p; color codes will only show on items with durability.", (void*)*types);
+                log("[ShowTrueDurability] Durability type check is not laid out as expected at %p; color codes will only show on items with durability.", (void*)*gate);
             }
         }
         else {
-            log("[ShowTrueDurability] Failed to find the item type check; color codes will only show on items with durability.");
+            log("[ShowTrueDurability] Failed to find the durability type check; color codes will only show on items with durability.");
         }
 
         log("[ShowTrueDurability] Found the durability text at %p", (void*)*hook);
