@@ -19,6 +19,10 @@ namespace kanan {
         MH_ApplyQueued();
     }
 
+    void FunctionHook::reserveBlockNear(uintptr_t hint) {
+        MH_ReserveBlock((LPVOID)hint);
+    }
+
     FunctionHook::FunctionHook(uintptr_t target, uintptr_t destination)
         : m_target{ 0 },
         m_destination{ 0 },

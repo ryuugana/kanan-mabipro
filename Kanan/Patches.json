@@ -19,8 +19,8 @@
     "patches": [
       {
         "location": "Renderer2.dll",
-        "offset": 12,
-        "pattern": "56 48 83 EC 20 80 B9 C0 00 00 00 01 75 ?",
+        "offset": 14,
+        "pattern": "56 57 53 48 83 EC 20 80 B9 C0 00 00 00 01 75 ?",
         "patch": "EB"
       }
     ]
@@ -145,8 +145,8 @@
       },
       {
         "location": "Pleione.dll",
-        "offset": 16,
-        "pattern": "B8 C8 00 00 00 03 41 38 39 D0 0F 92 C0 44 08 C0 74 ? 89 D7 48 8B 46 10",
+        "offset": 30,
+        "pattern": "8B 41 38 85 C0 74 ? 05 C8 00 00 00 0F 94 C1 29 F8 3D E1 93 04 00 0F 93 C0 44 08 C1 08 C1 74 ? 48 8B 46 10",
         "patch": "90 90"
       },
       {
@@ -396,7 +396,7 @@
       {
         "location": "Renderer2.dll",
         "offset": 0,
-        "pattern": "55 41 57 41 56 56 57 53 48 83 EC 48 48 8D 6C 24 40 0F 29 75 F0 48 C7 45 E8 FE FF FF FF 4C 89 C6 41 FF 40 04 48 89 D7 48 89 CB",
+        "pattern": "55 41 57 41 56 41 54 56 57 53 48 83 EC 40 48 8D 6C 24 40 0F 29 75 F0 48 C7 45 E8 FE FF FF FF 4C 89 C6 41 FF 40 04 48 89 D7 48 89 CB",
         "patch": "C3"
       },
       {
@@ -408,7 +408,7 @@
       {
         "location": "Renderer2.dll",
         "offset": 11,
-        "pattern": "48 89 C1 E8 ? ? ? ? 0F 2E C6 76 ? 4C 89 F1 E8 ? ? ? ? 48 89 C1 E8 ? ? ? ? 48 89 C1 48 89 DA 4C 8B 45 ? E8 ? ? ? ? 49 83 C7 68",
+        "pattern": "48 89 C1 E8 ? ? ? ? 0F 2E C6 76 ? 4C 89 E1 E8 ? ? ? ? 48 89 C1 E8 ? ? ? ? 48 89 C1 48 89 DA 4C 8B 45 ? E8 ? ? ? ? EB ?",
         "patch": "EB"
       },
       {
@@ -445,20 +445,20 @@
     "patches": [
       {
         "location": "Renderer2.dll",
-        "offset": 4,
-        "pattern": "40 84 ED BA 00 08 00 00 B8 02 00 00 00 0F 45 D0",
+        "offset": 5,
+        "pattern": "40 84 F6 41 BF 00 08 00 00 B8 02 00 00 00 44 0F 45 F8",
         "patch": "01 F0 FF FF B8 F2 0F 00 00"
       },
       {
         "location": "Renderer2.dll",
-        "offset": 24,
-        "pattern": "83 78 10 01 74 ? 48 89 F9 BA 01 00 00 00 FF 15 ? ? ? ? 48 89 C1 BA 02 00 00 00 41 B8 01 00 00 00 45 31 C9 E8 ? ? ? ? 48 8B 4E 10 48 8D 55 B8",
+        "offset": 33,
+        "pattern": "48 8D 7D F8 48 89 F9 BA 04 00 00 00 41 B8 01 00 00 00 41 B9 04 00 00 00 E8 ? ? ? ? 48 89 F9 BA 02 00 00 00 41 B8 01 00 00 00 45 31 C9 E8 ? ? ? ? 48 8D 55 B0",
         "patch": "05"
       },
       {
         "location": "Renderer2.dll",
-        "offset": 24,
-        "pattern": "83 78 10 01 74 ? 48 89 F9 BA 01 00 00 00 FF 15 ? ? ? ? 48 89 C1 BA 02 00 00 00 41 B8 01 00 00 00 45 31 C9 E8 ? ? ? ? C7 85 B4 00 00 00 01 00 00 00",
+        "offset": 33,
+        "pattern": "48 8D 7D 38 48 89 F9 BA 04 00 00 00 41 B8 01 00 00 00 41 B9 04 00 00 00 E8 ? ? ? ? 48 89 F9 BA 02 00 00 00 41 B8 01 00 00 00 45 31 C9 E8 ? ? ? ? E9 ? ? ? ?",
         "patch": "05"
       }
     ]
@@ -540,13 +540,19 @@
       {
         "location": "Renderer2.dll",
         "offset": 0,
-        "pattern": "85 45 10 41 0F 95",
+        "pattern": "85 43 10 41 0F 95 C1",
         "patch": "84"
       },
       {
         "location": "Renderer2.dll",
-        "offset": 13,
-        "pattern": "48 89 C1 E8 ? ? ? ? 48 89 C1 89 FA 45 31 C0 E8 ? ? ? ?",
+        "offset": 1,
+        "pattern": "41 85 45 10 0F 95 C3",
+        "patch": "84"
+      },
+      {
+        "location": "Renderer2.dll",
+        "offset": 16,
+        "pattern": "48 89 C1 E8 ? ? ? ? 48 89 C3 48 89 C1 89 FA 45 31 C0 E8 ? ? ? ?",
         "patch": "41 B0 01"
       },
       {
@@ -577,8 +583,14 @@
     "patches": [
       {
         "location": "Renderer2.dll",
-        "offset": 0,
-        "pattern": "74 ? 80 7C 24 4C",
+        "offset": 8,
+        "pattern": "4C 39 6C 24 50 45 89 D4 74 ? 40 84 ED 74 ? 48 89 F9 4C 8B 6C 24 50",
+        "patch": "EB"
+      },
+      {
+        "location": "Renderer2.dll",
+        "offset": 8,
+        "pattern": "48 8B 45 E0 48 39 45 E8 74 ? 48 8B 45 00 22 45 F4 A8 01 74 ?",
         "patch": "EB"
       },
       {
@@ -731,7 +743,7 @@
     "patches": [
       {
         "location": "Renderer2.dll",
-        "pattern": "FF 90 D0 00 00 00 48 89 F1 E8 ? ? ? ? 48 8B 4E 48 E8 ? ? ? ? 48 89 C1 E8 ? ? ? ? 48 8B 10 48 89 C1 FF 52 08 84 C0",
+        "pattern": "FF 90 D0 00 00 00 48 89 F9 E8 ? ? ? ? 48 8B 4F 48 E8 ? ? ? ? 48 89 C1 E8 ? ? ? ? 48 8B 10 48 89 C1 FF 52 08 84 C0",
         "offset": 9,
         "patch": "90 90 90 90 90"
       }
@@ -895,19 +907,19 @@
         "location": "Pleione.dll",
         "pattern": "4C 89 E9 E8 ? ? ? ? E9 ? ? ? ? FF 15 ? ? ? ? 48 89 C1 BA AD 00 00 00",
         "offset": 4,
-        "patch": "03 14 1A 00"
+        "patch": "CF 32 1A 00"
       },
       {
         "location": "Pleione.dll",
         "pattern": "48 89 F1 E8 ? ? ? ? E9 ? ? ? ? 48 8B 8E E0 01 00 00 8B 49 0C 48 39 C8 0F 85 ? ? ? ? 48 8B 47 08 48 83 F8 0D 75 1D",
         "offset": 4,
-        "patch": "3D 9C C8 FF"
+        "patch": "95 64 C8 FF"
       },
       {
         "location": "Pleione.dll",
         "pattern": "48 89 F1 E8 ? ? ? ? EB ? 48 89 54 24 10 55 41 57 41 56 41 55 41 54 56 57 53 48 83 EC 78 48 8D AA 80 00 00 00",
         "offset": 4,
-        "patch": "6A 0A C8 FF"
+        "patch": "C2 D2 C7 FF"
       }
     ]
   },

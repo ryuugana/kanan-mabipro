@@ -253,7 +253,7 @@ namespace kanan {
         // Both are loaded: from here on a miss is the game's code having moved.
         m_isSettled = true;
 
-        g_progress = (ProgressFn)GetProcAddress(standard, "?GetProgress@ISkillMgr@core@@QBE?AW4ESkillProgress@2@G@Z");
+        g_progress = (ProgressFn)GetProcAddress(standard, "?GetProgress@ISkillMgr@core@@QEBA?AW4ESkillProgress@2@G@Z");
 
         g_iceSpearExplosion = (uintptr_t)GetProcAddress(skillDll,
             "?GetExplosionRadius@CSkillIceSpear@core@@AEBAMAEAUSSkillContext@2@@Z");

@@ -180,6 +180,9 @@ extern "C" {
     // Translates the MH_STATUS to its name as a string.
     const char * WINAPI MH_StatusToString(MH_STATUS status);
 
+    // Kanan: reserve a trampoline block near pOrigin without hooking anything (see buffer.c).
+    VOID WINAPI MH_ReserveBlock(LPVOID pOrigin);
+
 #ifdef __cplusplus
 }
 #endif

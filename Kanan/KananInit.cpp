@@ -3,6 +3,7 @@
 #include <String.hpp>
 
 #include "Log.hpp"
+#include "FunctionHook.hpp"
 #include "Kanan.hpp"
 #include "DisplayScaling.hpp"
 #include "CrashDiagnostics.hpp"
@@ -12,6 +13,32 @@ using namespace std;
 using namespace kanan;
 
 HINSTANCE mHinstDLL = 0;
+
+namespace kanan {
+    // 701.1: by the time the mods are set up the low 2 GB (where the game modules now load) is
+    // almost fully reserved by the game's renderer, so a mod that needs data within the 32-bit
+    // rel32 reach of game code can no longer find a free page there. This pool is reserved at the
+    // very start of kananInit (while the space is still free) and handed out to those mods.
+    static uint8_t* g_nearPool{ nullptr };
+    static size_t g_nearPoolUsed{ 0 };
+    constexpr size_t kNearPoolSize = 0x10000;
+
+    void* allocateNearPermanent(size_t size) {
+        if (g_nearPool == nullptr) {
+            return nullptr;
+        }
+
+        size = (size + 15) & ~(size_t)15;
+
+        if (g_nearPoolUsed + size > kNearPoolSize) {
+            return nullptr;
+        }
+
+        void* p = g_nearPool + g_nearPoolUsed;
+        g_nearPoolUsed += size;
+        return p;
+    }
+}
 
 // Kanan's files (config, log, patches) are in the game's folder.
 static string gameFolder() {
@@ -233,6 +260,19 @@ DWORD WINAPI kananInit(LPVOID params) {
     startLog(path + "/kananLog.txt");
 
     log("Welcome to Kanan for Mabinogi.");
+
+    // 701.1 loads the game modules at low addresses and its renderer then reserves nearly all of
+    // the low 2 GB, leaving MinHook no room for trampolines near them (most hooks then fail to
+    // install). Reserve one 64 KB trampoline block now, while the space is still free.
+    {
+        HMODULE pleione = GetModuleHandleW(L"Pleione.dll");
+        FunctionHook::reserveBlockNear(pleione != nullptr ? (uintptr_t)pleione : (uintptr_t)0x10000);
+    }
+
+    // Same for the mods' own near allocations (see allocateNearPermanent). VirtualAlloc(NULL)
+    // allocates bottom-up, i.e. at the lowest free address - next to the low-loaded game modules.
+    g_nearPool = (uint8_t*)VirtualAlloc(nullptr, kNearPoolSize, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+    log("[Kanan] near pool %p (%u KB)", (void*)g_nearPool, (unsigned)(kNearPoolSize / 1024));
 
     wchar_t selfPath[MAX_PATH]{};
     if (GetModuleFileNameW(mHinstDLL, selfPath, MAX_PATH) != 0) {

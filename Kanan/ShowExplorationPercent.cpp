@@ -13,6 +13,12 @@
 #include "ShowExplorationPercent.hpp"
 
 namespace kanan {
+    // Reserved at startup next to the low-loaded game modules (see KananInit.cpp).
+    void* allocateNearPermanent(size_t size);
+}
+
+
+namespace kanan {
     //
     // Character window, exploration level line (Pleione.dll, 700.2 x64), inside FUN_180425b4a:
     //
@@ -72,11 +78,16 @@ namespace kanan {
     // Allocates a page within +-2 GB of TARGET, so a RIP-relative reference from TARGET's module
     // can reach it.
     static void* allocateNear(uintptr_t target, size_t size, DWORD protection) {
+        // 701.1: the low address space is full by now - use the pool reserved at startup.
+        if (auto mem = kanan::allocateNearPermanent(size)) {
+            return mem;
+        }
+
         SYSTEM_INFO si{};
         GetSystemInfo(&si);
 
         const uintptr_t granularity = si.dwAllocationGranularity ? si.dwAllocationGranularity : 0x10000;
-        const uintptr_t reach = 0x70000000;
+        const uintptr_t reach = 0x7FFF0000;
         const uintptr_t lowLimit = target > reach ? target - reach : 0x10000;
         const uintptr_t highLimit = target + reach;
         const uintptr_t base = target & ~(granularity - 1);
