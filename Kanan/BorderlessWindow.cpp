@@ -58,38 +58,18 @@ namespace kanan {
             return;
         }
 
-        auto wnd = g_kanan->getWindow();
+        // onFrame runs on the render thread, which is not the thread that owns the window (701.1:
+        // SDL's window). A SetWindowLong / SetWindowPos / MoveWindow from here sends messages to
+        // the owning thread and waits for its message loop to answer - which never happens while
+        // the game is rendering, so the client froze the moment the settings were applied. Post a
+        // message instead; onMessage runs on the window's thread and does the work there.
+        if (m_changeStyle || m_changePos) {
+            auto wnd = g_kanan->getWindow();
 
-        // Set the style.
-        if (m_changeStyle) {
-            log("[BorderlessWindow] Trying to set style: %ld", m_style);
-
-            const auto isStyleSet = SetWindowLong(wnd, GWL_STYLE, m_style) == m_style;
-            const auto isStylePosSet = SetWindowPos(wnd, HWND_TOP, m_x, m_y, m_w, m_h, SWP_FRAMECHANGED) != FALSE;
-
-            if (!isStyleSet || !isStylePosSet) {
-                return;
+            if (wnd != nullptr) {
+                PostMessage(wnd, kApplyWindowMessage, 0, 0);
             }
 
-            log("[BorderlessWindow] Style set!");
-
-            m_changeStyle = false;
-            return;
-        }
-
-        // Move the window.
-        if (m_changePos) { 
-            log("[BorderlessWindow] Trying to move to x:%d y:%d w:%d h:%d", m_x, m_y, m_w, m_h);
-
-            const auto wasWindowMoved = MoveWindow(wnd, m_x, m_y, m_w, m_h, TRUE) != FALSE;
-
-            if (!wasWindowMoved) {
-                return;
-            }
-
-            log("[BorderlessWindow] Window moved!");
-
-            m_changePos = false;
             return;
         }
 
@@ -149,6 +129,43 @@ namespace kanan {
     }
 
     bool BorderlessWindow::onMessage(HWND wnd, UINT message, WPARAM wParam, LPARAM lParam) {
+        // The window's style and position changes, on the thread that owns the window (posted
+        // there by onFrame, see the comment there).
+        if (message == kApplyWindowMessage) {
+            if (m_changeStyle) {
+                log("[BorderlessWindow] Trying to set style: %ld", m_style);
+
+                const auto isStyleSet = SetWindowLong(wnd, GWL_STYLE, m_style) == m_style;
+                const auto isStylePosSet = SetWindowPos(wnd, HWND_TOP, m_x, m_y, m_w, m_h, SWP_FRAMECHANGED) != FALSE;
+
+                if (!isStyleSet || !isStylePosSet) {
+                    return true;
+                }
+
+                log("[BorderlessWindow] Style set!");
+
+                m_changeStyle = false;
+                return true;
+            }
+
+            if (m_changePos) {
+                log("[BorderlessWindow] Trying to move to x:%d y:%d w:%d h:%d", m_x, m_y, m_w, m_h);
+
+                const auto wasWindowMoved = MoveWindow(wnd, m_x, m_y, m_w, m_h, TRUE) != FALSE;
+
+                if (!wasWindowMoved) {
+                    return true;
+                }
+
+                log("[BorderlessWindow] Window moved!");
+
+                m_changePos = false;
+                return true;
+            }
+
+            return true;
+        }
+
         if (m_styleChoice == 0) {
             return true;
         }

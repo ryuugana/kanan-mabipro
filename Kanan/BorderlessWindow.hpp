@@ -30,6 +30,10 @@ namespace kanan {
         }
 
     private:
+        // Posted from onFrame (render thread) to the thread that owns the window, so the window's
+        // style and position are changed there (see onFrame).
+        static constexpr UINT kApplyWindowMessage = WM_APP + 0x4B;
+
         LONG m_defaultStyle;
         LONG m_style;
         int m_x, m_y, m_w, m_h;
