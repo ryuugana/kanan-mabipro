@@ -23,6 +23,7 @@
 #include "GoldFormat.hpp"
 #include "Log.hpp"
 #include "Kanan.hpp"
+#include "GroundDrawing.hpp"
 
 #include "MenuLocalization.hpp"
 #include "MabiMessageHook.hpp"
@@ -735,6 +736,12 @@ namespace kanan {
 #endif
         ImGui_ImplWin32_NewFrame();
         ImGui::NewFrame();
+
+#ifdef _WIN64
+        // 701.1: the ground shapes (range indicators) collected while the game drew its scene are
+        // painted onto ImGui's background draw list for this frame.
+        ground::drawToImGui();
+#endif
 
         auto& io = ImGui::GetIO();
 

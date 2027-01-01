@@ -3,6 +3,8 @@
 #include <cstring>
 #include <memory>
 
+#include <imgui.h>
+
 #include <Scan.hpp>
 
 #include <FunctionHook.hpp>
@@ -160,6 +162,8 @@ namespace ground {
 
     // The triangles of the disc being drawn (reused; given back when nothing draws).
     static std::vector<Vertex> g_triangles{};
+    // 701.1: this frame's screen-space triangles, painted with ImGui (see drawToImGui).
+    static std::vector<Vertex> g_imguiTriangles{};
 
     // The drawers, the hook on the game's ground drawing, and the frame counts.
     static std::vector<Drawer*> g_drawers{};
@@ -977,6 +981,27 @@ namespace ground {
     }
 
     bool Painter::begin() {
+#ifdef _WIN64
+        // 701.1 renders through SDL3's GPU API: the game has no D3D9 device any more (the one
+        // D3D9Hook holds is the dummy Kanan made to read the vtable), so DrawPrimitiveUP goes to
+        // a window nobody shows. Collect the screen-space triangles instead and paint them with
+        // ImGui's background draw list in Kanan::onFrame (drawToImGui). That has no depth
+        // buffer: the shapes are drawn over the 3D view, not cut by characters in front of them.
+        m_isImGui = true;
+        m_device = nullptr;
+        m_viewport = D3DVIEWPORT9{ 0, 0, (DWORD)ImGui::GetIO().DisplaySize.x, (DWORD)ImGui::GetIO().DisplaySize.y };
+
+        if (m_viewport.Width == 0 || m_viewport.Height == 0 || !viewProjection(m_matrix)) {
+            m_isImGui = false;
+            return false;
+        }
+
+        m_depthA = 0.0f;
+        m_depthB = 0.0f;
+        m_hasStencil = false;
+
+        return true;
+#else
         auto d3d9 = g_kanan->getD3D9Hook();
         auto device = d3d9 != nullptr ? d3d9->getDevice() : nullptr;
 
@@ -1075,11 +1100,12 @@ namespace ground {
         }
 
         return true;
+#endif
     }
 
     template <typename AddQuads>
     void Painter::drawShape(float dx, float dz, Depth depth, AddQuads&& addQuads) {
-        if (m_device == nullptr) {
+        if (m_device == nullptr && !m_isImGui) {
             return;
         }
 
@@ -1205,6 +1231,11 @@ namespace ground {
             return;
         }
 
+        if (m_isImGui) {
+            g_imguiTriangles.insert(g_imguiTriangles.end(), triangles.begin(), triangles.end());
+            return;
+        }
+
         // Checked against what's already drawn (its depth pulled toward the camera, above), so
         // characters and objects in front of it cover it; or, over everything, not checked. Each pixel
         // is coloured only by the first triangle that reaches it: the stencil bit is set where the
@@ -1277,6 +1308,8 @@ namespace ground {
     }
 
     void Painter::end() {
+        m_isImGui = false;
+
         if (m_saved != nullptr) {
             m_saved->Apply();
             m_saved->Release();
@@ -1366,6 +1399,29 @@ namespace ground {
 
     void onFrame() {
         ++g_frame;
+    }
+
+    void drawToImGui() {
+        if (g_imguiTriangles.empty()) {
+            return;
+        }
+
+        auto list = ImGui::GetBackgroundDrawList();
+
+        for (size_t i = 0; i + 2 < g_imguiTriangles.size(); i += 3) {
+            const auto& a = g_imguiTriangles[i];
+            const auto& b = g_imguiTriangles[i + 1];
+            const auto& c = g_imguiTriangles[i + 2];
+
+            // D3DCOLOR is 0xAARRGGBB, IM_COL32 takes R, G, B, A.
+            auto color = [](DWORD d3d) {
+                return IM_COL32((int)((d3d >> 16) & 0xFF), (int)((d3d >> 8) & 0xFF), (int)(d3d & 0xFF), (int)((d3d >> 24) & 0xFF));
+            };
+
+            list->AddTriangleFilled(ImVec2(a.x, a.y), ImVec2(b.x, b.y), ImVec2(c.x, c.y), color(a.color));
+        }
+
+        g_imguiTriangles.clear();
     }
 
     DWORD color(const float (&rgba)[4], float alphaScale) {
