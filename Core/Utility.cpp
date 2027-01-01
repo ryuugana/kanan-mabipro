@@ -19,7 +19,14 @@ namespace kanan {
         if (isKeyDown(key) && !keys[key]) {
             keys[key] = true;
 
-            return GetActiveWindow() == GetForegroundWindow();
+            // GetActiveWindow() only knows this thread's windows; on 701.1 this runs on the SDL3
+            // render thread, which owns none (it returned NULL and the check was always false, so
+            // the hotkey pickers saw no key presses). Check that the foreground window belongs to
+            // this process instead.
+            DWORD pid = 0;
+            GetWindowThreadProcessId(GetForegroundWindow(), &pid);
+
+            return pid == GetCurrentProcessId();
         }
 
         if (!isKeyDown(key)) {
