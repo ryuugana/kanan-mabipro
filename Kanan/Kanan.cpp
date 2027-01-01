@@ -549,7 +549,11 @@ namespace kanan {
         m_wnd = (HWND)(m_sdl3Hook != nullptr ? m_sdl3Hook->getHWND() : nullptr);
 
         if (m_wnd == nullptr) {
+            // On Wine/Proton the game made its SDL GPU device before Kanan's SDL3 hooks were in,
+            // so the window is not known on the first frame. Try again on the next one - the
+            // SDL3 GPU hooks now record the window/device as soon as any of them sees them.
             log("[Kanan] The game window is not known yet.");
+            return;
         }
 #else
         // Grab the HWND from the device's creation parameters.
