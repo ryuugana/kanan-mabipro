@@ -891,26 +891,30 @@ namespace kanan {
             return wasKeyPressed(key);
         }
 
-        auto pressed = m_dedicatedKeyPressed[key];
+        // One physical press can be seen by both sources: the DInput press DInputHook's
+        // GetDeviceData detour delivers (m_dedicatedKeyPressed) and the async key state used as
+        // the fallback below (the game polls DirectInput with GetDeviceState, so the DInput flag
+        // is often not set). Treat them as a single edge - taking both toggled the UI twice per
+        // press (it flickered open and closed again).
+        static bool s_down[256]{};
+
+        const bool dedicated = m_dedicatedKeyPressed[key];
         m_dedicatedKeyPressed[key] = false;
 
-        if (pressed) {
-            return true;
-        }
-
-        // 701.1: the game reads its DirectInput keyboard by polling (GetDeviceState) rather than
-        // through the buffered GetDeviceData DInputHook sees, so the dedicated key flags stay
-        // empty. Fall back to the async key state while the game window is in front.
-        static bool s_down[256]{};
         const bool isDown = (GetAsyncKeyState(key) & 0x8000) != 0;
 
-        if (isDown && !s_down[key] && GetForegroundWindow() == m_wnd) {
-            s_down[key] = true;
-            return true;
+        if (!isDown && !dedicated) {
+            s_down[key] = false;
+            return false;
         }
 
-        if (!isDown) {
-            s_down[key] = false;
+        if (s_down[key]) {
+            return false; // this press was already reported
+        }
+
+        if (GetForegroundWindow() == m_wnd) {
+            s_down[key] = true;
+            return true;
         }
 
         return false;
