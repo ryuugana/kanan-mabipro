@@ -334,12 +334,12 @@ namespace kanan {
 
         // ?s_pInstanceBlock@?$TSingleton@VCInterfaceMgr@pleione@@@esl@@0PAEA is no longer exported
         // by 700.2 Pleione.dll (it exports only 48 symbols). The interface-manager singleton block
-        // still sits between TSingleton<CPleione>'s slot (Pleione+0xD300A8) and TSingleton<CAccount>'s
-        // (Pleione+0xD300C0), at Pleione+0xD300B0 (VA 0x180D300B0); 700.2 code reads it the same way:
+        // still sits between TSingleton<CPleione>'s slot (Pleione+0xD40168) and TSingleton<CAccount>'s
+        // (Pleione+0xD40188), at Pleione+0xD40178 (VA 0x180D300B0); 700.2 code reads it the same way:
         //   180018D61  mov rdi, qword ptr [rip+0xD17348]   ; CInterfaceMgr instance
         //   180018DB1  mov rcx, rdi  / call 0x18049c16a    ; the chat line function below
         // so it is still a pointer variable, dereferenced like the old export.
-        g_interfaceMgr = (void**)((uintptr_t)pleione + 0xD300B0);
+        g_interfaceMgr = (void**)((uintptr_t)pleione + 0xD40178);
 
         // Only needed by .price, which says so when it's missing.
         auto standard = GetModuleHandleA("Standard.dll");

@@ -39,13 +39,13 @@ namespace ground {
     constexpr uintptr_t worldTerrain = 0x18;
     constexpr uintptr_t terrainInterface = 0x1D0;
     // The game's character manager is TSingleton<pleione::CFactory> (Pleione .data block at RVA
-    // 0xD300F0, the 8-byte pointer variable; exported TSingleton blocks for CWorld/CInterfaceMgr
+    // 0xD401B8, the 8-byte pointer variable; exported TSingleton blocks for CWorld/CInterfaceMgr
     // are gone in 700.2). It keeps every character in a hash map at +0x48 whose elements are
     // chained in an intrusive list starting at +0x50; each element is {next at +0, id at +8,
     // character at +0x10}.
-    constexpr uintptr_t characterFactoryBlock = 0xD300F0;
-    constexpr uintptr_t worldBlock = 0xD300B8;
-    constexpr uintptr_t interfaceMgrBlock = 0xD300B0;
+    constexpr uintptr_t characterFactoryBlock = 0xD401B8;
+    constexpr uintptr_t worldBlock = 0xD40180;
+    constexpr uintptr_t interfaceMgrBlock = 0xD40178;
     constexpr uintptr_t managerFirstCharacter = 0x50;
     constexpr uintptr_t nodeId = 8;
     constexpr uintptr_t nodeCharacter = 0x10;

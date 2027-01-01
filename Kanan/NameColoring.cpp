@@ -32,9 +32,9 @@ namespace kanan {
         constexpr uintptr_t textColorOffset = 0x84;
         constexpr uintptr_t outlineColorOffset = 0x88;
 
-        // "You" detection, as in FUN_180419476: [nameObj+0x128] == *(*(Pleione+0xD300B0) + 0x120).
+        // "You" detection, as in FUN_180419476: [nameObj+0x128] == *(*(Pleione+0xD40178) + 0x120).
         constexpr uintptr_t nameOwnerOffset = 0x128;
-        constexpr uintptr_t worldGlobalRva = 0xD300B0;
+        constexpr uintptr_t worldGlobalRva = 0xD40178;
         constexpr uintptr_t localIdOffset = 0x120;
 
         struct NameColor {

@@ -25,11 +25,11 @@ namespace kanan {
 		// Where the entities live (MabiPro 700.2 x64 layout):
 		//
 		// Characters: pleione::CFactory is the client's character factory (a TSingleton, its
-		// instance pointer sits at Pleione+0xD300F0). The character map is at factory + 0x48 and
+		// instance pointer sits at Pleione+0xD401B8). The character map is at factory + 0x48 and
 		// its list head at factory + 0x50; the entries are chained through the node pointer:
 		//   node + 0x00 next, node + 0x08 object id (uint64), node + 0x10 pleione::CCharacter*.
 		//
-		// Props: CWorld (pointer variable at Pleione+0xD300B8) + 0x18 -> core::ITerrain*
+		// Props: CWorld (pointer variable at Pleione+0xD40180) + 0x18 -> core::ITerrain*
 		// (= pleione::CGameTerrain; FUN_180018f93). terrain + 0x248 -> core::IRegion*
 		// (= pleione::CGameRegion; FUN_180018f93 reads the region id at +0x7C, which is
 		// core::IRegion::GetID, Standard 0x1800d74d4). region + 0xF0 -> area list head
@@ -668,10 +668,10 @@ namespace kanan {
 		m_loggedProps{ -1 }
 	{
 		if (auto pleione = GetModuleHandleA("Pleione.dll")) {
-			// 700.2: TSingleton blocks are no longer exported; CFactory at Pleione+0xD300F0, CWorld at
-			// Pleione+0xD300B8 (8-byte pointer variables; see recon/G4.md and GroundDrawing.cpp).
-			g_factoryBlock = (uintptr_t)pleione + 0xD300F0;
-			g_worldBlock = (uintptr_t)pleione + 0xD300B8;
+			// 700.2: TSingleton blocks are no longer exported; CFactory at Pleione+0xD401B8, CWorld at
+			// Pleione+0xD40180 (8-byte pointer variables; see recon/G4.md and GroundDrawing.cpp).
+			g_factoryBlock = (uintptr_t)pleione + 0xD401B8;
+			g_worldBlock = (uintptr_t)pleione + 0xD40180;
 		}
 
 		if (auto esl = GetModuleHandleA("ESL.dll")) {

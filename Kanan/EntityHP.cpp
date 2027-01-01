@@ -83,7 +83,7 @@ namespace kanan {
     // pleione::CWindowMgr - the interface window manager, used to hide HP labels behind open
     // windows the way the game hides name tags.
     // 700.2: esl::TSingleton<CWindowMgr>::GetInstance is no longer exported from Pleione.dll.
-    // Its s_pInstanceBlock slot (a CWindowMgr*) is at Pleione+0xD300C8 (VA 0x180D300C8, between the
+    // Its s_pInstanceBlock slot (a CWindowMgr*) is at Pleione+0xD40190 (VA 0x180D300C8, between the
     // exported CPleione 0x180D300A8 and CAccount 0x180D300C0 singleton slots); the name-tag code
     // passes *slot as `this` to the CWindowMgr text functions.
     static uintptr_t* g_windowMgrSlot{ nullptr };
@@ -601,11 +601,11 @@ namespace kanan {
 
         // The interface window manager, to hide labels behind open windows.
         // 700.2: esl::TSingleton<CWindowMgr>::GetInstance is no longer exported; its singleton slot
-        // (a CWindowMgr*) is at Pleione+0xD300C8.
+        // (a CWindowMgr*) is at Pleione+0xD40190.
         auto pleione = GetModuleHandleA("Pleione.dll");
 
         if (pleione != nullptr) {
-            g_windowMgrSlot = (uintptr_t*)((uintptr_t)pleione + 0xD300C8);
+            g_windowMgrSlot = (uintptr_t*)((uintptr_t)pleione + 0xD40190);
         }
 
         if (g_windowMgrSlot == nullptr) {

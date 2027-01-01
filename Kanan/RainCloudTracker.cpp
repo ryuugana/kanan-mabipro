@@ -196,8 +196,8 @@ namespace kanan {
 
         if (auto pleione = GetModuleHandleA("Pleione.dll")) {
             // 700.2: TSingleton<pleione::CWorld>::s_pInstanceBlock is no longer exported; it is the
-            // 8-byte pointer variable at Pleione+0xD300B8 (same slot GroundDrawing uses).
-            g_apis.worldBlock = reinterpret_cast<uintptr_t*>((uintptr_t)pleione + 0xD300B8);
+            // 8-byte pointer variable at Pleione+0xD40180 (same slot GroundDrawing uses).
+            g_apis.worldBlock = reinterpret_cast<uintptr_t*>((uintptr_t)pleione + 0xD40180);
         }
 
         log("[RainCloudTracker] time %p, findProp %p, centerPos %p, altitude %p, regionId %p, world block %p",

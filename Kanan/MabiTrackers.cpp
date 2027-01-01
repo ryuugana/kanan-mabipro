@@ -118,8 +118,8 @@ namespace kanan {
         }
 
         // 700.2: TSingleton<pleione::CWorld>::s_pInstanceBlock is no longer exported; it is the 8-byte
-        // pointer variable at Pleione+0xD300B8 (same slot GroundDrawing uses).
-        g_worldBlock = (uintptr_t*)((uintptr_t)pleione + 0xD300B8);
+        // pointer variable at Pleione+0xD40180 (same slot GroundDrawing uses).
+        g_worldBlock = (uintptr_t*)((uintptr_t)pleione + 0xD40180);
         g_weatherMgrVtable = (void*)GetProcAddress(standard, "??_7CWeatherMgr@core@@6B@");
         g_findTable = (FindTableFn)GetProcAddress(standard,
             "?FindWeatherTable@CWeatherMgr@core@@QEAAPEBUSWeatherTable@2@AEBV?$CStringT@_WVunicode_string_trait@esl@@Vunicode_string_implement@2@@esl@@@Z");
