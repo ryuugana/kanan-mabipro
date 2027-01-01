@@ -132,10 +132,11 @@ def require_tools():
         SYSROOT / "sdk/include/um",
         SYSROOT / "sdk/include/winrt",
     ]
+    # xwin splat names the directories after the LLVM architecture (x86_64), not the MS one (x64).
     lib_dirs = [
-        SYSROOT / "crt/lib/x64",
-        SYSROOT / "sdk/lib/um/x64",
-        SYSROOT / "sdk/lib/ucrt/x64",
+        SYSROOT / "crt/lib/x86_64",
+        SYSROOT / "sdk/lib/um/x86_64",
+        SYSROOT / "sdk/lib/ucrt/x86_64",
     ]
     if not all(d.is_dir() for d in include_dirs + lib_dirs):
         missing.append(f"Windows SDK headers/libraries under {SYSROOT} (run Scripts/linux/setup.sh)")

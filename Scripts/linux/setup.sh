@@ -52,7 +52,7 @@ fi
 
 echo "== Checking Windows SDK headers/libraries"
 if [ ! -d "$winsdk_dir/crt/include" ] || [ ! -d "$winsdk_dir/sdk/include/um" ] \
-    || [ ! -d "$winsdk_dir/crt/lib/x64" ] || [ ! -d "$winsdk_dir/sdk/lib/um/x64" ]; then
+    || [ ! -d "$winsdk_dir/crt/lib/x86_64" ] || [ ! -d "$winsdk_dir/sdk/lib/um/x86_64" ]; then
     echo "== Downloading Windows SDK (x64) into $winsdk_dir"
     mkdir -p "$winsdk_dir"
     XWIN_ACCEPT_LICENSE=1 "$xwin" --accept-license --arch x86_64 \
