@@ -134,7 +134,17 @@ namespace kanan {
         // 701.1: the client renders through SDL3's GPU API (D3D12 under the hood); hook that for
         // the frame callback - the D3D9 Present callback above no longer fires.
         //
+        // The game's render thread is already running at this point: a hook enabled the moment
+        // its FunctionHook is constructed can fire before the global that holds it (the detours
+        // read g_createHook, g_submitHook, ...) has been assigned - the detour then reads through
+        // a null pointer (0xC0000005 reading 0x18, the m_original of a null FunctionHook). Hold
+        // the enabling until the hook object exists.
+        FunctionHook::setDeferEnabling(true);
+
         m_sdl3Hook = make_unique<SDL3GPUHook>();
+
+        FunctionHook::setDeferEnabling(false);
+        FunctionHook::enableDeferred();
 
         if (m_sdl3Hook->isValid()) {
             m_sdl3Hook->onFrame = [this](SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* swapchain, uint32_t, uint32_t) {
