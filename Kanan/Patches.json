@@ -357,25 +357,6 @@
     ]
   },
   {
-    "name": "Disable Pet Summon Messages",
-    "desc": "Hides the chat messages shown whenever a pet is summoned or unsummoned.",
-    "category": "Chat & Messages",
-    "patches": [
-      {
-        "location": "Pleione.dll",
-        "offset": 4,
-        "pattern": "41 83 FE 65 0F 84 ? ? ? ? 41 83 FE 64",
-        "patch": "E9 E7 00 00 00 90"
-      },
-      {
-        "location": "Pleione.dll",
-        "offset": 33,
-        "pattern": "48 8B 4E 78 4C 8B 09 48 89 FA 41 89 C0 41 FF 51 60 48 8B 4E 18 48 89 C8 48 C1 E8 20 3D 00 00 10 00 0F 85 ? ? ? ?",
-        "patch": "E9 01 00 00 00 90"
-      }
-    ]
-  },
-  {
     "name": "Disable Skill Rank Up Message",
     "desc": "Hides chat notices when a skill reaches enough training to rank up.",
     "category": "Chat & Messages",

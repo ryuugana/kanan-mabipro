@@ -36,7 +36,8 @@ namespace kanan {
     //   See the windowOffsets / balloonOffsets notes for CWindowMgr / CWindow / CBalloon.
     namespace offsets {
         // mint::CObject::m_objectId (Mint.dll export ?GetObjectId@CObject@mint@@QEBA_KXZ =
-        // 0x18000C606, `mov rax, [rcx+8]`; x86 had a pointer at +0x04 to the u64).
+        // 0x18000C606, `mov rax,[rcx+8]; mov rax,[rax]`: +0x08 is a POINTER to the u64 id; x86
+        // had that pointer at +0x04).
         constexpr uintptr_t objectId = 0x08;        // 700.2: was 0x04
         // core::IDemiGodComponent* held by CCharacter (read as *(param_1 + 0x268) in
         // FUN_1802DF989 / FUN_1802DFE4E); x86 0x168.
@@ -398,14 +399,17 @@ namespace kanan {
     // get labels. Server characters' ids have a high half of 0x0010...; the client's own have 0
     // (temporary ids from 0x10000001, or 0). SEH-guarded.
     static bool isClientOnly(uintptr_t character) {
-        // 700.2 offsets: CCharacter +0x08 is mint::CObject's u64 object id (Mint.dll export
-        // ?GetObjectId@CObject@mint@@QEBA_KXZ is `mov rax, [rcx+8]`; on x86 the id sat behind a
-        // pointer at +0x04), and +0x268 is the core::IDemiGodComponent* whose u64 "parent" id is
-        // at +0x10 (the same field the x86 code read at demiGod+0x10).
+        // 700.2 offsets: CCharacter +0x08 holds a POINTER to mint::CObject's u64 object id --
+        // Mint.dll ?GetObjectId@CObject@mint@@QEBA_KXZ (0x18000C606) is `mov rax, [rcx+8]; mov
+        // rax, [rax]; ret` (read the id as **(__uint64_t**)(this + 8); x86 had the pointer at
+        // +0x04). Loading the pointer alone made every character look client-only on 701.1,
+        // where the modules and heap sit below 4 GiB so its high half is 0.
+        // +0x268 is the core::IDemiGodComponent* whose u64 "parent" id is at +0x10 (the same
+        // field the x86 code read at demiGod+0x10).
         __try {
-            auto id = *(uint64_t*)(character + offsets::objectId);
+            auto idPtr = *(const uintptr_t*)(character + offsets::objectId);
 
-            if ((id >> 32) == 0) {
+            if (idPtr == 0 || (*(const uint64_t*)idPtr >> 32) == 0) {
                 return true;
             }
 
